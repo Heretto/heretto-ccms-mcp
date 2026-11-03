@@ -1,0 +1,179 @@
+"""Durable per-account state for crash recovery and provenance.
+
+The journal records commits this agent has opened and locks it has taken, so a
+restarted server can finalize the commits (they can only be finalized) and release the
+locks. Heretto lock tokens rotate and a same-account re-lock silently succeeds,
+so the journal is also the only way to know a lock is ours.
+
+One server process per account per machine is enforced with an OS file lock;
+two agents sharing an account would otherwise treat each other's locks as their
+own. Sharing across machines can't be detected: use one account per agent.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import os
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Optional
+
+
+class StateError(RuntimeError):
+    """Agent state can't be used, e.g. another process owns this account."""
+
+
+# Work ids become file names: keep them to one plain path segment.
+WORK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,63}")
+
+
+def _open_private(path: Path, flags: int):
+    """Open a state file for writing, mode 0600, never through a symlink."""
+    fd = os.open(path, flags | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    return os.fdopen(fd, "w")
+
+
+def _valid_lock(entry: Any) -> bool:
+    commits = entry.get("pending_commits", []) if isinstance(entry, dict) else None
+    return isinstance(commits, list) and all(isinstance(c, str) for c in commits)
+
+
+def account_key(base_url: str, account: str) -> str:
+    """A file-name-safe key for one account on one Heretto instance."""
+    raw = f"{base_url.rstrip('/').lower()}|{account.lower()}"
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+class AgentState:
+    def __init__(self, directory: Path, key: str):
+        self.directory = Path(directory)
+        # Provenance and journal are private to the user running the server.
+        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(self.directory, 0o700)
+        self.key = key
+        self._path = self.directory / f"{key}.json"
+        self._instance_lock = None
+        self.open_commits: list[str] = []
+        self.locks: dict[str, dict] = {}
+        self.work: Optional[dict] = None
+        # commit id -> startups at which finalizing it failed
+        self.finalize_failures: dict[str, int] = {}
+        if self._path.exists():
+            self._load()
+
+    def _load(self) -> None:
+        try:
+            data = json.loads(self._path.read_text())
+            open_commits = data.get("open_commits", [])
+            locks = data.get("locks", {})
+            work = data.get("work")
+            failures = data.get("finalize_failures", {})
+            if not (
+                isinstance(open_commits, list)
+                and all(isinstance(c, str) for c in open_commits)
+                and isinstance(locks, dict)
+                and all(_valid_lock(entry) for entry in locks.values())
+                and (
+                    work is None
+                    or isinstance(work, dict)
+                    and isinstance(work.get("id"), str)
+                    and WORK_ID.fullmatch(work["id"])
+                )
+                and isinstance(failures, dict)
+                and all(isinstance(n, int) for n in failures.values())
+            ):
+                raise ValueError("unexpected structure")
+        except (ValueError, AttributeError) as e:
+            # Fail closed: the journal may list commits that still need
+            # finalizing and locks that still need releasing.
+            raise StateError(
+                f"Agent journal {self._path} is corrupt ({e}). It may list open "
+                "commits and locks to clean up: inspect it, then move it aside to "
+                "start."
+            ) from None
+        self.open_commits, self.locks, self.work = open_commits, locks, work
+        self.finalize_failures = failures
+
+    def acquire_instance_lock(self) -> None:
+        """Claim this account for this process, or raise StateError."""
+        handle = _open_private(self.directory / f"{self.key}.lock", os.O_WRONLY)
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            handle.close()
+            raise StateError(
+                "Another Heretto MCP server is already running with this account on "
+                "this machine. Give each agent its own Heretto account."
+            ) from None
+        handle.write(str(os.getpid()))
+        handle.flush()
+        self._instance_lock = handle
+
+    def _save(self) -> None:
+        tmp = self._path.with_suffix(".json.tmp")
+        tmp.unlink(missing_ok=True)  # never write through a planted file
+        with _open_private(tmp, os.O_WRONLY | os.O_EXCL) as f:
+            json.dump(
+                {
+                    "open_commits": self.open_commits,
+                    "locks": self.locks,
+                    "work": self.work,
+                    "finalize_failures": self.finalize_failures,
+                },
+                f,
+                indent=2,
+            )
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, self._path)
+
+    def add_commit(self, commit_id: str) -> None:
+        self.open_commits.append(commit_id)
+        self._save()
+
+    def remove_commit(self, commit_id: str) -> None:
+        if commit_id in self.open_commits or commit_id in self.finalize_failures:
+            if commit_id in self.open_commits:
+                self.open_commits.remove(commit_id)
+            self.finalize_failures.pop(commit_id, None)
+            self._save()
+
+    def note_finalize_failure(self, commit_id: str) -> int:
+        """Count a failed attempt to finalize a journaled commit; return the total."""
+        self.finalize_failures[commit_id] = self.finalize_failures.get(commit_id, 0) + 1
+        self._save()
+        return self.finalize_failures[commit_id]
+
+    def add_lock(self, document_id: str, info: dict) -> None:
+        self.locks[document_id] = info
+        self._save()
+
+    def update_lock(self, document_id: str, **fields) -> None:
+        if document_id in self.locks:
+            self.locks[document_id].update(fields)
+            self._save()
+
+    def remove_lock(self, document_id: str) -> None:
+        if self.locks.pop(document_id, None) is not None:
+            self._save()
+
+    def set_work(self, work: Optional[dict]) -> None:
+        self.work = work
+        self._save()
+
+    def audit(self, work_id: str, event: dict[str, Any]) -> None:
+        """Append an event to the work's provenance log."""
+        if not isinstance(work_id, str) or not WORK_ID.fullmatch(work_id):
+            raise StateError(f"Unsafe work id {work_id!r}")
+        log_dir = self.directory / "work"
+        log_dir.mkdir(mode=0o700, exist_ok=True)
+        log = log_dir / f"{work_id}.jsonl"
+        with _open_private(log, os.O_WRONLY | os.O_APPEND) as f:
+            f.write(json.dumps({"ts": now(), **event}) + "\n")

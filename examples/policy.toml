@@ -1,0 +1,62 @@
+# Example safety policy for the Heretto CCMS MCP server.
+# Use it with: HERETTO_POLICY_FILE=/path/to/policy.toml
+# Unknown keys are errors, so a typo can never silently widen access.
+
+version = 1
+
+# Global ceiling. Nothing anywhere exceeds this. Set to "read" or "none" to
+# switch off writes or all access without editing the scopes below.
+access = "write"
+
+# Access for any path that no scope matches. "none" limits reads to the scopes.
+default_access = "none"
+
+# Operations (tool names) disabled everywhere. Use `allow = [...]` instead for
+# an allowlist. Don't deny add_lock/remove_lock: writes need them.
+[operations]
+deny = ["create_folder"]
+
+# Writable sandbox, identified by folder UUID (resolved to its path at startup).
+# Here it resolves to dev/docs/documents/sandbox.
+[[scope]]
+folder = "00000000-0000-0000-0000-000000000000"
+access = "write"
+
+# Read-only carve-out inside the sandbox; the most specific scope wins.
+# Deny lists accumulate, so create_folder stays disabled here too.
+[[scope]]
+path = "dev/docs/documents/sandbox/approved"
+access = "read"
+operations.deny = ["get_document_bundle"]
+
+# The whole master branch is readable.
+[[scope]]
+branch = "master"
+access = "read"
+
+# Locked documents. hold: release each lock after its change ("change") or keep
+# it until finish_work ("work"). when_locked / when_collaborative: "skip" (record
+# in the work report and carry on), "ask" (the agent asks its user) or "wait".
+[locking]
+hold = "change"
+when_locked = "skip"
+when_collaborative = "skip"
+wait_timeout = 600  # seconds, for "wait"
+
+# Work types an agent can choose in begin_work(kind=...), each able to override
+# the locking defaults. Only types listed here exist.
+[work_types.bulk-metadata]
+description = "Batch metadata corrections; worth waiting for locks"
+locking.when_locked = "wait"
+locking.wait_timeout = 1800
+
+# Values agents may set, per metadata field (stored values, not UI labels);
+# anything else is rejected. Replaces the built-in default for the fields
+# listed. ["*"] allows anything. Leaving approved/published out keeps agents
+# from approving their own work.
+[metadata.allowed]
+status = ["draft", "in_review"]
+
+# Documents whose metadata has these values are never changed.
+[protect]
+status = ["approved", "published"]

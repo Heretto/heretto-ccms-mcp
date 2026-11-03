@@ -1,0 +1,446 @@
+"""Safety policy: what this MCP server may read and write.
+
+Model
+-----
+* ``access`` is a global ceiling (``none`` < ``read`` < ``write``). Nothing ever
+  exceeds it.
+* Each *scope* grants an access level to a path prefix. Paths are canonical
+  repository paths, ``{branch}/{repository}/documents/...``; a branch-only scope
+  is the one-segment prefix ``{branch}``.
+* For a target path, the most specific (longest) matching scope decides the
+  level. Targets matched by no scope get ``default_access``.
+* Operation deny lists accumulate: the global list plus the list of every scope
+  that matches the target. A global ``allow`` list, if given, is an allowlist.
+
+Configuration comes from simple ``HERETTO_*`` environment variables or from a
+TOML policy file (``HERETTO_POLICY_FILE``), never both. Anything invalid or
+unknown is an error, so a typo can never silently widen access.
+"""
+
+from __future__ import annotations
+
+import logging
+import tomllib
+from dataclasses import dataclass
+from enum import IntEnum
+from typing import Awaitable, Callable, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+logger = logging.getLogger(__name__)
+
+
+class PolicyError(ValueError):
+    """The safety policy configuration is invalid."""
+
+
+class PolicyDenied(PermissionError):
+    """An operation was refused by the safety policy."""
+
+
+class Access(IntEnum):
+    NONE = 0
+    READ = 1
+    WRITE = 2
+
+    @classmethod
+    def parse(cls, value: str) -> "Access":
+        try:
+            return cls[value.strip().upper()]
+        except KeyError:
+            raise PolicyError(
+                f"Invalid access level {value!r}; use none, read or write"
+            ) from None
+
+
+@dataclass(frozen=True)
+class OperationSpec:
+    level: Access
+    # "path": checked against the target's path.
+    # "anywhere": not tied to one path; allowed if permitted for at least one
+    #     path (listings are then filtered; commit writes are checked per path).
+    # "global": not tied to a path; allowed only if permitted everywhere.
+    target: Literal["path", "anywhere", "global"]
+
+
+OPERATIONS: dict[str, OperationSpec] = {
+    "get_document": OperationSpec(Access.READ, "path"),
+    "get_document_content": OperationSpec(Access.READ, "path"),
+    "get_document_bundle": OperationSpec(Access.READ, "path"),
+    "get_folder": OperationSpec(Access.READ, "path"),
+    "get_lock": OperationSpec(Access.READ, "path"),
+    "get_dependencies": OperationSpec(Access.READ, "path"),
+    "get_inbound_links": OperationSpec(Access.READ, "path"),
+    "get_releases": OperationSpec(Access.READ, "path"),
+    "get_branches": OperationSpec(Access.READ, "anywhere"),
+    "search": OperationSpec(Access.READ, "anywhere"),
+    "get_published_document": OperationSpec(Access.READ, "global"),
+    "create_document": OperationSpec(Access.WRITE, "path"),
+    "create_folder": OperationSpec(Access.WRITE, "path"),
+    "update_document_content": OperationSpec(Access.WRITE, "path"),
+    "update_metadata": OperationSpec(Access.WRITE, "path"),
+    "add_lock": OperationSpec(Access.WRITE, "path"),
+    "remove_lock": OperationSpec(Access.WRITE, "path"),
+    "open_commit": OperationSpec(Access.WRITE, "anywhere"),
+    "finalize_commit": OperationSpec(Access.WRITE, "anywhere"),
+}
+
+Path = tuple[str, ...]
+
+
+def normalize_path(raw: str, org: str) -> Path:
+    """Canonicalize a repository path to segments ``(branch, repo, ...)``.
+
+    Accepts ``branch/repo/documents/...`` (as in ``xmldb-uri``) or the full
+    ``/db/organizations/{org}/repositories/branch/...`` form used by search.
+    """
+    s = raw.strip()
+    if s.startswith("/db/"):
+        prefix = f"/db/organizations/{org}/repositories/"
+        if not s.startswith(prefix):
+            raise PolicyError(f"Path {raw!r} is not in organization {org!r}")
+        s = s[len(prefix) :]
+    segments = s.strip("/").split("/")
+    if any(seg in ("", ".", "..") for seg in segments):
+        raise PolicyError(f"Invalid repository path {raw!r}")
+    return tuple(segments)
+
+
+def is_within(path: Path, prefix: Path) -> bool:
+    return path[: len(prefix)] == prefix
+
+
+@dataclass(frozen=True)
+class Scope:
+    path: Path
+    access: Access
+    deny: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class Decision:
+    op: str
+    allowed: bool
+    reason: str
+
+
+class Policy:
+    def __init__(
+        self,
+        access: Access = Access.READ,
+        default_access: Access = Access.READ,
+        allow: Optional[frozenset[str]] = None,
+        deny: frozenset[str] = frozenset(),
+        scopes: tuple[Scope, ...] = (),
+    ):
+        self.access = access
+        self.default_access = default_access
+        self.allow = allow
+        self.deny = deny
+        self.scopes = scopes
+
+    # Evaluation
+
+    def _level_at(self, path: Optional[Path]) -> Access:
+        level = self.default_access
+        if path is not None:
+            matching = [s for s in self.scopes if is_within(path, s.path)]
+            if matching:
+                level = max(matching, key=lambda s: len(s.path)).access
+        return min(level, self.access)
+
+    def _denies_at(self, path: Optional[Path]) -> frozenset[str]:
+        if path is None:
+            return frozenset()
+        denied = frozenset()
+        for s in self.scopes:
+            if is_within(path, s.path):
+                denied |= s.deny
+        return denied
+
+    def _globally_allowed(self, op: str) -> bool:
+        if op in self.deny:
+            return False
+        return self.allow is None or op in self.allow
+
+    def _permits_at(self, op: str, path: Optional[Path]) -> bool:
+        return self._level_at(path) >= OPERATIONS[
+            op
+        ].level and op not in self._denies_at(path)
+
+    def path_sensitive(self, op: str) -> bool:
+        """Whether the decision for ``op`` can depend on the target path."""
+        default = self._permits_at(op, None)
+        return any(self._permits_at(op, s.path) != default for s in self.scopes)
+
+    def reads_restricted(self) -> bool:
+        """Whether some paths are less readable than others."""
+        default = self._level_at(None) >= Access.READ
+        return any(
+            (min(s.access, self.access) >= Access.READ) != default for s in self.scopes
+        )
+
+    def possible(self, op: str) -> bool:
+        """Whether ``op`` is permitted for at least one target."""
+        if not self._globally_allowed(op):
+            return False
+        if OPERATIONS[op].target == "global":
+            return self._permits_at(op, None) and not self.path_sensitive(op)
+        return self._permits_at(op, None) or any(
+            self._permits_at(op, s.path) for s in self.scopes
+        )
+
+    def check(self, op: str, path: Optional[Path] = None) -> Decision:
+        """Decide ``op`` on ``path``.
+
+        ``path`` may be None for path operations only when the policy is not
+        path-sensitive for ``op``.
+        """
+        spec = OPERATIONS[op]
+        if not self._globally_allowed(op):
+            return Decision(op, False, f"Operation '{op}' is disabled by policy")
+        if spec.target == "path":
+            if path is None and self.path_sensitive(op):
+                raise ValueError(f"{op} needs a target path under this policy")
+            if not self._permits_at(op, path):
+                where = "/".join(path) if path else "this location"
+                return Decision(op, False, f"Policy does not allow '{op}' on {where}")
+        elif not self.possible(op):
+            return Decision(op, False, f"Policy does not allow '{op}'")
+        return Decision(op, True, "allowed")
+
+    def can_read(self, path: Path) -> bool:
+        return self._level_at(path) >= Access.READ
+
+    def can_read_under(self, path: Path) -> bool:
+        """Whether anything at or below ``path`` is readable."""
+        return self.can_read(path) or any(
+            is_within(s.path, path) and min(s.access, self.access) >= Access.READ
+            for s in self.scopes
+        )
+
+    def readable_roots(self) -> Optional[list[Path]]:
+        """Top-most readable prefixes, or None if the repository root is readable."""
+        if self._level_at(None) >= Access.READ:
+            return None
+        readable = [
+            s.path for s in self.scopes if min(s.access, self.access) >= Access.READ
+        ]
+        return sorted(
+            p for p in readable if not any(q != p and is_within(p, q) for q in readable)
+        )
+
+
+# Configuration
+
+Level = Literal["none", "read", "write"]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class _GlobalOps(_Strict):
+    allow: Optional[list[str]] = None
+    deny: list[str] = []
+
+
+class _ScopeOps(_Strict):
+    deny: list[str] = []
+
+
+class _ScopeConfig(_Strict):
+    branch: Optional[str] = None
+    path: Optional[str] = None
+    folder: Optional[str] = None
+    access: Level
+    operations: _ScopeOps = _ScopeOps()
+
+    @model_validator(mode="after")
+    def _one_target(self):
+        if self.path and self.folder:
+            raise ValueError("a scope takes 'path' or 'folder', not both")
+        if not (self.branch or self.path or self.folder):
+            raise ValueError("a scope needs 'branch', 'path' or 'folder'")
+        if self.branch and self.folder:
+            raise ValueError("'branch' cannot be combined with 'folder'")
+        return self
+
+
+LockAction = Literal["skip", "ask", "wait"]
+
+
+class _LockingOverride(_Strict):
+    hold: Optional[Literal["change", "work"]] = None
+    when_locked: Optional[LockAction] = None
+    when_collaborative: Optional[LockAction] = None
+    wait_timeout: Optional[int] = Field(default=None, gt=0)
+
+
+class _Locking(_Strict):
+    """How the server handles document locks (see workflow.py)."""
+
+    hold: Literal["change", "work"] = "change"
+    when_locked: LockAction = "skip"
+    when_collaborative: LockAction = "skip"
+    wait_timeout: int = Field(default=600, gt=0)  # seconds
+
+
+class _WorkType(_Strict):
+    description: Optional[str] = None
+    locking: _LockingOverride = _LockingOverride()
+
+
+class _Metadata(_Strict):
+    # field -> allowed stored values; ["*"] allows anything
+    allowed: dict[str, list[str]] = {}
+
+    @model_validator(mode="after")
+    def _non_empty(self):
+        empty = [field for field, values in self.allowed.items() if not values]
+        if empty:
+            raise ValueError(f"metadata.allowed lists must not be empty: {empty}")
+        return self
+
+
+class PolicyConfig(_Strict):
+    version: Literal[1]
+    access: Level = "read"
+    default_access: Level = "read"
+    operations: _GlobalOps = _GlobalOps()
+    scope: list[_ScopeConfig] = []
+    locking: _Locking = _Locking()
+    work_types: dict[str, _WorkType] = {}
+    metadata: _Metadata = _Metadata()
+    # field -> values: documents with these metadata values are never written
+    protect: dict[str, list[str]] = {}
+
+
+def _split(value: Optional[str]) -> list[str]:
+    return [v.strip() for v in (value or "").split(",") if v.strip()]
+
+
+def config_from_env(
+    access: Optional[str] = None,
+    read_paths: Optional[str] = None,
+    read_branches: Optional[str] = None,
+    write_paths: Optional[str] = None,
+    write_branches: Optional[str] = None,
+    deny_operations: Optional[str] = None,
+    when_locked: Optional[str] = None,
+    protect_status: Optional[str] = None,
+) -> PolicyConfig:
+    """Build a policy from the simple ``HERETTO_*`` environment variables.
+
+    * ``HERETTO_ACCESS``: ``read`` (default), ``write`` or ``none``.
+    * ``HERETTO_READ_PATHS`` / ``HERETTO_READ_BRANCHES``: if set, only these
+      can be read.
+    * ``HERETTO_WRITE_PATHS`` / ``HERETTO_WRITE_BRANCHES``: if set, writes are
+      limited to these; if unset with ``HERETTO_ACCESS=write``, writes are
+      allowed anywhere readable.
+    * ``HERETTO_DENY_OPERATIONS``: operations (tool names) to disable.
+    * ``HERETTO_WHEN_LOCKED``: ``skip`` (default), ``ask`` or ``wait`` when a
+      document is locked by someone else.
+    * ``HERETTO_PROTECT_STATUS``: statuses whose documents are never written.
+    """
+    level = (access or "read").strip().lower()
+    reads = [{"path": p} for p in _split(read_paths)] + [
+        {"branch": b} for b in _split(read_branches)
+    ]
+    writes = [{"path": p} for p in _split(write_paths)] + [
+        {"branch": b} for b in _split(write_branches)
+    ]
+    if level == "write" and reads and not writes:
+        raise PolicyError(
+            "HERETTO_ACCESS=write with read limits needs HERETTO_WRITE_PATHS or "
+            "HERETTO_WRITE_BRANCHES"
+        )
+    if reads:
+        default = "none"
+    elif level == "write" and not writes:
+        default = "write"
+    else:
+        default = "read"
+    try:
+        return PolicyConfig(
+            version=1,
+            access=level,
+            default_access=default,
+            operations={"deny": _split(deny_operations)},
+            scope=[{**t, "access": "read"} for t in reads]
+            + [{**t, "access": "write"} for t in writes],
+            locking={"when_locked": when_locked.strip()} if when_locked else {},
+            protect={"status": _split(protect_status)} if protect_status else {},
+        )
+    except ValidationError as e:
+        raise PolicyError(f"Invalid HERETTO_* policy settings: {e}") from None
+
+
+def config_from_file(path: str) -> PolicyConfig:
+    try:
+        with open(path, "rb") as f:
+            data = tomllib.load(f)
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        raise PolicyError(f"Cannot read policy file {path}: {e}") from None
+    try:
+        return PolicyConfig.model_validate(data)
+    except ValidationError as e:
+        raise PolicyError(f"Invalid policy file {path}: {e}") from None
+
+
+async def build_policy(
+    config: PolicyConfig,
+    org: str,
+    resolve_folder: Callable[[str], Awaitable[str]],
+) -> Policy:
+    """Turn a validated config into a Policy, resolving folder UUIDs to paths."""
+
+    def ops(names: list[str]) -> frozenset[str]:
+        unknown = sorted(set(names) - OPERATIONS.keys())
+        if unknown:
+            raise PolicyError(
+                f"Unknown operation(s) {unknown}; valid: {sorted(OPERATIONS)}"
+            )
+        return frozenset(names)
+
+    ceiling = Access.parse(config.access)
+    scopes: list[Scope] = []
+    for sc in config.scope:
+        if sc.folder:
+            try:
+                raw = await resolve_folder(sc.folder)
+            except Exception as e:
+                raise PolicyError(
+                    f"Cannot resolve scope folder {sc.folder}: {e}"
+                ) from None
+            path = normalize_path(raw, org)
+        elif sc.path:
+            path = normalize_path(sc.path, org)
+            if sc.branch and path[0] != sc.branch:
+                raise PolicyError(
+                    f"Scope path {sc.path!r} is not in branch {sc.branch!r}"
+                )
+        else:
+            path = normalize_path(sc.branch, org)
+            if len(path) != 1:
+                raise PolicyError(f"Invalid branch name {sc.branch!r}")
+        level = Access.parse(sc.access)
+        if level > ceiling:
+            logger.warning(
+                f"Scope {'/'.join(path)} grants {sc.access} but global access is "
+                f"{config.access}; capping"
+            )
+        scopes.append(Scope(path, level, ops(sc.operations.deny)))
+
+    paths = [s.path for s in scopes]
+    duplicates = {"/".join(p) for p in paths if paths.count(p) > 1}
+    if duplicates:
+        raise PolicyError(f"Duplicate scopes for {sorted(duplicates)}")
+
+    return Policy(
+        access=ceiling,
+        default_access=Access.parse(config.default_access),
+        allow=None if config.operations.allow is None else ops(config.operations.allow),
+        deny=ops(config.operations.deny),
+        scopes=tuple(scopes),
+    )

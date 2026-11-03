@@ -1,0 +1,199 @@
+# Roadmap
+
+Planned work for the Heretto CCMS MCP server, beyond what is already built: safety policy, units of work, granular commits, lock handling, provenance, and recovery. Items marked **[needs planning]** have open design questions, listed in their section, to settle before building.
+
+This is the MCP-side plan. Many items stand in for platform capabilities on the agentic governance roadmap: work-ids, quality-check APIs, semantic search and merge requests. Each section says what moves to the platform when that capability lands.
+
+## To-do
+
+### Now: cheap, high value
+- [x] **Refuse malformed XML before writing.** Parse every XML write and reject it with the parser error.
+- [x] **Validate file names before creating:** safe characters only, and no duplicates in the folder.
+- [x] **Read back validation and link signals after every write** (`is-valid`, `validation-err-msg`, `__has_broken_links`). These are set at save time. Report *regressions* (valid → invalid, no broken links → broken links) in the write result and the work report. → [Quality](#2-protecting-content-quality)
+- [ ] **Precision edit tool** (`edit_document`): exact-text and element-id edits applied to the checked-out copy, so untouched content stays byte-identical. → [Quality](#2-protecting-content-quality)
+- [ ] **Diff report on every content write:** what changed, what was removed, and changes to text and punctuation, compared with the checked-out copy. Returned to the agent and recorded for the reviewer.
+- [ ] **Pause and resume work** (`suspend_work`, `list_work`, `resume_work`), including surviving a restart. → [Continuity](#1-pausing-and-resuming-work)
+- [ ] **Impact analysis, step 1:** `analyze_impact`, covering the documents a change affects through reuse, links and maps. Also add it to the `finish_work` report. → [Impact](#3-impact-analysis)
+
+### Next **[needs planning]**
+- [ ] **Content model facade** (`ContentModel`): validation, plus what elements, attributes and values are allowed where, and element templates. One interface, backed by DTDs now and by Heretto's schema system later. → [Content model](#4-content-model-and-validation-facade)
+- [ ] **Declared change scope:** the agent declares which elements it intends to change; changes outside them are rejected.
+- [ ] **Content invariants:** IDs, links and reuse references, and protected elements (hazard statements, warnings) must survive unless the change is in scope.
+- [ ] **Local DTD validation** with a configurable catalog, including customer specializations. Writes that would be invalid are blocked before they're sent.
+- [ ] **Automatic revert** (configurable) when a write introduces invalid content or broken links.
+- [ ] **Candidate discovery** (`find_candidates`): from a description of a change (ticket, diff, feedback), rank which documents may need updating.
+
+### Later **[needs planning]**
+- [ ] **Schematron rules** configured per customer.
+- [ ] **Terminology and style rules** (deterministic subset): banned and preferred terms, punctuation conventions.
+- [ ] **Style guide and editorial guidance** as MCP resources or prompts the admin configures.
+- [ ] **Adversarial reviewer pattern:** a reviewer agent checks each change against its stated intent, as a skill and possibly through MCP sampling.
+- [ ] **Impact analysis with semantic search,** once the platform has it.
+
+---
+
+## 1. Pausing and resuming work
+
+**The problem.** One agent can have only one active unit of work. If it has to switch to something else, it can either `finish_work` (which closes work that isn't really done) or abandon it. And a restart currently marks active work as interrupted and closes it.
+
+**Proposal.**
+- **`suspend_work(note)`:**
+  - commits any open change group;
+  - **releases all locks**, because holding them while paused blocks people for an unknown time (configurable);
+  - records a resume note (what's done, what's next) and the checksum of every document the work touched.
+- **`list_work()`** shows active and suspended work, with titles, notes and age.
+- **`resume_work(work_id)`** makes it active again and reports **what changed while it was paused.** For each touched document whose checksum differs, it says someone else changed it, so the agent re-reads before continuing. Locks are taken again lazily, on the next write.
+- **`begin_work`** while other work is active fails, suggesting `suspend_work`.
+- **On restart,** work that was active becomes *suspended (interrupted)* and resumable, instead of being closed. Commits are still finalized and locks still released.
+
+**Open questions.**
+- Should suspended work expire? It's harmless locally, but the work report should flag that it's stale.
+- Handoff: can a different agent resume someone else's suspended work? Probably not until there's a platform work-id and agent identity (Milestone 1/2). Until then, local state belongs to one agent.
+- The resume note is written by the agent. Should the server also produce a summary from the audit log? The deterministic one is cheap, so probably both.
+
+**Platform later:** a work-id makes suspended work visible and resumable from anywhere, including the hosted MCP.
+
+---
+
+## 2. Protecting content quality
+
+Defense in layers. Each layer catches different failures, and only some are deterministic.
+
+| Layer | Catches | Deterministic | When |
+|---|---|---|---|
+| Well-formedness | Broken XML | Yes | Before writing |
+| DTD validation (local, with catalog) | Invalid structure | Yes | Before writing |
+| Platform signals (`is-valid`, `__has_broken_links`) | Invalid structure (first error only), broken links | Yes | Right after writing |
+| Precision edits | Accidental changes, by construction | Yes | When editing |
+| Declared scope + invariants | Changes outside intent, dropped IDs/links/hazard statements | Yes | Before writing |
+| Diff report | Removed or changed text, punctuation changes, for agent and reviewer | Yes (the report) / judgement (whether it's wanted) | Every write |
+| Schematron, terminology rules | Customer structural and style rules | Yes | Before writing |
+| Adversarial reviewer | Omissions, meaning changes, style | No | After a change or the work |
+| Human review | Everything else | No | Before merge (Milestone 4) |
+
+### Dropped and accidentally changed content
+
+This is the hardest problem. The main lesson from research: **don't try to detect omissions after an agent has regenerated a document. Stop it regenerating the document in the first place.**
+
+1. **Precision edits by default.** `checkout_document` keeps the server's copy of the content. A new **`edit_document(document_id, edits, reason)`** applies:
+   - **exact-text replacements,** where the text must match exactly once, the same pattern coding agents already use reliably;
+   - **element operations by `@id`:** replace, insert before or after, delete, set attribute. DITA's IDs make this structure-aware.
+
+   Everything not targeted stays byte-identical, by construction. The cost to agents is low, since they already work this way with code.
+2. **Full rewrites are allowed but checked.** `update_document_content` stays available for new content and genuine rewrites, but every rewrite is compared with the checked-out copy:
+   - **Normalize before comparing.** Heretto adds `class` attributes and changes whitespace on read, so the comparison has to ignore those, or every write looks like a total change.
+   - **Diff report:** elements changed, added and removed; words removed; a word-level diff per changed element, with punctuation-only and whitespace-only changes flagged separately. It's returned in the write result, so the agent can notice and fix its own mistakes before finishing, and summarized in the work report for the reviewer.
+3. **Declared change scope** [needs planning]. The agent says which elements it intends to change (IDs or XPaths, or "whole document" for a rewrite). Changes outside the scope are rejected with the diff. This turns "did the agent change something it shouldn't have" into a deterministic check, and it reports exactly what was unexpected.
+4. **Invariants** [needs planning]. Some things must survive unless the declared scope includes them:
+   - element IDs (other content links to them);
+   - links and reuse references (`href`, `conref`, `keyref`);
+   - configurable *protected elements*, e.g. `hazardstatement`, `note[@type='warning']`.
+5. **Small grammar and punctuation changes** can't be judged automatically: sometimes they're wanted. So they're **surfaced, not blocked.** Outside the declared scope any change is a violation; inside it, the diff report lists punctuation and wording changes explicitly, so the reviewer can see them.
+
+### Validation
+
+- **Well-formedness** is checked on every write, starting now.
+- **Platform signals** are read back after every write and only *regressions* are reported, since a document may already have been invalid. A setting will choose `report` (default) or `revert`, which writes the checked-out content back in a new commit with a reason explaining why.
+- **Local DTD validation** [needs planning]: one backend of the [content model facade](#4-content-model-and-validation-facade). lxml with an XML catalog. Ship the standard DITA 1.3 DTDs (Apache-licensed via DITA-OT) and let admins add a catalog for specializations. Invalid writes are blocked with *all* errors, which is better than the platform's first error only, so the agent can fix everything in one pass.
+- **Schematron** [needs planning]: lxml's ISO Schematron support, with rule files configured per customer. Results are reported as errors or warnings by rule severity.
+
+**Open questions.**
+- How did the other Heretto agents and skills do DTD validation: which catalog, and how were specializations distributed? Reuse that.
+- Can the CCMS export an organization's DTDs and specializations, so admins don't have to maintain a copy?
+- Key and `keyref` resolution needs map context. Is the platform's broken-link flag enough for keys, or do we need the map?
+- Is "revert on regression" safe if a person edited between the write and the revert? (Only if the document is still locked by us, which per-change locking now guarantees.)
+
+### Reviewer agent, style guides, guidance
+
+- **Adversarial reviewer:** a second model checks each change, or the whole work, against its stated reason and intent: "Does this change do only what it claims? Is anything missing, or is the meaning different?" It's non-deterministic, so it adds to the deterministic checks rather than replacing them.
+  - **Where:** as a pattern in the Claude Code skill (a reviewer subagent fed the MCP's diff report). Possibly also server-side through MCP *sampling*, which asks the client's model, once clients support it widely.
+- **Style guides:** the admin configures style guide text and terminology lists. They're exposed as MCP resources and prompts, so every agent gets the same guidance.
+  - The deterministic subset (banned and preferred terms, product name casing) runs as checks, like a small built-in Vale.
+- **Recording results:** every check result goes into the work's audit log and report, as the verification record a reviewer, and later an auditor, relies on.
+
+**Platform later:** quality-check APIs, controlled values and schema APIs (Milestone 3), the realtime validation API, and merge requests that aggregate check results (Milestone 4). The local checks then become a fast pre-check, and the platform becomes the authority.
+
+---
+
+## 3. Impact analysis
+
+Two different questions:
+
+**A. "Given this information, which documents should I look at?"** (discovery)
+- Today: search (Lucene and metadata) plus links. Semantic search is a platform item.
+- **`find_candidates(description, terms, folders)`** runs several searches (terms, synonyms, product and version metadata), merges and ranks the hits, and expands through links (maps containing the hits, topics they reuse). It returns a ranked list with *why* each document matched, so the agent and the user can judge it.
+- This is mostly agent-driven today. The tool's value is consistency and one place to improve over time, for example swapping in semantic search when it ships.
+
+**B. "I changed this document; what else might be affected?"** (ripple)
+- This is deterministic from the link graph. **`analyze_impact(document_ids, depth)`** returns:
+  - **reuse** (where `conref` and keys pull this content into other documents, so the change appears there too);
+  - **references** (`xref`s pointing at changed or removed elements);
+  - **maps** (which deliverables include it).
+
+  For each impacted document it also gives status, lock state, and whether the policy allows this agent to change it.
+- **`finish_work`** adds an *impact* section: documents that reuse or link to what changed but weren't touched, as "consider reviewing".
+- **Removed or renamed element IDs** get special attention. If an element that others link to is removed, that's a broken reference waiting to happen, so it's tied in with the ID invariant above.
+
+**Open questions.**
+- Does the V1 inbound-links response say *what kind* of link each is (`conref`, `xref`, `topicref`, `keyref`) and which element it targets? The observed responses had `link-target` but no element type.
+- How far should ripple go: direct links only, or transitively through maps? Probably configurable depth with a default of 1, since large repositories fan out quickly.
+- Published-output impact (which outputs need republishing) needs the publishing APIs.
+
+---
+
+## 4. Content model and validation facade
+
+**Goal.** Agents need to *ask* the content model, not just be told afterwards that they broke it:
+- What can go here?
+- Which attributes does this element take, and with what values?
+- Is this move valid?
+- Give me a valid skeleton of a `<task>`.
+
+This becomes essential once agents edit through the collaborative editing integration. **Whatever we expose now must be servable by the CCMS API later,** without changing the tools agents use.
+
+**How the CCMS does it today:**
+- DTD, XSD or RNG schemas are compiled into a universal Saxon-based form.
+- Heretto's own schema system sits on top. It validates and reports which operations are allowed (insert, append, remove, move and so on).
+- The same code runs on the server and, transpiled to JS, in the editor.
+
+The facade should mirror *that* system's vocabulary, since it's the long-term backend, rather than DTD concepts.
+
+### Interface (backend-agnostic)
+
+| Capability | Question it answers |
+|---|---|
+| `validate(document)` | Every error, with location, not just the first |
+| `describe_element(element, context)` | Content model, attributes (type, required, default, enumerated values), documentation |
+| `allowed_operations(document, at)` | Which elements can be inserted, appended or wrapped at a position; whether the node can be removed, moved or renamed |
+| `check_operation(document, op)` | Would this specific edit (insert, append, remove, move, rename, set attribute) leave the document valid? |
+| `element_template(element, context)` | A minimal valid instance to start from |
+| `attribute_values(element, attribute)` | Enumerations from the schema, extended later with controlled values and taxonomy from the platform |
+
+**Design rules:**
+- **Positions** are addressed the way the Heretto engine addresses them, not with ad-hoc XPath, so edits planned against the facade replay directly against the platform later.
+- **Documents** are identified by their doctype (DITA public IDs), so the backend resolves the grammar, including customer specializations.
+- **`edit_document`** calls `check_operation` before applying each edit, so precision edits are checked against the content model as they're made, not only after.
+- **Metadata rules fold into the same facade:** the current `[metadata.allowed]` lists become one backend of `attribute_values`, and the platform's controlled-values API another.
+
+### MCP tools (thin wrappers)
+- `get_content_model(element, doctype?)`
+- `get_allowed_operations(document_id | content, at)`
+- `get_element_template(element)`
+- `validate_content(document_id | content)`
+
+### Backends, in order of preference
+
+1. **The Heretto schema engine itself, run locally.** If the transpiled JS build can be packaged, the MCP could run it in a small Node sidecar. Agents would get *exactly* the editor's behaviour (same validation, same allowed operations, same specialization handling), with nothing reimplemented. This is the strongest option if it's feasible.
+2. **Heretto API.** A content-model endpoint backed by the same engine on the server. This is the end state, and also what the hosted MCP and collaborative editing integration would use.
+3. **Local DTD (lxml + XML catalog).** The fallback that works today:
+   - ships the standard DITA 1.3 DTDs; admins add catalogs for specializations;
+   - `validate` comes straight from lxml, and lxml exposes element and attribute declarations for `describe_element` and `attribute_values`;
+   - positional questions (`allowed_operations`, `check_operation`) are answered by trying the candidate edit and validating, which is correct but slower than a real content-model engine.
+
+Selection would be by policy setting: `[content_model] backend = "dtd" | "heretto-js" | "heretto-api"`. Every backend must pass one shared conformance test suite, so they can be swapped safely.
+
+**Open questions.**
+- What does the Heretto schema system's API look like: operation names, how positions are addressed, response shapes? The facade should copy it.
+- Can the JS build of the schema engine be packaged for use outside the editor (licensing, size, dependencies, a stable entry point)?
+- Can the CCMS export an organization's compiled schemas, or its source DTDs, XSDs and RNGs plus catalogs, so local backends match the platform exactly?
+- Templates: does the CCMS already have element templates (insertion templates in the editor) that we should reuse, rather than generating minimal instances?

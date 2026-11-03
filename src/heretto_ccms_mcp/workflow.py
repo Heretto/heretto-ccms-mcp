@@ -1,0 +1,1199 @@
+"""Governed editing: units of work, granular commits and lock handling.
+
+Agents work inside a *unit of work* (like a pull request being assembled).
+Every write carries a reason and lands in its own short-lived commit, or in an
+explicit change group for edits that belong together. Writes are live as soon
+as they are sent but only appear in history when their commit is finalized, so
+commits are never left open longer than one change.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import functools
+import logging
+import re
+import time
+import uuid
+from dataclasses import asdict, dataclass, replace
+from typing import Any, Awaitable, Callable, Optional
+
+import httpx
+
+from .client import PartialCreateError
+from .content import (
+    ContentError,
+    check_name,
+    check_reason,
+    check_well_formed,
+    is_xml,
+    single_line,
+)
+from .locks import Lock, LockKind, classify
+from .policy import PolicyConfig, PolicyDenied, PolicyError
+from .state import AgentState, now
+
+logger = logging.getLogger(__name__)
+
+# A change group left idle this long, or this large, is committed automatically
+# so its writes get revisions.
+CHANGE_IDLE_SECONDS = 300
+CHANGE_MAX_WRITES = 50
+WAIT_POLL_SECONDS = 10
+# Status codes the API uses when a write or lock conflicts with another lock.
+LOCK_CONFLICT_STATUSES = (400, 405, 409, 423)
+LOCK_CONFIRM_ATTEMPTS = 3
+LOCK_CONFIRM_DELAY = 0.5  # seconds between confirmation reads
+MAX_CONTENT_BYTES = 5 * 1024 * 1024  # largest content returned by checkout
+# Answers to finalizing a journaled commit at startup. Missing: drop it now.
+# Uncertain (may mean the commit is unknown, or may be transient): drop it
+# after this many startups. Anything else is retried.
+MISSING_COMMIT_STATUSES = {404, 410}
+UNCERTAIN_COMMIT_STATUSES = {400, 409, 500}
+RECOVERY_ATTEMPTS = 3
+METADATA_FIELD = re.compile(r"[A-Za-z_][\w.:-]*")
+
+
+def _serialized(method):
+    """Run one WorkManager operation at a time.
+
+    The MCP SDK handles tool calls concurrently; overlapping writes would race
+    on locks, change groups and the journal.
+    """
+
+    @functools.wraps(method)
+    async def wrapper(self, *args, **kwargs):
+        async with self._operation_lock:
+            return await method(self, *args, **kwargs)
+
+    return wrapper
+
+
+# Stored status values agents may set by default. Customers can rename or add
+# statuses, so these are overridable in the policy file.
+DEFAULT_ALLOWED_METADATA: dict[str, list[str]] = {
+    # Agents can't approve or publish their own work unless an admin allows it.
+    "status": ["draft", "in_review"],
+}
+
+
+@dataclass(frozen=True)
+class LockSettings:
+    hold: str  # "change" or "work"
+    when_locked: str  # "skip", "ask" or "wait"
+    when_collaborative: str
+    wait_timeout: int  # seconds
+
+
+@dataclass(frozen=True)
+class WorkflowSettings:
+    locking: LockSettings
+    work_type_locking: dict[str, LockSettings]
+    work_types: dict[str, Optional[str]]  # name -> description
+    allowed_metadata: dict[str, frozenset[str]]
+    protected: dict[str, frozenset[str]]
+
+    def lock_settings(self, work_type: Optional[str]) -> LockSettings:
+        if work_type is None:
+            return self.locking
+        if work_type not in self.work_type_locking:
+            raise PolicyError(
+                f"Unknown work type {work_type!r}; configured: "
+                f"{sorted(self.work_type_locking) or 'none'}"
+            )
+        return self.work_type_locking[work_type]
+
+
+def build_workflow_settings(config: PolicyConfig) -> WorkflowSettings:
+    base = LockSettings(**config.locking.model_dump())
+    work_type_locking = {
+        name: replace(
+            base, **{k: v for k, v in wt.locking.model_dump().items() if v is not None}
+        )
+        for name, wt in config.work_types.items()
+    }
+    allowed = {**DEFAULT_ALLOWED_METADATA, **config.metadata.allowed}
+    return WorkflowSettings(
+        locking=base,
+        work_type_locking=work_type_locking,
+        work_types={name: wt.description for name, wt in config.work_types.items()},
+        allowed_metadata={
+            field: frozenset(values)
+            for field, values in allowed.items()
+            if "*" not in values
+        },
+        protected={
+            field: frozenset(values)
+            for field, values in config.protect.items()
+            if values
+        },
+    )
+
+
+class WorkError(RuntimeError):
+    """A workflow tool was used out of order, e.g. writing without begin_work."""
+
+
+def _require_reason(reason: Optional[str]) -> str:
+    return check_reason(reason)
+
+
+def _signals(metadata: dict[str, str]) -> dict:
+    """Validity signals Heretto sets on save."""
+    valid = metadata.get("is-valid")
+    return {
+        "is_valid": None if valid is None else valid == "true",
+        "error": metadata.get("validation-err-msg") or None,
+        "broken_links": metadata.get("__has_broken_links") == "true",
+    }
+
+
+def _regressed(before: dict, after: dict) -> bool:
+    return (
+        (after["is_valid"] is False and before.get("is_valid") is not False)
+        or (after["broken_links"] and not before.get("broken_links"))
+        or (before.get("is_valid") is not None and after["is_valid"] is None)
+    )
+
+
+def _flat_metadata(info: dict) -> dict[str, str]:
+    metas = (info.get("metadata") or {}).get("meta") or []
+    if isinstance(metas, dict):
+        metas = [metas]
+    return {m.get("name"): m.get("_text", "") for m in metas}
+
+
+class WorkManager:
+    """Runs agent edits as units of work made of short, attributed commits.
+
+    Every write: check the document's rules, take (or confirm) our exclusive
+    lock, write inside a commit, finalize the commit, then release the lock, in
+    that order, so a revision exists before anyone else can edit.
+    """
+
+    def __init__(
+        self,
+        client,
+        settings: WorkflowSettings,
+        state: AgentState,
+        agent_id: str,
+        client_info: Callable[[], Optional[str]] = lambda: None,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        clock: Callable[[], float] = time.monotonic,
+    ):
+        self.client = client
+        self.settings = settings
+        self.state = state
+        self.agent_id = agent_id
+        self.client_info = client_info
+        self.sleep = sleep
+        self.clock = clock
+        self._work: Optional[dict] = None
+        self._change: Optional[dict] = None
+        self._operation_lock = asyncio.Lock()
+        # Commits with no writes whose finalize failed: they don't protect any
+        # change, so they don't hold locks back.
+        self._empty_commits: set[str] = set()
+
+    @property
+    def account(self) -> str:
+        return self.client.settings.heretto_account
+
+    # Units of work
+
+    @_serialized
+    async def begin_work(
+        self,
+        title: str,
+        intent: str,
+        kind: Optional[str] = None,
+        ticket: Optional[str] = None,
+    ) -> dict:
+        if self._work or self.state.work:
+            active = (self._work or self.state.work).get("title")
+            raise WorkError(
+                f"Work {active!r} is already active; call finish_work first"
+            )
+        title = single_line(title, "title")
+        if not title:
+            raise ContentError("A title is required for the unit of work")
+        ticket = single_line(ticket, "ticket", limit=100) or None
+        kind = single_line(kind, "kind", limit=64) or None
+        if intent is not None and (not isinstance(intent, str) or len(intent) > 4000):
+            raise ContentError("intent must be text of at most 4000 characters")
+        locking = self.settings.lock_settings(kind)
+        self._work = {
+            "id": str(uuid.uuid4()),
+            "title": title,
+            "intent": intent,
+            "kind": kind,
+            "ticket": ticket,
+            "agent": self.agent_id,
+            "started_at": now(),
+            "commits": [],
+            "documents_changed": [],
+            "folders_created": [],
+            "skipped": [],
+            "validation_issues": [],
+        }
+        self._save_work()
+        self._audit(
+            "begin_work",
+            title=title,
+            intent=intent,
+            kind=kind,
+            ticket=ticket,
+            agent=self.agent_id,
+            client=self._client_name(),
+            accountable_user=self.account,
+        )
+        return {
+            "work_id": self._work["id"],
+            "title": self._work["title"],
+            "kind": kind,
+            "locking": asdict(locking),
+            "protected": {k: sorted(v) for k, v in self.settings.protected.items()},
+            "allowed_metadata": {
+                k: sorted(v) for k, v in self.settings.allowed_metadata.items()
+            },
+        }
+
+    @_serialized
+    async def current_work(self) -> dict:
+        if not self._work:
+            return {"active": False}
+        await self._expire_change()
+        work = self._work
+        return {
+            "active": True,
+            "work_id": work["id"],
+            "title": work["title"],
+            "kind": work["kind"],
+            "ticket": work["ticket"],
+            "open_change": (
+                {
+                    "commit_id": self._change["commit_id"],
+                    "reason": self._change["reason"],
+                    "documents": list(self._change["documents"]),
+                }
+                if self._change
+                else None
+            ),
+            "commits": work["commits"],
+            "documents_changed": work["documents_changed"],
+            "skipped": work["skipped"],
+            "validation_issues": work["validation_issues"],
+            "locks_held": sorted(self.state.locks),
+        }
+
+    @_serialized
+    async def finish_work(self, summary: str) -> dict:
+        work = self._require_work()
+        if self._change:
+            await self._commit_change()
+        warning = None
+        still_open = await self._retry_pending_commits()
+        for document_id in list(self.state.locks):
+            if not await self._release_quietly(document_id, always=True):
+                warning = (
+                    "Some locks could not be released; they are retried on restart"
+                )
+        if still_open:
+            warning = (
+                "A commit is still open, so the locks protecting its change are kept; "
+                "it is finalized and they are released on the next finish_work or "
+                "restart"
+            )
+        report = {
+            "work_id": work["id"],
+            "title": work["title"],
+            "summary": summary,
+            "commits": work["commits"],
+            "documents_changed": work["documents_changed"],
+            "folders_created": work["folders_created"],
+            "skipped": work["skipped"],
+            "validation_issues": work["validation_issues"],
+            **({"warning": warning} if warning else {}),
+        }
+        self._audit("finish_work", summary=summary, report=report)
+        self._work = None
+        self.state.set_work(None)
+        return report
+
+    def _pins(self, document_id: str) -> list[str]:
+        """Commits with writes our lock on the document protects."""
+        entry = self.state.locks.get(document_id) or {}
+        pins = list(entry.get("pending_commits", []))
+        legacy = entry.get("pending_commit")  # journals written before 0.2
+        if legacy and legacy not in pins:
+            pins.append(legacy)
+        return pins
+
+    def _set_pins(self, document_id: str, pins: list[str]) -> None:
+        if document_id in self.state.locks:
+            entry = dict(self.state.locks[document_id])
+            entry.pop("pending_commit", None)
+            self.state.add_lock(document_id, {**entry, "pending_commits": pins})
+
+    def _pin(self, document_id: str, commit_id: str) -> None:
+        pins = self._pins(document_id)
+        if commit_id not in pins:
+            self._set_pins(document_id, pins + [commit_id])
+
+    def _unpin(self, document_id: str, commit_id: Optional[str]) -> None:
+        pins = self._pins(document_id)
+        if commit_id in pins:
+            self._set_pins(document_id, [c for c in pins if c != commit_id])
+
+    def _is_pinned(self, document_id: str) -> bool:
+        """Whether our lock protects a written change whose commit is still open."""
+        return any(c in self.state.open_commits for c in self._pins(document_id))
+
+    def _pending_commits(self) -> list[str]:
+        """Journaled commits with writes that aren't finalized yet."""
+        current = self._change["commit_id"] if self._change else None
+        return [
+            c
+            for c in self.state.open_commits
+            if c != current and c not in self._empty_commits
+        ]
+
+    async def _retry_pending_commits(self) -> list[str]:
+        """Try to finalize commits left open by earlier failures; return the rest."""
+        for commit_id in self._pending_commits():
+            try:
+                await self.client.finalize_commit(commit_id)
+            except Exception as e:
+                logger.warning(f"Commit {commit_id} still can't be finalized: {e}")
+                continue
+            self.state.remove_commit(commit_id)
+            self._audit("finalized_late", commit_id=commit_id)
+        return self._pending_commits()
+
+    # Change groups
+
+    @_serialized
+    async def begin_change(self, reason: str) -> dict:
+        self._require_work()
+        reason = _require_reason(reason)
+        await self._expire_change()
+        if self._change:
+            raise WorkError(
+                f"A change is already open ({self._change['reason']!r}); "
+                "call commit_change first"
+            )
+        commit_id = await self._open_commit(reason)
+        self._change = {
+            "commit_id": commit_id,
+            "reason": reason,
+            "documents": [],
+            "writes": 0,
+            "last_used": self.clock(),
+        }
+        self._audit("begin_change", commit_id=commit_id, reason=reason)
+        return {"status": "open", "commit_id": commit_id, "reason": reason}
+
+    @_serialized
+    async def commit_change(self) -> dict:
+        return await self._commit_change()
+
+    async def _commit_change(self) -> dict:
+        self._require_work()
+        change = self._change
+        if not change:
+            raise WorkError(
+                "No change is open; writes outside a change commit on their own"
+            )
+        # Finalize first: if it fails, the group stays open for a retry.
+        await self._finalize(change["commit_id"], change["reason"])
+        self._change = None
+        for document_id in change["documents"]:
+            self._unpin(document_id, change["commit_id"])
+        self._record_commit(change["commit_id"], change["reason"], change["documents"])
+        self._audit("commit_change", commit_id=change["commit_id"])
+        unreleased = [
+            d for d in change["documents"] if not await self._release_quietly(d)
+        ]
+        return {
+            "status": "committed",
+            "commit_id": change["commit_id"],
+            "documents": change["documents"],
+            **(
+                {"warning": "Some locks could not be released; finish_work retries"}
+                if unreleased
+                else {}
+            ),
+        }
+
+    async def _expire_change(self) -> None:
+        change = self._change
+        if change and (
+            self.clock() - change["last_used"] > CHANGE_IDLE_SECONDS
+            or change["writes"] >= CHANGE_MAX_WRITES
+        ):
+            self._audit("auto_commit_change", commit_id=change["commit_id"])
+            await self._commit_change()
+
+    # Documents
+
+    @_serialized
+    async def checkout(self, document_id: str, if_locked: Optional[str] = None) -> dict:
+        """Take our lock on a document and return its current content."""
+        self._require_work()
+        info = await self._document(document_id)
+        # Before locking: a lock taken for a read the policy refuses would
+        # lock everyone else out for nothing.
+        await self.client.authorize("get_document_content", document_id)
+        blocked = await self._ensure_lock(document_id, info["path"], if_locked)
+        if blocked:
+            return blocked
+        try:
+            content = await self.client.get_document_content(document_id)
+            if len(content) > MAX_CONTENT_BYTES:
+                raise ContentError(
+                    f"Document is too large to check out ({len(content) // 1024} KB, "
+                    f"limit {MAX_CONTENT_BYTES // 1024} KB)"
+                )
+        except BaseException:
+            await self._release_quietly(document_id, always=True)
+            raise
+        self._audit("checkout", document_id=document_id, path=info["path"])
+        result = {
+            "status": "checked_out",
+            "document_id": document_id,
+            "path": info["path"],
+            "lock": "held",
+        }
+        try:
+            result["content"] = content.decode("utf-8")
+        except UnicodeDecodeError:
+            # Never decode lossily: writing replaced characters back would
+            # corrupt the document.
+            result["content_base64"] = base64.b64encode(content).decode("ascii")
+        return result
+
+    @_serialized
+    async def release(self, document_id: str) -> dict:
+        self._require_work()
+        if self._change and document_id in self._change["documents"]:
+            raise WorkError(
+                "This document is part of the open change; commit_change first"
+            )
+        if self._is_pinned(document_id):
+            return {
+                "status": "kept",
+                "document_id": document_id,
+                "reason": (
+                    "A change was written but its commit isn't finalized yet; the "
+                    "lock is kept until it is"
+                ),
+            }
+        released = await self._release(document_id)
+        return {
+            "status": "released" if released else "not_held",
+            "document_id": document_id,
+        }
+
+    @_serialized
+    async def update_content(
+        self,
+        document_id: str,
+        content: bytes,
+        reason: str,
+        mime_type: str = "application/xml",
+        if_locked: Optional[str] = None,
+    ) -> dict:
+        self._require_work()
+        if is_xml(mime_type):
+            check_well_formed(content)
+
+        async def write(commit_id, info):
+            # Keep the document's stored type: a different Content-Type could
+            # change it, and later XML checks would then be skipped.
+            await self.client.update_document_content(
+                document_id,
+                content,
+                info["mime_type"] or mime_type,
+                commit_id=commit_id,
+            )
+
+        return await self._write(
+            document_id, reason, if_locked, write, "content", content=content
+        )
+
+    @_serialized
+    async def update_metadata(
+        self,
+        document_id: str,
+        metadata: dict[str, str],
+        reason: str,
+        if_locked: Optional[str] = None,
+    ) -> dict:
+        self._validate_metadata(metadata)
+
+        async def write(commit_id, info):
+            await self.client.update_metadata(
+                document_id, metadata, commit_id=commit_id
+            )
+
+        return await self._write(document_id, reason, if_locked, write, "metadata")
+
+    @_serialized
+    async def create_document(
+        self,
+        folder_id: str,
+        name: str,
+        content: bytes,
+        reason: str,
+        mime_type: str = "application/xml",
+        metadata: Optional[dict[str, str]] = None,
+    ) -> dict:
+        self._require_work()
+        reason = _require_reason(reason)
+        check_name(name)
+        if is_xml(mime_type, name):
+            check_well_formed(content)  # also refuses empty content
+        self._validate_metadata(metadata or {})
+        await self._expire_change()
+        await self._check_unique(folder_id, name)
+        change = self._change
+        commit_id = change["commit_id"] if change else await self._open_commit(reason)
+        error = None
+        created = False
+        document_id = None
+        try:
+            try:
+                document_id = await self.client.create_document(
+                    folder_id, name, content, mime_type, metadata, commit_id=commit_id
+                )
+                created = True
+                # Recorded at once, so a later failure can't lose it.
+                self._record_change(document_id)
+            except PartialCreateError as e:
+                created = True
+                # The document exists but is empty: record it so it isn't lost.
+                self._record_change(e.document_id)
+                self._work["validation_issues"].append(
+                    {
+                        "document_id": e.document_id,
+                        "path": None,
+                        "commit_id": commit_id,
+                        "error": f"Content upload failed: {e.__cause__}",
+                        "broken_links": False,
+                    }
+                )
+                self._save_work()
+                self._audit("partial_create", document_id=e.document_id, error=str(e))
+                raise
+            after = _signals(
+                _flat_metadata(await self.client.get_document_info(document_id))
+            )
+        except BaseException as e:
+            error = e
+            raise
+        finally:
+            if not change:
+                await self._finish_auto_commit(
+                    commit_id, reason, document_id, error, created, locked=False
+                )
+        validation = self._record_validation(document_id, None, commit_id, {}, after)
+        if change:
+            self._touch_change(document_id)
+        else:
+            self._record_commit(commit_id, reason, [document_id])
+        self._record_change(document_id)
+        self._audit(
+            "write",
+            kind="create",
+            document_id=document_id,
+            folder_id=folder_id,
+            name=name,
+            commit_id=commit_id,
+            reason=reason,
+        )
+        return {
+            "status": "staged" if change else "committed",
+            "document_id": document_id,
+            "commit_id": commit_id,
+            "revision_recorded": change is None,
+            "validation": validation,
+        }
+
+    @_serialized
+    async def create_folder(
+        self,
+        parent_folder_id: str,
+        name: str,
+        reason: str,
+        metadata: Optional[dict[str, str]] = None,
+    ) -> dict:
+        """Create a folder. Folders aren't versioned, so this is recorded only in
+        the work log and report."""
+        work = self._require_work()
+        reason = _require_reason(reason)
+        check_name(name)
+        self._validate_metadata(metadata or {})
+        await self._check_unique(parent_folder_id, name)
+        folder_id = await self.client.create_folder(parent_folder_id, name, metadata)
+        work["folders_created"].append(folder_id)
+        self._save_work()
+        self._audit(
+            "create_folder",
+            folder_id=folder_id,
+            parent_folder_id=parent_folder_id,
+            name=name,
+            reason=reason,
+        )
+        return {"status": "created", "folder_id": folder_id}
+
+    async def _write(
+        self,
+        document_id: str,
+        reason: str,
+        if_locked: Optional[str],
+        write: Callable[[str, dict], Awaitable[None]],
+        kind: str,
+        content: Optional[bytes] = None,
+    ) -> dict:
+        self._require_work()
+        reason = _require_reason(reason)
+        await self._expire_change()
+        info = await self._document(document_id)
+        if content is not None and is_xml(info["mime_type"], info["name"]):
+            # Catches non-XML sent into an XML document under another MIME type.
+            check_well_formed(content)
+        blocked = await self._ensure_lock(document_id, info["path"], if_locked)
+        if blocked:
+            return blocked
+
+        change = self._change
+        commit_id = None
+        error = None
+        wrote = attempted = rejected = False
+        after = None
+        warnings = []
+        try:
+            # Re-read now that we hold the lock: while we waited, someone may
+            # have approved or published the document.
+            info = await self._document(document_id)
+            commit_id = (
+                change["commit_id"] if change else await self._open_commit(reason)
+            )
+            # Pin the lock to the commit before writing, so after a crash the
+            # journal shows which lock protects which unfinalized change.
+            self._pin(document_id, commit_id)
+            try:
+                attempted = True
+                await write(commit_id, info)
+            except httpx.HTTPStatusError as e:
+                # A 4xx means the write was refused; anything else may have
+                # landed even though it failed.
+                rejected = 400 <= e.response.status_code < 500
+                if e.response.status_code not in LOCK_CONFLICT_STATUSES:
+                    raise
+                lock = classify(await self.client.get_lock(document_id))
+                if lock.kind == LockKind.NONE or self._is_mine(lock, document_id):
+                    raise
+                # Someone else got in first, e.g. a live editing session.
+                self.state.remove_lock(document_id)
+                return self._blocked(document_id, lock, "skipped")
+            # The write has landed: record it before anything else can fail.
+            wrote = True
+            if change:
+                self._touch_change(document_id)
+            self._record_change(document_id)
+            try:
+                after = _signals(
+                    _flat_metadata(await self.client.get_document_info(document_id))
+                )
+            except Exception as e:
+                logger.warning(f"Validity read-back failed for {document_id}: {e}")
+                warnings.append("Could not read the validity flags after the write")
+        except BaseException as e:
+            error = e
+            raise
+        finally:
+            maybe_wrote = wrote or (attempted and not rejected)
+            if not change:
+                await self._finish_auto_commit(
+                    commit_id, reason, document_id, error, maybe_wrote
+                )
+            elif error is not None and document_id not in change["documents"]:
+                if not maybe_wrote:
+                    self._unpin(document_id, commit_id)
+                # Kept while pinned: the group's commit may hold this write.
+                await self._release_quietly(document_id, always=True)
+
+        if not change:
+            self._record_commit(commit_id, reason, [document_id])
+        validation = (
+            self._record_validation(
+                document_id, info["path"], commit_id, _signals(info["metadata"]), after
+            )
+            if after is not None
+            else None
+        )
+        held = document_id in self.state.locks
+        if held and not change and self._lock_settings().hold == "change":
+            warnings.append(
+                "The lock could not be released; finish_work will release it"
+            )
+        self._audit(
+            "write",
+            kind=kind,
+            document_id=document_id,
+            path=info["path"],
+            commit_id=commit_id,
+            reason=reason,
+            checksum_before=info["metadata"].get("normalized-checksum"),
+        )
+        return {
+            "status": "staged" if change else "committed",
+            "document_id": document_id,
+            "path": info["path"],
+            "commit_id": commit_id,
+            "revision_recorded": change is None,
+            "lock": "held" if held else "released",
+            "validation": validation,
+            **({"warning": "; ".join(warnings)} if warnings else {}),
+        }
+
+    async def _finish_auto_commit(
+        self,
+        commit_id: Optional[str],
+        reason: str,
+        document_id: Optional[str],
+        error: Optional[BaseException],
+        wrote: bool,
+        locked: bool = True,
+    ) -> None:
+        """Finalize a one-write commit, then release its lock.
+
+        If a commit with a write can't be finalized, its lock is kept: the
+        change has no revision yet, so no one else should edit until it is
+        finalized (by finish_work or recover()). An empty commit's failure is
+        harmless and only logged. A cleanup failure never hides the original
+        error.
+        """
+        if commit_id is not None:
+            try:
+                await self._finalize(commit_id, reason)
+            except Exception as e:
+                logger.exception(f"Could not finalize commit {commit_id}")
+                if not wrote:
+                    self._empty_commits.add(commit_id)
+                else:
+                    if document_id and locked:
+                        # Keep this lock until the commit is finalized.
+                        self._pin(document_id, commit_id)
+                    if error is None:
+                        self._record_commit(
+                            commit_id, reason, [document_id] if document_id else []
+                        )
+                        raise RuntimeError(
+                            f"The change to {document_id or 'the document'} was "
+                            f"written, but its commit {commit_id} could not be "
+                            f"finalized ({e}). It will be finalized automatically "
+                            "later. Do not repeat the write."
+                        ) from e
+                    return
+        if document_id and locked:
+            self._unpin(document_id, commit_id)
+            # A failed release is retried by finish_work and recover().
+            await self._release_quietly(document_id)
+
+    async def _release_quietly(self, document_id: str, always: bool = False) -> bool:
+        """Release our lock unless a commit still needs it; True if not held after."""
+        if not always and self._lock_settings().hold != "change":
+            return True
+        if self._is_pinned(document_id):
+            return False
+        try:
+            await self._release(document_id)
+        except Exception:
+            logger.exception(f"Could not release lock on {document_id}")
+            return False
+        return True
+
+    def _record_validation(
+        self,
+        document_id: str,
+        path: Optional[str],
+        commit_id: str,
+        before: dict,
+        after: dict,
+    ) -> dict:
+        validation = {**after, "regressed": _regressed(before, after)}
+        if validation["regressed"]:
+            issue = {
+                "document_id": document_id,
+                "path": path,
+                "commit_id": commit_id,
+                "error": after["error"],
+                "broken_links": after["broken_links"],
+            }
+            self._work["validation_issues"].append(issue)
+            self._save_work()
+            self._audit("validation_regression", **issue)
+        return validation
+
+    async def _check_unique(self, folder_id: str, name: str) -> None:
+        """Refuse a name already used in the folder, with a clear error."""
+        listing = await self.client.get_folder(folder_id)
+        children = listing.get("children") or {}
+        existing = set()
+        for kind in ("resource", "folder"):
+            items = children.get(kind) or []
+            for item in items if isinstance(items, list) else [items]:
+                existing.add((item.get("name") or "").casefold())
+        if name.casefold() in existing:
+            raise ContentError(f"{name!r} already exists in this folder")
+
+    # Rules
+
+    async def _document(self, document_id: str) -> dict:
+        info = await self.client.get_document_info(document_id)
+        metadata = _flat_metadata(info)
+        path = (info.get("xmldb-uri") or {}).get("_text")
+        if self.settings.protected and not metadata:
+            raise PolicyDenied(
+                f"{path or document_id}: Heretto returned no metadata, so protection "
+                "can't be checked; it won't be changed"
+            )
+        # Matched ignoring case and surrounding space, like allowed values.
+        stored = {
+            name.casefold(): (value or "").strip().casefold()
+            for name, value in metadata.items()
+        }
+        for field, values in self.settings.protected.items():
+            value = stored.get(field.casefold())
+            if value is not None and value in {v.strip().casefold() for v in values}:
+                raise PolicyDenied(
+                    f"{path or document_id} is protected ({field}={value!r}); "
+                    "it can't be changed"
+                )
+        return {
+            "path": path,
+            "metadata": metadata,
+            "name": (info.get("name") or {}).get("_text"),
+            "mime_type": (info.get("mime-type") or {}).get("_text"),
+        }
+
+    def _validate_metadata(self, metadata: dict[str, str]) -> None:
+        allowed_by_field = {
+            name.casefold(): values
+            for name, values in self.settings.allowed_metadata.items()
+        }
+        for field, value in metadata.items():
+            if not isinstance(field, str) or not METADATA_FIELD.fullmatch(field):
+                raise ContentError(f"Invalid metadata field name {field!r}")
+            if not isinstance(value, str):
+                raise ContentError(f"Metadata value for {field!r} must be text")
+            # Match case-insensitively so "Status" can't slip past "status".
+            allowed = allowed_by_field.get(field.casefold())
+            if allowed is not None and value not in allowed:
+                raise ContentError(
+                    f"Invalid {field} {value!r}; allowed values: "
+                    f"{', '.join(sorted(allowed))}"
+                )
+
+    # Locks
+
+    def _lock_settings(self) -> LockSettings:
+        return self.settings.lock_settings(self._work["kind"] if self._work else None)
+
+    def _is_mine(self, lock: Lock, document_id: str) -> bool:
+        # Tokens rotate and a same-account re-lock succeeds silently, so a lock
+        # is ours only if we recorded taking it.
+        # UNKNOWN covers a new token format on a lock we recorded taking.
+        return (
+            lock.kind in (LockKind.EXCLUSIVE, LockKind.UNKNOWN)
+            and lock.holder == self.account
+            and document_id in self.state.locks
+        )
+
+    async def _ensure_lock(
+        self, document_id: str, path: Optional[str], if_locked: Optional[str]
+    ) -> Optional[dict]:
+        """Hold our exclusive lock on the document, or return a blocked outcome."""
+        settings = self._lock_settings()
+        deadline = None
+        conflicts = 0
+        while True:
+            lock = classify(await self.client.get_lock(document_id))
+            if self._is_mine(lock, document_id):
+                return None
+            if lock.kind == LockKind.NONE:
+                # Journaled before the request: if it succeeds but we're
+                # cancelled or crash before hearing so, the lock is still known
+                # to be ours and gets released. Pins carry over from a lock we
+                # lost.
+                self.state.add_lock(
+                    document_id,
+                    {
+                        "path": path,
+                        "work_id": self._work["id"],
+                        "acquired_at": now(),
+                        "pending_commits": self._pins(document_id),
+                    },
+                )
+                try:
+                    await self.client.add_lock(document_id)
+                except httpx.HTTPStatusError as e:
+                    conflicts += 1
+                    if e.response.status_code in LOCK_CONFLICT_STATUSES:
+                        self.state.remove_lock(document_id)
+                    if (
+                        e.response.status_code not in LOCK_CONFLICT_STATUSES
+                        or conflicts > 3
+                    ):
+                        raise
+                    continue  # someone locked it first; look again
+                if await self._confirm_lock(document_id):
+                    return None
+                self.state.remove_lock(document_id)  # someone else's
+                conflicts += 1
+                if conflicts > 3:
+                    raise RuntimeError(
+                        f"Could not lock {document_id} after several attempts"
+                    )
+                continue
+
+            self.state.remove_lock(document_id)  # held by someone else, not us
+            action = (
+                settings.when_collaborative
+                if lock.kind == LockKind.COLLABORATIVE
+                else settings.when_locked
+            )
+            if action == "ask":
+                if if_locked not in ("wait", "skip"):
+                    return self._needs_decision(document_id, lock)
+                action = if_locked
+            if action == "skip":
+                return self._blocked(document_id, lock, "skipped")
+            if deadline is None:
+                deadline = self.clock() + settings.wait_timeout
+            remaining = deadline - self.clock()
+            if remaining <= 0:
+                return self._blocked(document_id, lock, "timed_out")
+            await self.sleep(min(WAIT_POLL_SECONDS, remaining))
+
+    async def _confirm_lock(self, document_id: str) -> bool:
+        """After a successful lock request: is the lock now ours?
+
+        True if our account holds it (any non-collaborative kind, since we just
+        took it); False if someone else does. Raises if the lock never shows up.
+        """
+        for attempt in range(LOCK_CONFIRM_ATTEMPTS):
+            if attempt:
+                await self.sleep(LOCK_CONFIRM_DELAY)
+            lock = classify(await self.client.get_lock(document_id))
+            if lock.kind == LockKind.NONE:
+                continue
+            return lock.kind != LockKind.COLLABORATIVE and lock.holder == self.account
+        # No blind DELETE here: the lock endpoint removes whatever lock exists,
+        # which could be someone else's by now.
+        raise RuntimeError(
+            f"Could not confirm our lock on {document_id}: the lock request "
+            "succeeded but no lock is reported"
+        )
+
+    async def _release(self, document_id: str) -> bool:
+        if document_id not in self.state.locks:
+            return False
+        lock = classify(await self.client.get_lock(document_id))
+        if self._is_mine(lock, document_id):
+            await self.client.remove_lock(document_id)
+        self.state.remove_lock(document_id)
+        return True
+
+    def _lock_reason(self, lock: Lock) -> str:
+        if lock.kind == LockKind.COLLABORATIVE:
+            return "being_edited"
+        if lock.holder == self.account:
+            return "locked_by_another_session_of_this_account"
+        return "locked_by_other"
+
+    def _blocked(self, document_id: str, lock: Lock, action: str) -> dict:
+        outcome = {
+            "status": "blocked",
+            "document_id": document_id,
+            "reason": self._lock_reason(lock),
+            "holder": lock.holder,
+            "action": action,
+        }
+        if self._work is not None:
+            self._work["skipped"].append(outcome)
+            self._save_work()
+        self._audit("blocked", **outcome)
+        return outcome
+
+    def _needs_decision(self, document_id: str, lock: Lock) -> dict:
+        outcome = {
+            "status": "needs_decision",
+            "document_id": document_id,
+            "reason": self._lock_reason(lock),
+            "holder": lock.holder,
+            "options": ["wait", "skip"],
+            "message": (
+                "The document is locked. Ask the user whether to wait for the lock "
+                "or skip this document, then call again with if_locked set to their "
+                "choice."
+            ),
+        }
+        self._audit("needs_decision", **outcome)
+        return outcome
+
+    # Commits
+
+    def _message(self, reason: str) -> str:
+        work = self._work or {}
+        lines = [
+            f"Work-Id: {work.get('id')}",
+            f"Work: {work.get('title')}",
+            f"Agent: {self.agent_id}",
+        ]
+        client = self._client_name()
+        if client:
+            lines.append(f"Client: {client}")
+        lines.append(f"Accountable-User: {self.account}")
+        if work.get("ticket"):
+            lines.append(f"Ticket: {work['ticket']}")
+        return f"{reason}\n\n" + "\n".join(lines)
+
+    def _client_name(self) -> Optional[str]:
+        try:
+            return single_line(self.client_info(), "client", limit=100)
+        except ContentError:
+            return None  # never let a client name add lines
+
+    async def _open_commit(self, reason: str) -> str:
+        commit_id = await self.client.open_commit(self._message(reason))
+        self.state.add_commit(commit_id)
+        return commit_id
+
+    async def _finalize(self, commit_id: str, reason: str) -> None:
+        # The journal keeps the commit until this succeeds, so recover() can
+        # finish the job after a crash.
+        await self.client.finalize_commit(commit_id, self._message(reason))
+        self.state.remove_commit(commit_id)
+
+    # Recovery
+
+    @_serialized
+    async def recover(self) -> dict:
+        """Finish what a crashed session left behind: commits, then locks.
+
+        Each entry is handled on its own so one bad entry can't stop startup.
+        A commit that is missing (404, 410) or malformed is dropped. One the API
+        refuses in a way that may be transient (400, 409, 500) is dropped after
+        RECOVERY_ATTEMPTS startups; other failures are retried every start.
+        Dropped commits are reported. Locks are released only if a commit can't
+        still need them.
+        """
+        finalized = released = errors = 0
+        abandoned = []
+        for commit_id in list(self.state.open_commits):
+            try:
+                await self.client.finalize_commit(commit_id)
+            except ValueError:
+                logger.error(f"Dropping malformed commit id {commit_id!r} from journal")
+                self.state.remove_commit(commit_id)
+                abandoned.append(commit_id)
+                errors += 1
+                continue
+            except httpx.HTTPStatusError as e:
+                errors += 1
+                status = e.response.status_code
+                if status in MISSING_COMMIT_STATUSES or (
+                    status in UNCERTAIN_COMMIT_STATUSES
+                    and self.state.note_finalize_failure(commit_id) >= RECOVERY_ATTEMPTS
+                ):
+                    logger.error(
+                        f"Abandoning commit {commit_id}: API answered {status}. Its "
+                        "changes may be live without a history entry."
+                    )
+                    self.state.remove_commit(commit_id)
+                    abandoned.append(commit_id)
+                else:
+                    logger.warning(f"Commit {commit_id} not finalized yet: {e}")
+                continue
+            except Exception as e:
+                # Network errors and anything unexpected: keep it for next time,
+                # never stop startup.
+                errors += 1
+                logger.warning(f"Commit {commit_id} not finalized yet: {e}")
+                continue
+            self.state.remove_commit(commit_id)
+            finalized += 1
+        for document_id, entry in list(self.state.locks.items()):
+            no_pin_record = "pending_commits" not in entry and (
+                "pending_commit" not in entry
+            )
+            if self._is_pinned(document_id) or (
+                no_pin_record and self.state.open_commits
+            ):
+                # Protects a change whose commit is still open (or, for an
+                # entry without pin information, might).
+                logger.warning(
+                    f"Keeping lock on {document_id} until its commit is finalized"
+                )
+                continue
+            try:
+                lock = classify(await self.client.get_lock(document_id))
+                if (
+                    lock.kind in (LockKind.EXCLUSIVE, LockKind.UNKNOWN)
+                    and lock.holder == self.account
+                ):
+                    await self.client.remove_lock(document_id)
+                    released += 1
+                self.state.remove_lock(document_id)
+            except Exception as e:
+                errors += 1
+                logger.warning(f"Could not release lock on {document_id}: {e}")
+        work = self.state.work
+        if work:
+            self.state.audit(
+                work["id"], {"event": "interrupted", "recovered_at": now()}
+            )
+            self.state.set_work(None)
+        return {
+            "commits_finalized": finalized,
+            "commits_abandoned": abandoned,
+            "locks_released": released,
+            "work": work["id"] if work else None,
+            "errors": errors,
+        }
+
+    # Bookkeeping
+
+    def _require_work(self) -> dict:
+        if not self._work:
+            raise WorkError("No unit of work is active; call begin_work first")
+        return self._work
+
+    def _touch_change(self, document_id: str) -> None:
+        change = self._change
+        if document_id not in change["documents"]:
+            change["documents"].append(document_id)
+        change["writes"] += 1
+        change["last_used"] = self.clock()
+
+    def _record_commit(self, commit_id: str, reason: str, documents: list[str]) -> None:
+        self._work["commits"].append(
+            {"commit_id": commit_id, "reason": reason, "documents": list(documents)}
+        )
+        self._save_work()
+
+    def _record_change(self, document_id: str) -> None:
+        if document_id not in self._work["documents_changed"]:
+            self._work["documents_changed"].append(document_id)
+            self._save_work()
+
+    def _save_work(self) -> None:
+        self.state.set_work(self._work)
+
+    def _audit(self, event: str, **fields: Any) -> None:
+        if self._work:
+            self.state.audit(self._work["id"], {"event": event, **fields})
