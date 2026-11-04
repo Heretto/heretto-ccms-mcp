@@ -10,7 +10,7 @@ async def test_search_finds_new_content(sandbox):
     doc_id = await sandbox.create_topic("findme.dita", f"Find {word}", word)
 
     async def found():
-        result = await sandbox.client.search(word, folders=[sandbox.search_uri])
+        result = await sandbox.client.search(word, folder=sandbox.search_uri)
         hits = result.get("hits") or []
         return [h for h in hits if h["fileEntity"].get("ID") == doc_id]
 
@@ -26,7 +26,7 @@ async def test_search_metadata_filter_and_sort(sandbox):
     async def reviewed():
         result = await sandbox.client.search(
             "",
-            folders=[sandbox.search_uri],
+            folder=sandbox.search_uri,
             metadata_filters={"status": ["in_review"]},
             sort="FILENAME_ASC",
         )
@@ -41,9 +41,37 @@ async def test_search_folders(sandbox):
 
     async def found():
         result = await sandbox.client.search(
-            "", folders=[sandbox.search_uri], search_type="FOLDERS_ONLY"
+            "", folder=sandbox.search_uri, search_type="FOLDERS_ONLY"
         )
         return [h["fileEntity"]["name"] for h in result.get("hits") or []]
 
     names = await eventually(found, what="folder search")
     assert "findable-folder" in names
+
+
+async def test_search_needs_a_folder_but_a_branch_will_do(sandbox):
+    """Heretto returns nothing for an organization-wide search, so the server
+    asks for a folder; a whole branch works."""
+    import pytest
+
+    with pytest.raises(ValueError, match="needs a folder"):
+        await sandbox.client.search("")
+    branch = sandbox.path.split("/")[0]
+    result = await sandbox.client.search("", folder=branch, end_offset=1)
+    assert result["totalResults"] > 0
+
+
+async def test_search_keywords_are_and_ed_prefixes(sandbox):
+    word = f"zq{os.urandom(4).hex()}"
+    await sandbox.create_topic("both.dita", f"Install {word}", "configuration guide")
+    await sandbox.create_topic("one.dita", f"Install {word}", "other text")
+
+    async def names(query):
+        result = await sandbox.client.search(query, folder=sandbox.search_uri)
+        return sorted(h["fileEntity"]["name"] for h in result.get("hits") or [])
+
+    async def both_indexed():
+        return await names(word) == ["both.dita", "one.dita"] or None
+
+    await eventually(both_indexed, what="both topics indexed")
+    assert await names(f"{word} config") == ["both.dita"]  # AND, prefix match

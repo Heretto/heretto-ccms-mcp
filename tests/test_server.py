@@ -62,7 +62,7 @@ async def test_raw_lock_and_commit_tools_are_not_exposed(server):
 
 async def test_structured_params_use_real_json_types(server):
     tools = {t.name: t.inputSchema["properties"] for t in server.TOOLS}
-    assert tools["search"]["folders"]["type"] == "array"
+    assert tools["search"]["folder"]["type"] == "string"
     assert tools["search"]["metadata_filters"]["type"] == "object"
     for name in ("create_document", "create_folder", "update_metadata"):
         assert tools[name]["metadata"]["type"] == "object"
@@ -151,7 +151,7 @@ async def test_search_passes_lists_and_dicts_through(server, api):
         "search",
         {
             "query": "coffee",
-            "folders": ["/db/organizations/test-org/repositories/dev/a/"],
+            "folder": "/db/organizations/test-org/repositories/dev/a/",
             "metadata_filters": {"status": ["Draft"]},
             "sort": "TITLE_ASC",
         },
@@ -476,7 +476,9 @@ async def test_get_lock_reports_kind_and_holder(server, api):
 async def test_search_query_and_folder_limits(server, api):
     result = await call_tool(server, "search", {"query": "x" * 2001})
     assert result.isError and "query" in result.content[0].text
-    result = await call_tool(server, "search", {"query": "x", "folders": ["/a/"] * 51})
+    result = await call_tool(server, "search", {"query": "x", "folder": "a" * 1001})
+    assert result.isError and "folder" in result.content[0].text
+    result = await call_tool(server, "search", {"query": "x", "folders": ["dev"]})
     assert result.isError and "folders" in result.content[0].text
 
 

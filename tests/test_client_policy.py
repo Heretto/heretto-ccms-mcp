@@ -323,23 +323,41 @@ async def test_search_defaults_to_readable_roots_and_filters_hits(client, api):
 @pytestmark_scoped
 async def test_search_in_unreadable_folder_is_denied(client, api):
     with pytest.raises(PolicyDenied, match="searching"):
-        await client.search(
-            "q", folders=["/db/organizations/test-org/repositories/main/"]
-        )
+        await client.search("q", folder="/db/organizations/test-org/repositories/main/")
     assert api.requests == []
 
 
 @pytestmark_scoped
 async def test_search_in_parent_of_readable_scope_is_allowed(client, api):
     api.add("POST", SEARCH, json={"hits": []})
-    await client.search("q", folders=["/db/organizations/test-org/repositories/dev/"])
+    await client.search("q", folder="/db/organizations/test-org/repositories/dev/")
     assert len(api.requests) == 1
 
 
 async def test_unrestricted_search_is_untouched(client, api):
     payload = {"totalResults": 1, "hits": [{"fileEntity": {"URI": "anything"}}]}
     api.add("POST", SEARCH, json=payload)
-    assert await client.search("q") == payload
+    assert await client.search("q", folder="dev") == payload
+
+
+TWO_ROOTS = Policy(
+    access=Access.READ,
+    default_access=Access.NONE,
+    scopes=(Scope(SANDBOX, Access.READ), Scope(("main", "docs"), Access.READ)),
+)
+
+
+@pytest.mark.parametrize("policy", [TWO_ROOTS])
+async def test_search_with_several_readable_roots_needs_a_folder(client, api):
+    # Heretto accepts only one folder per search.
+    with pytest.raises(ValueError, match="dev/docs/documents/sandbox.*main/docs"):
+        await client.search("q")
+    assert api.requests == []
+    api.add("POST", SEARCH, json={"hits": []})
+    await client.search("q", folder="main/docs")
+    assert json.loads(api.last.content)["foldersToSearch"] == {
+        "/db/organizations/test-org/repositories/main/docs/": True
+    }
 
 
 # Review findings: deny lists and search totals
@@ -467,7 +485,7 @@ async def test_encoded_spaces_in_dependency_uris_match_real_names(client, api):
 )
 async def test_search_folders_are_sent_in_canonical_form(client, api, folder):
     api.add("POST", SEARCH, json={"hits": []})
-    await client.search("q", folders=[folder])
+    await client.search("q", folder=folder)
     assert json.loads(api.last.content)["foldersToSearch"] == {f"{SANDBOX_URI}/": True}
 
 
@@ -482,5 +500,5 @@ async def test_search_folders_are_sent_in_canonical_form(client, api, folder):
 )
 async def test_suspicious_search_folders_are_refused_even_unscoped(client, api, folder):
     with pytest.raises(PolicyDenied):
-        await client.search("q", folders=[folder])
+        await client.search("q", folder=folder)
     assert api.requests == []

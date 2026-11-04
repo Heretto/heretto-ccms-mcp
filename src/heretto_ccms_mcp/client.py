@@ -6,6 +6,7 @@ import posixpath
 import re
 import unicodedata
 import uuid
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from urllib.parse import unquote
 from xml.etree import ElementTree as ET
@@ -90,6 +91,47 @@ def _valid_commit_id(commit_id: str) -> str:
     raise ValueError(
         f"Invalid commit id {commit_id!r}: expected a UUID from open_commit"
     )
+
+
+# Query syntax Heretto's search ignores: it takes plain keywords, all required,
+# each matched as a prefix. "-term" even becomes a required term.
+_IGNORED_SYNTAX = re.compile(r"^(?:OR|AND|NOT)$|^[-+]\S|^[A-Za-z_][\w.-]*:\S")
+
+
+def _check_query(query: str) -> None:
+    for token in query.split():
+        if _IGNORED_SYNTAX.search(token):
+            raise ValueError(
+                f"Search takes plain keywords, and {token!r} wouldn't do what it "
+                "looks like: every keyword must appear in a result and each matches "
+                "as a prefix (config finds configuration). OR/AND/NOT, -exclusions "
+                "and field:value aren't supported; use metadata_filters for field "
+                "values, and separate searches for alternatives."
+            )
+
+
+def _date_filters(**bounds: Optional[str]) -> List[str]:
+    """Heretto query filters for date bounds given as ISO 8601 dates or times
+    (UTC unless an offset is given)."""
+    filters = []
+    for name, value in bounds.items():
+        if value is None:
+            continue
+        try:
+            when = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            raise ValueError(
+                f"{name} must be an ISO 8601 date or time, e.g. 2026-01-31 or "
+                f"2026-01-31T09:00:00Z: {value!r}"
+            ) from None
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        field, op = name.split("_")
+        filters.append(
+            f"{'last_modified' if field == 'modified' else 'created'}"
+            f"{'>=' if op == 'after' else '<'}{int(when.timestamp() * 1000)}"
+        )
+    return filters
 
 
 class HerettoCCMSClient:
@@ -709,18 +751,31 @@ class HerettoCCMSClient:
     async def search(
         self,
         query: str,
-        folders: Optional[List[str]] = None,
+        folder: Optional[str] = None,
         metadata_filters: Optional[Dict[str, List[str]]] = None,
         start_offset: int = 0,
         end_offset: int = 20,
         sort: str = "RELEVANCE",
         search_type: str = "FILES_ONLY",
+        modified_after: Optional[str] = None,
+        modified_before: Optional[str] = None,
+        created_after: Optional[str] = None,
+        created_before: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Search for content.
+        """Search one branch, repository or folder.
 
-        When reads are scoped, the search is confined to readable folders and
-        hits outside the readable scope are removed.
+        Heretto searches exactly one folder per request, and finds nothing when
+        asked to search the whole organization, so a folder is required unless
+        reads are scoped to a single root. When reads are scoped, hits outside
+        the readable scope are removed.
         """
+        _check_query(query)
+        query_filters = _date_filters(
+            modified_after=modified_after,
+            modified_before=modified_before,
+            created_after=created_after,
+            created_before=created_before,
+        )
         if start_offset < 0 or end_offset <= start_offset:
             raise ValueError("Invalid offsets: need 0 <= start_offset < end_offset")
         if end_offset - start_offset > MAX_SEARCH_PAGE:
@@ -745,31 +800,34 @@ class HerettoCCMSClient:
             "searchResultType": search_type,
         }
 
-        # Add folders to search
-        if folders:
-            canonical = {}
-            for folder in folders:
-                # Sent in the form that was checked, never as typed: Heretto
-                # might decode or trim it differently.
-                folder_path = (
-                    None if re.search(r"[%\\]", folder) else (self._try_path(folder))
-                )
-                if folder_path is None:
-                    raise PolicyDenied(f"Not a folder in this organization: {folder}")
-                if restricted and not self.policy.can_read_under(folder_path):
-                    raise PolicyDenied(f"Policy does not allow searching in {folder}")
-                canonical[self._search_folder_uri(folder_path)] = True
-            search_request["foldersToSearch"] = canonical
-        elif restricted and self.policy.readable_roots() is not None:
-            search_request["foldersToSearch"] = {
-                self._search_folder_uri(root): True
-                for root in self.policy.readable_roots()
-            }
+        if folder:
+            # Sent in the form that was checked, never as typed: Heretto might
+            # decode or trim it differently.
+            folder_path = (
+                None if re.search(r"[%\\]", folder) else (self._try_path(folder))
+            )
+            if folder_path is None:
+                raise PolicyDenied(f"Not a folder in this organization: {folder}")
+            if restricted and not self.policy.can_read_under(folder_path):
+                raise PolicyDenied(f"Policy does not allow searching in {folder}")
         else:
-            # Default to searching all repositories if no folders specified
-            search_request["foldersToSearch"] = {
-                f"/db/organizations/{self.settings.heretto_org}/repositories/": True
-            }
+            roots = self.policy.readable_roots() if restricted else None
+            if roots and len(roots) == 1:
+                folder_path = roots[0]
+            elif roots:
+                raise ValueError(
+                    "Search needs a folder: Heretto searches one at a time. "
+                    f"Readable: {', '.join('/'.join(r) for r in roots)}"
+                )
+            else:
+                raise ValueError(
+                    "Search needs a folder: a branch such as 'master', a repository, "
+                    "or a folder path such as 'master/docs/documents/guides'. "
+                    "Heretto can't search every branch at once."
+                )
+        search_request["foldersToSearch"] = {self._search_folder_uri(folder_path): True}
+        if query_filters:
+            search_request["queryFilters"] = query_filters
 
         # Metadata filters: fields are AND-ed, values within a field OR-ed.
         if metadata_filters:

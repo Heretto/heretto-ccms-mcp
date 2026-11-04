@@ -39,7 +39,7 @@ This MCP server provides comprehensive access to Heretto CCMS functionality:
 - **get_releases** - Get releases for a resource
 
 ### Search
-- **search** - Full-text and metadata search with Lucene query syntax
+- **search** - Keyword, metadata and date search in one branch, repository or folder
 
 ## Requirements
 
@@ -480,11 +480,14 @@ Returns: JSON with "releases" and "releaseByFiles"
 ### Search
 
 #### search
-Search for content using Lucene query syntax.
+Search one branch, repository or folder. Keywords are plain words: every keyword must appear in a result, and each matches as a prefix (`config` finds "configuration"). Heretto doesn't support `OR`, `NOT`, `-exclusions`, `field:value` or phrases. They would silently change the meaning (`-beta` *requires* "beta"), so the server refuses them with an explanation.
 ```
 Arguments:
-- query: Lucene query string
-- folders: Optional array of folder URIs to search
+- query: Plain keywords, all required; "" lists everything matching the filters
+- folder: A branch (e.g. "master"), a repository, or a folder path such as
+  "master/docs/documents/guides" (the /db/organizations/... form works too).
+  Required unless access is limited to a single folder; Heretto searches one
+  folder at a time and finds nothing for the whole organization
 - metadata_filters: Optional object mapping field names to arrays of values,
   e.g. {"status": ["Draft", "Final"]}
 - start_offset: Pagination start (default: 0)
@@ -492,6 +495,8 @@ Arguments:
 - sort: RELEVANCE (default), FILENAME_ASC/DESC, LAST_MODIFIED_ASC/DESC,
   TITLE_ASC/DESC, CREATED_ASC/DESC, CONTENT_TYPE_ASC/DESC, STATUS_ASC/DESC
 - search_type: FILES_ONLY (default), FOLDERS_ONLY, or FILES_AND_FOLDERS
+- modified_after / modified_before / created_after / created_before: Optional
+  ISO 8601 dates or times, e.g. "2026-01-31" (UTC unless an offset is given)
 
 Returns: Search results with facets and metadata
 ```
@@ -500,7 +505,7 @@ Returns: Search results with facets and metadata
 
 ### Search for topics containing "installation"
 ```
-Use the search tool with query "installation" and search_type "FILES_ONLY"
+Use the search tool with query "installation" and folder "master"
 ```
 
 ### Get document and check if it's locked

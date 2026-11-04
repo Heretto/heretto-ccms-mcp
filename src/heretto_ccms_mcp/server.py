@@ -523,20 +523,32 @@ TOOLS: list[types.Tool] = [
     # Search Tool
     types.Tool(
         name="search",
-        description="Search for content in Heretto CCMS using Lucene query syntax",
+        description=(
+            "Search one branch, repository or folder for files by keywords, "
+            "metadata and dates. Keywords are plain words: every one must appear "
+            "in a result, and each matches as a prefix (config finds "
+            "configuration). OR, NOT, -exclusions, field:value and phrases aren't "
+            "supported; use metadata_filters for field values"
+        ),
         inputSchema={
             "type": "object",
             "properties": {
                 "query": {
                     "type": "string",
                     "maxLength": 2000,
-                    "description": "Lucene query syntax search string",
+                    "description": (
+                        "Plain keywords, all required; empty to list everything "
+                        "matching the filters"
+                    ),
                 },
-                "folders": {
-                    "type": "array",
-                    "items": {"type": "string", "maxLength": 1000},
-                    "maxItems": 50,
-                    "description": "Optional folder URIs to search in",
+                "folder": {
+                    "type": "string",
+                    "description": (
+                        "Where to search: a branch (e.g. 'master'; see "
+                        "get_branches), a repository, or a folder path such as "
+                        "'master/docs/documents/guides'. Required unless access is "
+                        "limited to a single folder"
+                    ),
                 },
                 "metadata_filters": {
                     "type": "object",
@@ -571,6 +583,18 @@ TOOLS: list[types.Tool] = [
                     "enum": ["FILES_ONLY", "FOLDERS_ONLY", "FILES_AND_FOLDERS"],
                     "description": "FILES_ONLY, FOLDERS_ONLY, or FILES_AND_FOLDERS",
                     "default": "FILES_ONLY",
+                },
+                **{
+                    f"{field}_{bound}": {
+                        "type": "string",
+                        "maxLength": 40,
+                        "description": (
+                            f"Only files {field} {bound} this ISO 8601 date or time "
+                            "(UTC unless an offset is given), e.g. 2026-01-31"
+                        ),
+                    }
+                    for field in ("modified", "created")
+                    for bound in ("after", "before")
                 },
             },
             "required": ["query"],
@@ -1001,12 +1025,22 @@ async def _dispatch(
         return _json(
             await client.search(
                 query=arguments["query"],
-                folders=arguments.get("folders"),
+                folder=arguments.get("folder"),
                 metadata_filters=arguments.get("metadata_filters"),
                 start_offset=arguments.get("start_offset", 0),
                 end_offset=arguments.get("end_offset", 20),
                 sort=arguments.get("sort", "RELEVANCE"),
                 search_type=arguments.get("search_type", "FILES_ONLY"),
+                **{
+                    key: arguments[key]
+                    for key in (
+                        "modified_after",
+                        "modified_before",
+                        "created_after",
+                        "created_before",
+                    )
+                    if key in arguments
+                },
             )
         )
 
@@ -1018,7 +1052,8 @@ You have access to Heretto CCMS, a structured content management system holding
 DITA topics, maps and other resources.
 
 READING AND RESEARCH:
-- search finds content by keywords (Lucene syntax) and metadata.
+- search finds files in one branch or folder by plain keywords (all required,
+  prefix-matched), metadata and dates. Use get_branches to find branch names.
 - get_document returns metadata, get_document_content the content.
 - get_dependencies and get_inbound_links show what a change would affect.
 Check for existing content before creating new documents.

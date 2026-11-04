@@ -272,27 +272,34 @@ async def test_check_version_rejects_old_or_unknown(client, api, version):
 SEARCH_PATH = "/ezdnxtgen/api/search"
 
 
-async def test_search_defaults_to_all_org_repositories(client, api):
+async def test_search_in_a_branch(client, api):
     api.add("POST", SEARCH_PATH, json={"totalResults": 0, "hits": []})
-    result = await client.search("coffee")
+    result = await client.search("coffee", folder="dev")
 
     assert result == {"totalResults": 0, "hits": []}
     body = json.loads(api.last.content)
     assert body["queryString"] == "coffee"
-    assert body["foldersToSearch"] == {"/db/organizations/test-org/repositories/": True}
+    assert body["foldersToSearch"] == {
+        "/db/organizations/test-org/repositories/dev/": True
+    }
     assert body["searchResultType"] == "FILES_ONLY"
     assert body["sort"] == "RELEVANCE"
     assert "drilldowns" not in body
+    assert "queryFilters" not in body
 
 
-async def test_search_with_folders_and_filters(client, api):
+async def test_search_needs_a_folder(client, api):
+    # Heretto can't search the whole organization: that returns no results.
+    with pytest.raises(ValueError, match="needs a folder"):
+        await client.search("coffee")
+    assert api.requests == []
+
+
+async def test_search_with_folder_and_filters(client, api):
     api.add("POST", SEARCH_PATH, json={})
     await client.search(
         "coffee",
-        folders=[
-            "/db/organizations/test-org/repositories/dev/a/",
-            "/db/organizations/test-org/repositories/dev/b/",
-        ],
+        folder="/db/organizations/test-org/repositories/dev/a/",
         metadata_filters={"status": ["Draft", "Final"], "content-type": ["map"]},
         start_offset=20,
         end_offset=40,
@@ -302,7 +309,6 @@ async def test_search_with_folders_and_filters(client, api):
     body = json.loads(api.last.content)
     assert body["foldersToSearch"] == {
         "/db/organizations/test-org/repositories/dev/a/": True,
-        "/db/organizations/test-org/repositories/dev/b/": True,
     }
     # Fields are AND-ed; values within a field are OR-ed.
     assert body["drilldowns"] == [
@@ -315,8 +321,49 @@ async def test_search_with_folders_and_filters(client, api):
 
 async def test_search_rejects_unknown_sort(client, api):
     with pytest.raises(ValueError, match="sort"):
-        await client.search("q", sort="relevance")
+        await client.search("q", folder="dev", sort="relevance")
     assert api.requests == []
+
+
+async def test_search_date_filters(client, api):
+    api.add("POST", SEARCH_PATH, json={})
+    await client.search(
+        "",
+        folder="dev",
+        modified_after="2026-01-01",
+        created_before="2026-02-01T12:00:00Z",
+    )
+    assert json.loads(api.last.content)["queryFilters"] == [
+        "last_modified>=1767225600000",
+        "created<1769947200000",
+    ]
+
+
+@pytest.mark.parametrize("value", ["yesterday", "2026-13-01", "1767225600000"])
+async def test_search_refuses_unreadable_dates(client, api, value):
+    with pytest.raises(ValueError, match="modified_after"):
+        await client.search("", folder="dev", modified_after=value)
+    assert api.requests == []
+
+
+@pytest.mark.parametrize(
+    "query", ["install OR setup", "install -beta", "title:Install", "NOT beta", "+java"]
+)
+async def test_search_refuses_query_syntax_heretto_ignores(client, api, query):
+    # Heretto ignores these, and -term even becomes a required term.
+    with pytest.raises(ValueError, match="plain keywords"):
+        await client.search(query, folder="dev")
+    assert api.requests == []
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["", "install guide", "Zero*", '"Press CAL"', "v4.2", "12:30", "re-install"],
+)
+async def test_search_accepts_plain_keywords(client, api, query):
+    api.add("POST", SEARCH_PATH, json={})
+    await client.search(query, folder="dev")
+    assert json.loads(api.last.content)["queryString"] == query
 
 
 # Hardening: ids are interpolated into URL paths, so only plain ids are allowed

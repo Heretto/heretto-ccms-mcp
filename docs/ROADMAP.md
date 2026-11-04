@@ -120,7 +120,7 @@ This is the hardest problem. The main lesson from research: **don't try to detec
 Two different questions:
 
 **A. "Given this information, which documents should I look at?"** (discovery)
-- Today: search (Lucene and metadata) plus links. Semantic search is a platform item.
+- Today: search (plain keywords, metadata and dates) plus links. Semantic search is a platform item.
 - **`find_candidates(description, terms, folders)`** runs several searches (terms, synonyms, product and version metadata), merges and ranks the hits, and expands through links (maps containing the hits, topics they reuse). It returns a ranked list with *why* each document matched, so the agent and the user can judge it.
 - This is mostly agent-driven today. The tool's value is consistency and one place to improve over time, for example swapping in semantic search when it ships.
 
