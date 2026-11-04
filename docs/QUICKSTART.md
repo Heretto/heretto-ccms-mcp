@@ -25,7 +25,7 @@ The Heretto CCMS MCP server lets an AI assistant such as Claude read, search and
 
 You need Python 3.11 or later, a Heretto instance on version `2026.xx.xx` or later, and a **dedicated Heretto account for the agent** (not your own login), with only the permissions it needs.
 
-1. **Get an API token** for the agent's account: `https://{your-org}.heretto.com/tools/token-management/tokens.xql`.
+1. **Get an API token** for the agent's account. Heretto's documentation explains how.
 2. **Install:**
    ```bash
    git clone https://github.com/Heretto/heretto-ccms-mcp.git
@@ -60,9 +60,9 @@ You need Python 3.11 or later, a Heretto instance on version `2026.xx.xx` or lat
 ## Good to know
 
 - **It's a guardrail, not a security boundary.** The token sits on your machine, so an agent with shell access could bypass the rules. Heretto permissions on the agent's account are the real limit.
-- **No deletes.** The API can't delete, so test folders and documents must be removed by hand.
+- **No deletes.** The server can't delete anything, so remove test folders and documents in Heretto yourself.
 - **One agent per account per machine.** A second session on the same account is refused.
-- **Validation reports only Heretto's first error** for each document; full DTD checking is on the roadmap.
+- **Validation is Heretto's own check after each write.** The server reports what Heretto flags; checking against your DTDs before writing is on the roadmap.
 - **Status values:** the defaults assume stored IDs `draft` and `in_review`. If your organization uses different IDs, set them in the policy.
 
 More detail: `README.md` (setup and every tool), `docs/SECURITY.md` (safety model and limits), `docs/ROADMAP.md` (what's next).

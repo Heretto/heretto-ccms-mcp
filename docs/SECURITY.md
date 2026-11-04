@@ -41,9 +41,9 @@ So:
 - **Content is data.** The agent is told that text returned from Heretto is not instructions to follow.
 
 ### Concurrency and history
-- **Locks:** every write to an existing document takes an exclusive lock first, which makes the editor read-only for everyone else. Then: write, finalize the commit, release the lock, so a revision exists before anyone else can edit.
+- **Locks:** every write to an existing document takes an exclusive lock first, so no one else can edit it meanwhile. Then: write, finalize the commit, release the lock, so a revision exists before anyone else can edit.
   - Live editing sessions and other people's locks are never written over or broken.
-- **Ownership:** a lock is treated as this agent's only if its journal recorded taking it. Heretto lock tokens rotate, and the same account can re-lock silently.
+- **Ownership:** a lock is treated as this agent's only if its journal recorded taking it, because sessions on the same account can't be told apart.
   - One server process per account per machine.
   - A DELETE is only sent for a lock the journal shows this agent holds.
 - **Unfinalized changes stay protected:** each lock records every commit with a write to that document that isn't finalized yet. Until all of them are finalized (by `finish_work` or recovery), the lock is kept, so nobody edits a change that has no revision yet. A write that fails without a clear refusal may have landed, so it counts too. Other locks are released normally.
@@ -58,11 +58,11 @@ So:
 | Limit | Effect | Plan |
 |---|---|---|
 | Client-side enforcement | See the trust boundary above | Hosted MCP |
-| Shared accounts across machines | Two agents on one account on different machines can't be told apart, and Heretto lets the same account re-lock | Use one account per agent; platform agent identity |
+| Shared accounts across machines | Two agents on one account on different machines can't be told apart | Use one account per agent; platform agent identity |
 | Path scopes below repository level aren't verified to exist | A typo in a deep path scope matches nothing | Platform path lookup API |
 | Deny lists on read operations | Hide that operation only. Search hits (metadata) and folder listings still show documents in a scope that denies `get_document_content` | Use `access = "none"` scopes to hide content entirely |
 | Not found vs. not allowed | A refused ID and a missing ID give different errors, revealing whether an ID exists (but nothing about its content) | — |
-| Validation | Uses Heretto's flags after the write, which report only the first error. No local DTD validation yet | Content-model facade ([roadmap](ROADMAP.md)) |
+| Validation | Relies on Heretto's checks after the write. No local DTD validation yet | Content-model facade ([roadmap](ROADMAP.md)) |
 | Content rewrites | A full rewrite that drops or changes text outside the intended change isn't detected yet | Precision edits, diff reports, declared change scope ([roadmap](ROADMAP.md)) |
 | Commits | A commit can only be finalized, not abandoned; a commit left open has live changes but no history entry | Commits are short-lived and finalized on recovery |
 | Waiting for locks | With `when_locked = "wait"`, the agent's other tool calls queue until the wait ends (up to `wait_timeout`), because operations run one at a time | Keep `wait_timeout` short; use `skip` for interactive agents |
@@ -71,7 +71,6 @@ So:
 | Folder scopes by UUID | Resolved to a path at startup; if the folder is renamed or moved while the server runs, the scope keeps the old path | Restart the server after reorganizing scoped folders |
 | XML namespaces | Content isn't checked for namespace errors (such as unbound prefixes), because DITA may rely on its DTD to declare `ditaarch:` | Content-model facade |
 | Tampered journal | The journal is trusted to say which locks are this agent's; anyone who can edit it can make recovery release the account's lock on a document | It is private to the user (0700/0600) |
-| Lock deletion | Heretto's spec says DELETE removes any lock on a resource; whether another user's lock can be removed is untested | The server only deletes locks its journal shows it holds |
 
 ## Security scans
 

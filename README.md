@@ -43,7 +43,7 @@ This MCP server provides comprehensive access to Heretto CCMS functionality:
 ## Requirements
 
 - Python 3.11 or later
-- A Heretto instance on the new platform, version `2026.xx.xx` or later. The server checks `/ezdnxtgen/api/version-info` at startup and refuses to run against older (`26.xx.xx`) instances.
+- A Heretto instance on version `2026.xx.xx` or later. The server checks the version at startup and won't run against older instances.
 
 ## Installation
 
@@ -75,7 +75,7 @@ Settings come from environment variables, plus an env file if there is one: the 
 ```env
 # Required
 HERETTO_ORG=your-organization-name
-HERETTO_ACCOUNT=your.email@example.com
+HERETTO_ACCOUNT=agent-account@example.com
 HERETTO_API_TOKEN=your-api-token
 
 # Optional
@@ -85,10 +85,7 @@ TIMEOUT=30                                   # HTTP timeout, seconds
 
 ### Getting Your API Token
 
-1. Log in to your Heretto CCMS instance
-2. Navigate to: `https://{your-org}.heretto.com/tools/token-management/tokens.xql`
-3. Create a new token and save the credentials securely
-4. Set `HERETTO_ACCOUNT` to the account the token belongs to (its login email) and `HERETTO_API_TOKEN` to the token
+Create an API token for the agent's account; Heretto's documentation explains how. Set `HERETTO_ACCOUNT` to the account the token belongs to and `HERETTO_API_TOKEN` to the token.
 
 ## Safety Policy
 
@@ -102,7 +99,7 @@ Policy decisions on requests are logged to stderr, for example `policy DENY add_
 
 ### Paths
 
-Scopes are repository paths in the form `{branch}/{repository}/documents/...`, which is the `xmldb-uri` of a folder. The full search form `/db/organizations/{org}/repositories/{branch}/...` is accepted too. Paths match on whole segments: `docs/sandbox` covers `docs/sandbox/a.dita` but not `docs/sandbox-old`.
+Scopes are repository paths in the form `{branch}/{repository}/documents/...`. The longer form `/db/organizations/{org}/repositories/{branch}/...` is accepted too. A policy file can instead name a folder by its UUID. Paths match on whole segments: `docs/sandbox` covers `docs/sandbox/a.dita` but not `docs/sandbox-old`.
 
 ### Simple setup: environment variables
 
@@ -169,7 +166,7 @@ These go in the same policy file (see [`examples/policy.toml`](examples/policy.t
 
 Breaking someone else's lock isn't possible through this server.
 
-By default agents may set `status` only to `draft` or `in_review`, so they can't approve or publish their own work. These are stored values, not the labels the UI shows (for example `draft` is shown as "Draft"). Statuses are customizable per Heretto organization, so set `[metadata.allowed]` to match yours. Field names are matched case-insensitively. Without validation, an invalid value is accepted by the API and the document's status then shows as "None" in the UI.
+By default agents may set `status` only to `draft` or `in_review`, so they can't approve or publish their own work. These are the values stored on the document, which can differ from the labels people see. Status values vary between organizations, so set `[metadata.allowed]` to match yours. Field names are matched case-insensitively.
 
 ## How Agents Make Changes
 
@@ -188,7 +185,7 @@ Writes happen inside a **unit of work**, which the server records and attributes
    Ticket: DOC-1432
    ```
 3. **Each write is its own commit,** finalized immediately. Writes are live in Heretto as soon as they're sent, but only appear in history once their commit is finalized, so commits are never left open. `begin_change` / `commit_change` group edits that must land together. A group idle for 5 minutes, or with 50 writes, is committed automatically at the next call.
-4. **Locks.** Before writing an existing document the server takes an exclusive lock, which makes the editor read-only for everyone else. The order is lock → write → finalize the commit → release, so the revision exists before anyone else can edit.
+4. **Locks.** Before writing an existing document the server takes an exclusive lock, so no one else can edit it meanwhile. The order is lock → write → finalize the commit → release, so the revision exists before anyone else can edit.
    - If someone else holds the lock, or the document is being edited live (a collaborative lock), the write returns `blocked` or `needs_decision`. This is a normal result, not an error.
    - The lock is re-checked before every write.
 5. **`finish_work`** commits anything open, releases every lock and returns a report: commits, documents changed, folders created, and documents skipped with the reason.
@@ -211,7 +208,7 @@ After every write, the server reads back Heretto's validity and broken-link flag
 
 Writing requires `HERETTO_AGENT_ID`, a short name for the agent that is recorded on every commit.
 
-**Use one Heretto account per agent.** Heretto keeps different accounts out of each other's locked documents. Within one account it can't tell sessions apart, and lock tokens change over time. So the server treats a lock as its own only if it recorded taking it. A lock held by the same account from anywhere else (another agent, or the account owner in the editor) is treated as someone else's.
+**Use one Heretto account per agent.** The server can't tell two sessions on the same account apart, so it treats a lock as its own only if it recorded taking it. A lock held by the same account from anywhere else (another agent, or a person signed in as that account) is treated as someone else's.
 
 The server also refuses to start a second process with the same account on one machine. It can't detect sharing across machines.
 
@@ -230,7 +227,7 @@ Add this to your Claude Desktop configuration:
       "command": "heretto-ccms-mcp",
       "env": {
         "HERETTO_ORG": "your-organization",
-        "HERETTO_ACCOUNT": "your.email@example.com",
+        "HERETTO_ACCOUNT": "agent-account@example.com",
         "HERETTO_API_TOKEN": "your-api-token",
         "HERETTO_AGENT_ID": "docs-bot",
         "HERETTO_ACCESS": "write",
@@ -248,7 +245,7 @@ Use the full path to the installed command, e.g. `/path/to/heretto-ccms-mcp/.ven
 For Claude Code, the equivalent is:
 ```bash
 claude mcp add heretto-ccms -e HERETTO_ORG=your-organization \
-  -e HERETTO_ACCOUNT=your.email@example.com -e HERETTO_API_TOKEN=your-api-token \
+  -e HERETTO_ACCOUNT=agent-account@example.com -e HERETTO_API_TOKEN=your-api-token \
   -- /path/to/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp
 ```
 
@@ -529,7 +526,7 @@ It stops with a message on stderr, rather than starting with weaker protection, 
 ### Authentication Errors
 - Verify your organization name is correct
 - Ensure your token hasn't expired
-- Check that `HERETTO_ACCOUNT` matches the token owner's email
+- Check that `HERETTO_ACCOUNT` is the account the token belongs to
 
 ### Connection Errors
 - Verify network connectivity
