@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     heretto_agent_id: Optional[str] = None
     heretto_state_dir: str = "~/.heretto-ccms-mcp"
 
+    # Folders upload_file and replace_file may read from. Unset: no uploads.
+    heretto_upload_dirs: Optional[str] = None
+
     model_config = SettingsConfigDict(
         env_file=None,
         env_file_encoding="utf-8",
@@ -97,6 +100,34 @@ class Settings(BaseSettings):
                 f"{info.field_name.upper()} must be an absolute path (or start with ~)"
             )
         return value
+
+    @field_validator("heretto_upload_dirs")
+    @classmethod
+    def _upload_folders(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        items = [item.strip() for item in value.split(",") if item.strip()]
+        if not items:
+            raise ValueError("HERETTO_UPLOAD_DIRS is set but empty")
+        for item in items:
+            path = Path(item).expanduser()
+            if not path.is_absolute() or not path.is_dir():
+                raise ValueError(
+                    f"HERETTO_UPLOAD_DIRS must list existing folders by absolute "
+                    f"path: {item}"
+                )
+        return value
+
+    @property
+    def upload_dirs(self) -> list[Path]:
+        """The upload folders, resolved so symlinks can't lead outside them."""
+        if not self.heretto_upload_dirs:
+            return []
+        return [
+            Path(item.strip()).expanduser().resolve()
+            for item in self.heretto_upload_dirs.split(",")
+            if item.strip()
+        ]
 
     @property
     def api_token(self) -> str:

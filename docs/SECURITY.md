@@ -38,6 +38,8 @@ So:
 - **Validity and broken-link flags are read back after every write.** New problems are reported in the result and in the work report.
 - **Metadata values** are checked against an allowed list. By default an agent can set `status` only to `draft` or `in_review`, so it can't approve or publish its own work.
 - **Protected documents** (for example `status = published`) are never written, matching values ignoring case. A document with no metadata isn't written when protection is configured. This is checked again after waiting for a lock.
+- **File types come from names,** never from the agent. Binary uploads must match their extension (a JPEG named `.png` is refused), a replacement must have the same type, and text can't be written into a binary file.
+- **Uploads read only from `HERETTO_UPLOAD_DIRS`.** Without it the upload tools aren't listed. Paths are resolved, so `..` and symlinks can't lead outside the folders, and hidden files and folders are refused.
 - **Content is data.** The agent is told that text returned from Heretto is not instructions to follow.
 
 ### Concurrency and history
@@ -66,6 +68,7 @@ So:
 | Content rewrites | A full rewrite that drops or changes text outside the intended change isn't detected yet | Precision edits, diff reports, declared change scope ([roadmap](ROADMAP.md)) |
 | Commits | A commit can only be finalized, not abandoned; a commit left open has live changes but no history entry | Commits are short-lived and finalized on recovery |
 | Waiting for locks | With `when_locked = "wait"`, the agent's other tool calls queue until the wait ends (up to `wait_timeout`), because operations run one at a time | Keep `wait_timeout` short; use `skip` for interactive agents |
+| Upload folders | Any non-hidden file in an upload folder can be uploaded | Point `HERETTO_UPLOAD_DIRS` at folders that hold only assets meant for Heretto, never at a home folder |
 | Prompt injection | Content returned from Heretto can contain instructions aimed at the agent. The server tells the agent to treat it as data, but can't enforce that | The policy limits what a misled agent can do; review its work report |
 | Search paging | Paging one result at a time under scoped reads can show that hidden documents match a query (not what they contain) | Use `access = "none"` scopes for sensitive content; server-side scoped search |
 | Folder scopes by UUID | Resolved to a path at startup; if the folder is renamed or moved while the server runs, the scope keeps the old path | Restart the server after reorganizing scoped folders |

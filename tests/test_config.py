@@ -221,7 +221,9 @@ def test_example_env_file_is_valid(monkeypatch, tmp_path):
     for line in example.read_text().splitlines():
         if line.startswith("# HERETTO_") or line.startswith("# TIMEOUT"):
             line = line[2:]
-        if line.startswith(("HERETTO_POLICY_FILE", "HERETTO_STATE_DIR")):
+        if line.startswith(
+            ("HERETTO_POLICY_FILE", "HERETTO_STATE_DIR", "HERETTO_UPLOAD_DIRS")
+        ):
             continue  # need real absolute paths
         lines.append(line)
     env = tmp_path / "example.env"
@@ -231,3 +233,32 @@ def test_example_env_file_is_valid(monkeypatch, tmp_path):
         if name != "HERETTO_ENV_FILE":
             monkeypatch.delenv(name)
     policy_config(get_settings())
+
+
+# Uploads read only from folders the administrator names.
+
+
+def _creds():
+    return dict(heretto_org="acme", heretto_account="a", heretto_api_token="t")
+
+
+def test_upload_dirs_are_off_by_default():
+    assert Settings(_env_file=None, **_creds()).upload_dirs == []
+
+
+def test_upload_dirs_are_resolved_folders(tmp_path):
+    real = tmp_path / "real"
+    real.mkdir()
+    (tmp_path / "link").symlink_to(real)
+    other = tmp_path / "other"
+    other.mkdir()
+    s = Settings(
+        _env_file=None, heretto_upload_dirs=f"{tmp_path / 'link'}, {other}", **_creds()
+    )
+    assert s.upload_dirs == [real.resolve(), other.resolve()]
+
+
+@pytest.mark.parametrize("value", ["relative/dir", "~/no-such-folder-xyz", "", " , "])
+def test_upload_dirs_must_be_existing_absolute_folders(value):
+    with pytest.raises(ValidationError, match="HERETTO_UPLOAD_DIRS"):
+        Settings(_env_file=None, heretto_upload_dirs=value, **_creds())

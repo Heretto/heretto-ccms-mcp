@@ -19,6 +19,7 @@ from mcp.server import NotificationOptions, Server
 from . import __version__
 from .client import SORT_OPTIONS, HerettoCCMSClient
 from .config import get_settings, policy_config
+from .files import check_file, image_type, read_upload, text_type
 from .locks import LockKind, classify
 from .policy import OPERATIONS, Access, PolicyDenied, PolicyError, build_policy
 from .state import AgentState, account_key
@@ -50,7 +51,12 @@ TOOL_OPERATIONS = {
     "commit_change": "open_commit",
     "checkout_document": "add_lock",
     "release_document": "remove_lock",
+    "upload_file": "create_document",
+    "replace_file": "update_document_content",
 }
+
+# Tools that read local files: listed only when upload folders are configured.
+UPLOAD_TOOLS = {"upload_file", "replace_file"}
 
 READ_TOOLS = {name for name, spec in OPERATIONS.items() if spec.level == Access.READ}
 
@@ -257,7 +263,11 @@ TOOLS: list[types.Tool] = [
     ),
     types.Tool(
         name="create_document",
-        description="Create a new document in Heretto CCMS",
+        description=(
+            "Create a new text document (DITA, XML, SVG, Markdown, plain text) in "
+            "Heretto CCMS. Its type comes from the name's extension. For images, "
+            "PDFs and other binary files, use upload_file"
+        ),
         inputSchema={
             "type": "object",
             "properties": {
@@ -271,11 +281,6 @@ TOOLS: list[types.Tool] = [
                     "maxLength": 5_000_000,
                     "description": "The document content",
                 },
-                "mime_type": {
-                    "type": "string",
-                    "description": "The MIME type (default: application/xml)",
-                    "default": "application/xml",
-                },
                 "metadata": {
                     "type": "object",
                     "additionalProperties": {"type": "string", "maxLength": 1000},
@@ -288,7 +293,10 @@ TOOLS: list[types.Tool] = [
     ),
     types.Tool(
         name="update_document_content",
-        description="Update the content of an existing document",
+        description=(
+            "Update the content of an existing text document. For images and "
+            "other binary files, use replace_file"
+        ),
         inputSchema={
             "type": "object",
             "properties": {
@@ -300,12 +308,6 @@ TOOLS: list[types.Tool] = [
                     "type": "string",
                     "maxLength": 5_000_000,
                     "description": "The new document content",
-                },
-                "mime_type": {
-                    "type": "string",
-                    "description": "Only used if the document has no stored "
-                    "MIME type; the stored type is always kept",
-                    "default": "application/xml",
                 },
                 **WRITE_PROPERTIES,
             },
@@ -330,6 +332,61 @@ TOOLS: list[types.Tool] = [
                 **WRITE_PROPERTIES,
             },
             "required": ["document_id", "metadata", "reason"],
+        },
+    ),
+    types.Tool(
+        name="upload_file",
+        description=(
+            "Upload a local file, such as an image or PDF, as a new document. The "
+            "file must be in one of the upload folders the administrator set. Its "
+            "type comes from the name's extension and is checked against the "
+            "file's content. Reference it from topics by its path"
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "folder_id": {
+                    "type": "string",
+                    "description": "The UUID of the parent folder",
+                },
+                "path": {
+                    "type": "string",
+                    "description": "Absolute path of the local file",
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name in Heretto (default: the file's name)",
+                },
+                "metadata": {
+                    "type": "object",
+                    "additionalProperties": {"type": "string", "maxLength": 1000},
+                    "description": "Optional metadata key-value pairs",
+                },
+                "reason": REASON_PROPERTY,
+            },
+            "required": ["folder_id", "path", "reason"],
+        },
+    ),
+    types.Tool(
+        name="replace_file",
+        description=(
+            "Replace an uploaded file's content with a local file of the same type, "
+            "from one of the upload folders"
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The UUID of the document",
+                },
+                "path": {
+                    "type": "string",
+                    "description": "Absolute path of the local file",
+                },
+                **WRITE_PROPERTIES,
+            },
+            "required": ["document_id", "path", "reason"],
         },
     ),
     types.Tool(
@@ -575,7 +632,7 @@ STRING_LIMITS = {
     "kind": 64,
     "ticket": 200,
     "name": 255,
-    "mime_type": 100,
+    "path": 4096,
     "locale": 35,
     "filter_uuid": 128,
 }
@@ -666,7 +723,12 @@ def _for_agent(error: Exception) -> Exception:
 async def handle_list_tools() -> list[types.Tool]:
     """List the tools the safety policy permits somewhere."""
     await initialize()
-    return [tool for tool in TOOLS if client.policy.possible(_operation(tool.name))]
+    return [
+        tool
+        for tool in TOOLS
+        if client.policy.possible(_operation(tool.name))
+        and (tool.name not in UPLOAD_TOOLS or settings.upload_dirs)
+    ]
 
 
 def _text(text: str) -> list[types.TextContent]:
@@ -688,7 +750,7 @@ def _json(data) -> list[types.TextContent]:
 @server.call_tool(validate_input=False)
 async def handle_call_tool(
     name: str, arguments: dict | None
-) -> list[types.TextContent]:
+) -> list[types.TextContent | types.ImageContent]:
     """Handle tool calls from the MCP client.
 
     Exceptions propagate to the MCP SDK, which returns them to the client as a
@@ -759,7 +821,9 @@ def _require_manager() -> WorkManager:
     return manager
 
 
-async def _dispatch(name: str, arguments: dict) -> list[types.TextContent]:
+async def _dispatch(
+    name: str, arguments: dict
+) -> list[types.TextContent | types.ImageContent]:
     # Document Tools
     if name == "get_document":
         return _json(await client.get_document_info(arguments["document_id"]))
@@ -769,6 +833,10 @@ async def _dispatch(name: str, arguments: dict) -> list[types.TextContent]:
             await client.get_document_content(arguments["document_id"]),
             "Document content",
         )
+        image = image_type(content)
+        if image:
+            data = _base64(content, "Document content")
+            return [types.ImageContent(type="image", data=data, mimeType=image)]
         try:
             return _text(content.decode("utf-8"))
         except UnicodeDecodeError:
@@ -815,8 +883,34 @@ async def _dispatch(name: str, arguments: dict) -> list[types.TextContent]:
                 arguments["name"],
                 arguments["content"].encode("utf-8"),
                 arguments["reason"],
-                mime_type=arguments.get("mime_type", "application/xml"),
+                mime_type=text_type(arguments["name"]),
                 metadata=arguments.get("metadata"),
+            )
+        )
+
+    elif name == "upload_file":
+        file_name, data = read_upload(arguments["path"], settings.upload_dirs)
+        target = arguments.get("name", file_name)
+        return _json(
+            await _require_manager().create_document(
+                arguments["folder_id"],
+                target,
+                data,
+                arguments["reason"],
+                mime_type=check_file(target, data),
+                metadata=arguments.get("metadata"),
+            )
+        )
+
+    elif name == "replace_file":
+        file_name, data = read_upload(arguments["path"], settings.upload_dirs)
+        return _json(
+            await _require_manager().update_content(
+                arguments["document_id"],
+                data,
+                arguments["reason"],
+                if_locked=arguments.get("if_locked"),
+                file_mime=check_file(file_name, data),
             )
         )
 
@@ -826,7 +920,6 @@ async def _dispatch(name: str, arguments: dict) -> list[types.TextContent]:
                 arguments["document_id"],
                 arguments["content"].encode("utf-8"),
                 arguments["reason"],
-                mime_type=arguments.get("mime_type", "application/xml"),
                 if_locked=arguments.get("if_locked"),
             )
         )

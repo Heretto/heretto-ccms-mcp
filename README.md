@@ -16,9 +16,10 @@ This MCP server provides comprehensive access to Heretto CCMS functionality:
 
 ### Document Operations
 - **get_document** - Get document metadata and information
-- **get_document_content** - Retrieve document content
-- **create_document** - Create new documents with metadata
-- **update_document_content** - Update existing document content
+- **get_document_content** - Retrieve document content (images come back as images the agent can see)
+- **create_document** - Create new text documents (DITA, XML, SVG, Markdown, text) with metadata
+- **update_document_content** - Update existing text content
+- **upload_file** / **replace_file** - Upload images, PDFs and other files from a local upload folder (see [Files](#files))
 - **update_metadata** - Update document metadata
 - **get_document_bundle** - Download document with all dependencies as ZIP
 
@@ -80,6 +81,7 @@ HERETTO_API_TOKEN=your-api-token
 
 # Optional
 HERETTO_BASE_URL=https://custom.heretto.com  # https only; default: https://{HERETTO_ORG}.heretto.com
+HERETTO_UPLOAD_DIRS=/abs/path/to/assets      # folders upload_file may read; default: none
 TIMEOUT=30                                   # HTTP timeout, seconds
 ```
 
@@ -204,6 +206,21 @@ The server checks these before anything reaches Heretto:
 
 After every write, the server reads back Heretto's validity and broken-link flags. A write that makes a document invalid, or introduces broken links, is reported in the result and in the `finish_work` report under `validation_issues`.
 
+## Files
+
+Agents write text documents (DITA, maps, XML, SVG, Markdown) with `create_document` and `update_document_content`. Images, PDFs and videos are uploaded from the local disk with `upload_file` and `replace_file`, which read only from the folders in `HERETTO_UPLOAD_DIRS`:
+
+```env
+HERETTO_UPLOAD_DIRS=/Users/me/docs-assets,/Users/me/screenshots
+```
+
+- **Off by default.** Without `HERETTO_UPLOAD_DIRS` the upload tools aren't listed, so an agent can't send arbitrary local files to Heretto.
+- **Inside the folders only.** Paths must be absolute. `..` and symlinks can't lead outside the folders, and hidden files and folders (such as `.env` or `.git`) are refused. Files are limited to 50 MB.
+- **Types come from names.** The extension sets the type, never the agent, and binary files must match it: a JPEG named `.png` is refused. Supported binary types are PNG, JPEG, GIF, WebP, PDF and MP4. `replace_file` only takes a file of the same type.
+- **Uploads are writes,** with the same policy checks, locks, commits and reasons as any other write. Denying `create_document` also denies `upload_file`, and denying `update_document_content` denies `replace_file`.
+
+Reference an uploaded image from a topic by its path, as with any other file, for example `<image href="images/panel.png"/>`.
+
 ## Agent Identity and Local State
 
 Writing requires `HERETTO_AGENT_ID`, a short name for the agent that is recorded on every commit.
@@ -311,7 +328,7 @@ Retrieve document content.
 Arguments:
 - document_id: UUID of the document
 
-Returns: Document content (text or base64 for binary)
+Returns: Document content: text, an image (PNG, JPEG, GIF, WebP), or base64 for other binary files
 ```
 
 #### create_document
@@ -319,9 +336,8 @@ Create a new document in a folder.
 ```
 Arguments:
 - folder_id: UUID of parent folder
-- name: Document filename
-- content: Document content
-- mime_type: MIME type (default: application/xml)
+- name: Document filename; its extension sets the type (.dita, .ditamap, .xml, .svg, .md, .txt, ...)
+- content: Document content (text; for binary files use upload_file)
 - metadata: Optional object of metadata key-value pairs, e.g. {"status": "draft"}
 - reason: Why the document is being created (the commit message)
 
@@ -333,8 +349,32 @@ Update content of existing document.
 ```
 Arguments:
 - document_id: UUID of document
-- content: New content
-- mime_type: Only used if the document has no stored MIME type; the stored type is always kept
+- content: New content (text documents only; for binary files use replace_file)
+- reason: Why this change is being made (the commit message)
+- if_locked: "wait" or "skip", only after a needs_decision result
+
+Returns: {"status": "committed" | "staged" | "blocked" | "needs_decision", ...}
+```
+
+#### upload_file
+Upload a local file as a new document. Only listed when `HERETTO_UPLOAD_DIRS` is set.
+```
+Arguments:
+- folder_id: UUID of parent folder
+- path: Absolute path of the file, inside an upload folder
+- name: Optional name in Heretto (default: the file's name); its extension sets the type
+- metadata: Optional object of metadata key-value pairs
+- reason: Why the file is being added (the commit message)
+
+Returns: {"status", "document_id", "commit_id", "revision_recorded"}
+```
+
+#### replace_file
+Replace an uploaded file with a local file of the same type. Only listed when `HERETTO_UPLOAD_DIRS` is set.
+```
+Arguments:
+- document_id: UUID of document
+- path: Absolute path of the file, inside an upload folder
 - reason: Why this change is being made (the commit message)
 - if_locked: "wait" or "skip", only after a needs_decision result
 
@@ -516,7 +556,7 @@ ruff check src/ tests/
 ### The server won't start
 It stops with a message on stderr, rather than starting with weaker protection, when:
 - a `HERETTO_*` variable or env-file key is unknown, or a policy variable is set but empty;
-- `HERETTO_BASE_URL` isn't a plain `https://` address, or a path setting isn't absolute;
+- `HERETTO_BASE_URL` isn't a plain `https://` address, a path setting isn't absolute, or `HERETTO_UPLOAD_DIRS` names a folder that doesn't exist;
 - the Heretto instance is older than `2026.xx.xx`;
 - the policy is invalid, or a scope names a branch or repository that doesn't exist;
 - write access is configured without `HERETTO_AGENT_ID`;

@@ -108,11 +108,11 @@ async def test_get_document_content_text(server, api):
 
 
 async def test_get_document_content_binary_is_base64(server, api):
-    api.add("GET", f"{REST}/img-1/content", content=b"\xff\xd8\xff")
+    api.add("GET", f"{REST}/img-1/content", content=b"%PDF-\xff\xfe")
     result = await call_tool(server, "get_document_content", {"document_id": "img-1"})
     text = result.content[0].text
     assert text.startswith("[Binary content - base64 encoded]")
-    assert base64.b64decode(text.splitlines()[1]) == b"\xff\xd8\xff"
+    assert base64.b64decode(text.splitlines()[1]) == b"%PDF-\xff\xfe"
 
 
 async def test_get_lock_unlocked(server, api):
@@ -514,13 +514,13 @@ async def test_arguments_are_bounded(server, api, tool, arguments):
         ("begin_work", "kind"),
         ("begin_work", "ticket"),
         ("create_document", "name"),
-        ("create_document", "mime_type"),
+        ("upload_file", "path"),
         ("create_folder", "name"),
     ],
 )
 def test_every_string_argument_has_a_length_limit(tool, field):
     schema = next(t for t in server_module.TOOLS if t.name == tool).inputSchema
-    assert schema["properties"][field]["maxLength"] <= 1000
+    assert schema["properties"][field]["maxLength"] <= 4096
 
 
 def test_every_tool_argument_is_bounded():

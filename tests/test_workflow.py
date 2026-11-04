@@ -534,13 +534,13 @@ async def test_create_folder_is_recorded_in_work(manager, fake, folder, state):
 MALFORMED = b"<topic><title>x</title><body><p>unclosed</body></topic>"
 
 
-async def test_malformed_xml_is_refused_before_any_request(manager, fake, folder):
+async def test_malformed_xml_is_refused_before_any_write(manager, fake, folder):
     a = fake.add_doc(folder, "a.dita")
     await begin(manager)
-    before = len(fake.requests)
     with pytest.raises(ContentError, match="not well-formed"):
         await manager.update_content(a, MALFORMED, reason="r")
-    assert len(fake.requests) == before
+    assert fake.writes() == []
+    assert manager.state.locks == {}
 
 
 async def test_non_xml_payload_into_xml_document_is_refused(manager, fake, folder):
@@ -548,9 +548,7 @@ async def test_non_xml_payload_into_xml_document_is_refused(manager, fake, folde
     a = fake.add_doc(folder, "a.dita")
     await begin(manager)
     with pytest.raises(ContentError):
-        await manager.update_content(
-            a, b"plain text", reason="r", mime_type="text/plain"
-        )
+        await manager.update_content(a, b"plain text", reason="r")
     assert fake.writes() == []
 
 
@@ -558,9 +556,41 @@ async def test_binary_documents_are_not_xml_checked(manager, fake, folder):
     img = fake.add_doc(folder, "logo.png", content=b"\x89PNG", mime_type="image/png")
     await begin(manager)
     result = await manager.update_content(
-        img, b"\x89PNG new", reason="New logo", mime_type="image/png"
+        img, b"\x89PNG new", reason="New logo", file_mime="image/png"
     )
     assert result["status"] == "committed"
+    put = [r for r in fake.requests if r.method == "PUT"][0]
+    assert put.headers["Content-Type"] == "image/png"
+
+
+async def test_text_writes_into_binary_documents_are_refused(manager, fake, folder):
+    img = fake.add_doc(folder, "logo.png", content=b"\x89PNG", mime_type="image/png")
+    await begin(manager)
+    with pytest.raises(ContentError, match="replace_file"):
+        await manager.update_content(img, b"<svg/>", reason="r")
+    assert fake.writes() == []
+    assert manager.state.locks == {}
+
+
+async def test_text_documents_take_text_that_isnt_xml(manager, fake, folder):
+    notes = fake.add_doc(folder, "notes.txt", content=b"a", mime_type="text/plain")
+    await begin(manager)
+    result = await manager.update_content(notes, b"plain text", reason="r")
+    assert result["status"] == "committed"
+
+
+async def test_replacement_files_must_match_the_stored_type(manager, fake, folder):
+    img = fake.add_doc(folder, "logo.png", content=b"\x89PNG", mime_type="image/png")
+    dita = fake.add_doc(folder, "a.dita")
+    await begin(manager)
+    with pytest.raises(
+        ContentError, match="logo.png is image/png, but the file is image/jpeg"
+    ):
+        await manager.update_content(img, b"\xff\xd8\xff", "r", file_mime="image/jpeg")
+    with pytest.raises(ContentError, match="a.dita is application/xml"):
+        await manager.update_content(dita, b"\x89PNG", "r", file_mime="image/png")
+    assert fake.writes() == []
+    assert manager.state.locks == {}
 
 
 async def test_create_refuses_malformed_content_and_bad_names(manager, fake, folder):
@@ -1143,9 +1173,7 @@ async def test_empty_content_is_refused_for_xml_documents(manager, fake, folder)
 async def test_writes_keep_the_documents_stored_mime_type(manager, fake, folder):
     a = fake.add_doc(folder, "a.dita", mime_type="application/xml")
     await begin(manager)
-    await manager.update_content(
-        a, b"<t/>", reason="r", mime_type="application/dita+xml"
-    )
+    await manager.update_content(a, b"<t/>", reason="r")
     put = [r for r in fake.requests if r.method == "PUT"][0]
     assert put.headers["Content-Type"] == "application/xml"
 

@@ -10,6 +10,7 @@ The Heretto CCMS MCP server lets an AI assistant such as Claude read, search and
 | **Read** | `get_document`, `get_document_content`, `get_document_bundle`, `get_releases` | "Summarize the troubleshooting map" |
 | **Trace reuse** | `get_inbound_links`, `get_dependencies` | "Where is this warning topic reused?" |
 | **Change** (when allowed) | `create_document`, `update_document_content`, `update_metadata`, `create_folder` | "Fix step 3 in the install topic and set it to In Review" |
+| **Add images and files** (when allowed) | `upload_file`, `replace_file` | "Add the new panel screenshot to the install topic" |
 | **Track the work** | `begin_work`, `finish_work`, `current_work` | Ends with a report for the reviewer: every commit, document changed and document skipped |
 
 ## How it keeps content safe
@@ -49,7 +50,7 @@ You need Python 3.11 or later, a Heretto instance on version `2026.xx.xx` or lat
    HERETTO_WRITE_PATHS={branch}/{repository}/documents/agent-sandbox
    HERETTO_AGENT_ID=docs-bot
    ```
-   `HERETTO_AGENT_ID` names the agent on every commit. For finer rules (several folders, protected statuses, lock behavior), use a policy file; see `examples/policy.toml`.
+   `HERETTO_AGENT_ID` names the agent on every commit. To let it upload images and PDFs, add `HERETTO_UPLOAD_DIRS=/full/path/to/an/assets-folder`; it can read only from there. For finer rules (several folders, protected statuses, lock behavior), use a policy file; see `examples/policy.toml`.
 
 ## First things to ask it
 

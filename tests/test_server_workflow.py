@@ -1,6 +1,8 @@
 """The governed editing workflow through the MCP tool handlers."""
 
+import base64
 import json
+from xml.etree import ElementTree as ET
 
 import httpx
 import mcp.types as types
@@ -194,3 +196,183 @@ async def test_audit_entries_are_bounded(tools, fake, tmp_path):
     )
     log = (tmp_path / "work" / f"{work['work_id']}.jsonl").read_text()
     assert max(len(line) for line in log.splitlines()) < 2000
+
+
+# Files: uploads from the upload folders, types from names and bytes
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 32
+
+
+@pytest.fixture
+def uploads(tmp_path, settings):
+    root = (tmp_path / "uploads").resolve()
+    root.mkdir()
+    settings.heretto_upload_dirs = str(root)
+    return root
+
+
+def _created_mime(fake):
+    post = [
+        r for r in fake.requests if r.method == "POST" and b"<resource" in r.content
+    ]
+    return ET.fromstring(post[-1].content).findtext("mime-type")
+
+
+async def test_upload_tools_are_listed_only_with_upload_folders(
+    tools, settings, tmp_path
+):
+    names = {t.name for t in await server_module.handle_list_tools()}
+    assert not names & {"upload_file", "replace_file"}
+    settings.heretto_upload_dirs = str(tmp_path)
+    names = {t.name for t in await server_module.handle_list_tools()}
+    assert {"upload_file", "replace_file"} <= names
+
+
+async def test_upload_without_upload_folders_is_refused(tools, fake, tmp_path):
+    folder = fake.add_folder()
+    (tmp_path / "logo.png").write_bytes(PNG)
+    await tools("begin_work", title="Add logo", intent="i")
+    result = await tools(
+        "upload_file", folder_id=folder, path=str(tmp_path / "logo.png"), reason="r"
+    )
+    assert "HERETTO_UPLOAD_DIRS" in result["error"]
+    assert not any(d.path.endswith("/logo.png") for d in fake.docs.values())
+
+
+async def test_upload_file_stores_the_bytes_with_the_right_type(tools, fake, uploads):
+    folder = fake.add_folder()
+    (uploads / "panel.png").write_bytes(PNG)
+    await tools("begin_work", title="Add panel image", intent="i")
+    result = await tools(
+        "upload_file",
+        folder_id=folder,
+        path=str(uploads / "panel.png"),
+        reason="Front panel diagram for the install task",
+    )
+    assert result["status"] == "committed"
+    doc = fake.docs[result["document_id"]]
+    assert doc.path.endswith("/panel.png")
+    assert doc.content == PNG
+    assert doc.mime_type == "image/png"
+    put = [r for r in fake.requests if r.method == "PUT"][-1]
+    assert put.headers["Content-Type"] == "image/png"
+    report = await tools("finish_work", summary="s")
+    assert result["document_id"] in report["documents_changed"]
+
+
+async def test_upload_file_can_rename_but_not_retype(tools, fake, uploads):
+    folder = fake.add_folder()
+    (uploads / "shot.png").write_bytes(PNG)
+    await tools("begin_work", title="t", intent="i")
+    ok = await tools(
+        "upload_file",
+        folder_id=folder,
+        path=str(uploads / "shot.png"),
+        name="fm200-panel.png",
+        reason="r",
+    )
+    assert fake.docs[ok["document_id"]].path.endswith("/fm200-panel.png")
+    bad = await tools(
+        "upload_file",
+        folder_id=folder,
+        path=str(uploads / "shot.png"),
+        name="fm200-panel.jpg",
+        reason="r",
+    )
+    assert "doesn't look like image/jpeg" in bad["error"]
+
+
+async def test_upload_file_refuses_paths_outside_the_upload_folders(
+    tools, fake, uploads, tmp_path
+):
+    folder = fake.add_folder()
+    (tmp_path / "secret.png").write_bytes(PNG)
+    await tools("begin_work", title="t", intent="i")
+    before = len(fake.writes())
+    result = await tools(
+        "upload_file", folder_id=folder, path=str(tmp_path / "secret.png"), reason="r"
+    )
+    assert "outside the upload folders" in result["error"]
+    assert len(fake.writes()) == before
+
+
+async def test_replace_file_swaps_the_bytes_of_the_same_type(tools, fake, uploads):
+    folder = fake.add_folder()
+    img = fake.add_doc(folder, "logo.png", content=PNG, mime_type="image/png")
+    (uploads / "logo-v2.png").write_bytes(PNG + b"v2")
+    (uploads / "logo.jpg").write_bytes(JPEG)
+    await tools("begin_work", title="t", intent="i")
+    result = await tools(
+        "replace_file", document_id=img, path=str(uploads / "logo-v2.png"), reason="r"
+    )
+    assert result["status"] == "committed"
+    assert fake.docs[img].content == PNG + b"v2"
+    bad = await tools(
+        "replace_file", document_id=img, path=str(uploads / "logo.jpg"), reason="r"
+    )
+    assert "is image/png, but the file is image/jpeg" in bad["error"]
+    assert fake.docs[img].content == PNG + b"v2"
+
+
+async def test_create_document_takes_its_type_from_the_name(tools, fake):
+    folder = fake.add_folder()
+    await tools("begin_work", title="t", intent="i")
+    svg = await tools(
+        "create_document",
+        folder_id=folder,
+        name="icon.svg",
+        content='<svg xmlns="http://www.w3.org/2000/svg"/>',
+        reason="r",
+    )
+    assert fake.docs[svg["document_id"]].mime_type == "image/svg+xml"
+    await tools(
+        "create_document",
+        folder_id=folder,
+        name="guide.ditamap",
+        content="<map/>",
+        reason="r",
+    )
+    assert _created_mime(fake) == "application/xml"
+    png = await tools(
+        "create_document", folder_id=folder, name="logo.png", content="x", reason="r"
+    )
+    assert "use upload_file" in png["error"]
+    typed = await tools(
+        "create_document",
+        folder_id=folder,
+        name="a.dita",
+        content="<topic/>",
+        mime_type="text/plain",
+        reason="r",
+    )
+    assert "mime_type" in typed["error"]
+
+
+async def test_text_updates_into_images_are_refused(tools, fake):
+    folder = fake.add_folder()
+    img = fake.add_doc(folder, "logo.png", content=PNG, mime_type="image/png")
+    await tools("begin_work", title="t", intent="i")
+    result = await tools(
+        "update_document_content", document_id=img, content="<svg/>", reason="r"
+    )
+    assert "replace_file" in result["error"]
+    assert fake.docs[img].content == PNG
+
+
+async def test_images_are_returned_as_images_the_agent_can_see(tools, fake):
+    folder = fake.add_folder()
+    img = fake.add_doc(folder, "logo.png", content=PNG, mime_type="image/png")
+    handler = server_module.server.request_handlers[types.CallToolRequest]
+    request = types.CallToolRequest(
+        method="tools/call",
+        params=types.CallToolRequestParams(
+            name="get_document_content", arguments={"document_id": img}
+        ),
+    )
+    result = (await handler(request)).root
+    assert not result.isError
+    image = result.content[0]
+    assert image.type == "image"
+    assert image.mimeType == "image/png"
+    assert base64.b64decode(image.data) == PNG

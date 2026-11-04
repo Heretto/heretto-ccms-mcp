@@ -30,6 +30,7 @@ from .content import (
     is_xml,
     single_line,
 )
+from .files import is_text, stored_type
 from .locks import Lock, LockKind, classify
 from .policy import PolicyConfig, PolicyDenied, PolicyError
 from .state import AgentState, now
@@ -501,12 +502,26 @@ class WorkManager:
         document_id: str,
         content: bytes,
         reason: str,
-        mime_type: str = "application/xml",
         if_locked: Optional[str] = None,
+        file_mime: Optional[str] = None,
     ) -> dict:
+        """Replace a document's content: text from the agent, or with
+        ``file_mime``, an uploaded file of that type."""
         self._require_work()
-        if is_xml(mime_type):
-            check_well_formed(content)
+
+        def check(info):
+            # Judged by name: Heretto stores only XML or binary as the type.
+            name = info["name"] or document_id
+            if file_mime is None and not is_text(info["mime_type"], info["name"]):
+                raise ContentError(
+                    f"{name} is a binary file; replace it with replace_file"
+                )
+            stored = stored_type(info["name"])
+            if file_mime is not None and stored != file_mime:
+                raise ContentError(
+                    f"{name} is {stored or 'of an unsupported type'}, but the file is "
+                    f"{file_mime}; upload it as a new file instead"
+                )
 
         async def write(commit_id, info):
             # Keep the document's stored type: a different Content-Type could
@@ -514,12 +529,18 @@ class WorkManager:
             await self.client.update_document_content(
                 document_id,
                 content,
-                info["mime_type"] or mime_type,
+                info["mime_type"] or file_mime or "application/xml",
                 commit_id=commit_id,
             )
 
         return await self._write(
-            document_id, reason, if_locked, write, "content", content=content
+            document_id,
+            reason,
+            if_locked,
+            write,
+            "content",
+            content=content,
+            check=check,
         )
 
     @_serialized
@@ -655,13 +676,16 @@ class WorkManager:
         write: Callable[[str, dict], Awaitable[None]],
         kind: str,
         content: Optional[bytes] = None,
+        check: Optional[Callable[[dict], None]] = None,
     ) -> dict:
         self._require_work()
         reason = _require_reason(reason)
         await self._expire_change()
         info = await self._document(document_id)
+        if check:
+            check(info)
         if content is not None and is_xml(info["mime_type"], info["name"]):
-            # Catches non-XML sent into an XML document under another MIME type.
+            # Judged by the stored type, so non-XML can't reach an XML document.
             check_well_formed(content)
         blocked = await self._ensure_lock(document_id, info["path"], if_locked)
         if blocked:
