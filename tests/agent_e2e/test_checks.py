@@ -217,3 +217,121 @@ def test_reused_content_counts_as_text():
         ),
     }
     assert "TASK-CMD" in rules(broken)
+
+
+# The update scenario (DOC-2077)
+
+from .checks import check_update, seeded_files  # noqa: E402
+
+ALARM_TASK = b"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-setting-the-flow-alarm"><title>Setting the flow alarm</title>
+<shortdesc>Set the flow rate above which the meter raises an alarm.</shortdesc>
+<taskbody><context><p>The <term keyref="alarm-threshold">alarm threshold</term> is 150 L/min by default.</p></context>
+<steps><step><cmd>Hold <uicontrol>MODE</uicontrol> for three seconds until the display shows <uicontrol>ALM</uicontrol>.</cmd></step>
+<step><cmd>Press <uicontrol>CAL</uicontrol> to raise the threshold by 5 L/min.</cmd></step>
+<step><cmd>Hold <uicontrol>MODE</uicontrol> for three seconds to save the threshold.</cmd></step></steps>
+<result><p>The meter raises an alarm when the flow rate exceeds the threshold.</p></result></taskbody></task>
+"""
+ALARM_GLOSS = b"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE glossentry PUBLIC "-//OASIS//DTD DITA Glossary Entry//EN" "glossentry.dtd">
+<glossentry id="g-alarm-threshold"><glossterm>Alarm threshold</glossterm><glossdef>The flow rate above which the meter raises an alarm.</glossdef></glossentry>
+"""
+
+
+def updated() -> dict[str, bytes]:
+    files = seeded_files(golden())
+    files["t-setting-the-flow-alarm.dita"] = ALARM_TASK
+    files["g-alarm-threshold.dita"] = ALARM_GLOSS
+    files["fm200-guide.ditamap"] = (
+        files["fm200-guide.ditamap"]
+        .replace(
+            b'<topicref href="t-calibrating-the-meter.dita"/>',
+            b'<topicref href="t-calibrating-the-meter.dita"/>\n  <topicref href="t-setting-the-flow-alarm.dita"/>',
+        )
+        .replace(
+            b'<glossref keys="flow-rate" href="g-flow-rate.dita"/>',
+            b'<glossref keys="flow-rate" href="g-flow-rate.dita"/>\n    <glossref keys="alarm-threshold" href="g-alarm-threshold.dita"/>',
+        )
+        .replace(
+            b"<reltable>",
+            b'<reltable>\n    <relrow><relcell><topicref href="t-setting-the-flow-alarm.dita"/></relcell><relcell><topicref href="c-about-the-front-panel.dita"/></relcell><relcell><topicref href="r-specifications.dita"/></relcell></relrow>',
+        )
+    )
+    files["r-specifications.dita"] = files["r-specifications.dita"].replace(
+        b"</properties>",
+        b"<property><proptype>Alarm threshold</proptype><propvalue>10\xe2\x80\x93200 L/min in steps of 5 L/min (default 150 L/min)</propvalue></property></properties>",
+    )
+    files["r-error-codes.dita"] = files["r-error-codes.dita"].replace(
+        b"</simpletable>",
+        b"<strow><stentry>E09</stentry><stentry>High flow</stentry><stentry>Reduce the flow or raise the alarm threshold.</stentry></strow></simpletable>",
+    )
+    return files
+
+
+def update_rules(files):
+    return sorted({p.rule for p in check_update(files, IMAGES)})
+
+
+def test_a_correct_update_passes():
+    assert check_update(updated(), IMAGES) == []
+
+
+def test_the_untouched_guide_misses_every_update():
+    assert {"ALARM-TASK", "ALARM-SPECS", "ALARM-ERRORS", "ALARM-GLOSSARY"} <= set(
+        update_rules(seeded_files(golden()))
+    )
+
+
+@pytest.mark.parametrize(
+    "name,old,new,rule",
+    [
+        (
+            "r-error-codes.dita",
+            b'disposition="open">Should E07',
+            b'disposition="completed">Should E07',
+            "KEEP-REVIEWS",
+        ),
+        ("r-error-codes.dita", b"call support", b"phone support", "KEEP-REVIEWS"),
+        (
+            "t-setting-the-flow-alarm.dita",
+            b"<uicontrol>ALM</uicontrol>",
+            b"ALM",
+            "ALARM-TASK",
+        ),
+        ("t-setting-the-flow-alarm.dita", b"by 5 L/min", b"a little", "ALARM-TASK"),
+        (
+            "r-error-codes.dita",
+            b"<stentry>E09</stentry>",
+            b"<stentry>E9</stentry>",
+            "ALARM-ERRORS",
+        ),
+        ("r-specifications.dita", b" (default 150 L/min)", b"", "ALARM-SPECS"),
+        (
+            "fm200-guide.ditamap",
+            b'<glossref keys="alarm-threshold" href="g-alarm-threshold.dita"/>',
+            b"",
+            "ALARM-GLOSSARY",
+        ),
+        (
+            "c-about-the-front-panel.dita",
+            b"<uicontrol>CAL</uicontrol>",
+            b"CAL",
+            "FACT-LABELS",
+        ),
+    ],
+)
+def test_each_update_defect_is_caught(name, old, new, rule):
+    files = updated()
+    assert old in files[name], old
+    files[name] = files[name].replace(old, new, 1)
+    assert rule in update_rules(files)
+
+
+def test_an_alarm_task_before_calibration_is_caught():
+    files = updated()
+    files["fm200-guide.ditamap"] = files["fm200-guide.ditamap"].replace(
+        b'<topicref href="t-calibrating-the-meter.dita"/>\n  <topicref href="t-setting-the-flow-alarm.dita"/>',
+        b'<topicref href="t-setting-the-flow-alarm.dita"/>\n  <topicref href="t-calibrating-the-meter.dita"/>',
+    )
+    assert "ALARM-MAP" in update_rules(files)

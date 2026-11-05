@@ -13,6 +13,8 @@ ERROR_CODES = {
     "E02": "AIR IN PIPE",
     "E07": "SENSOR FAULT",
 }
+ALARM_CODE = ("E09", "HIGH FLOW")
+ALARM_LIMIT = "150 L/min"
 
 
 def _font(size: int):
@@ -61,3 +63,28 @@ def write_attachments(folder: Path) -> list[Path]:
     front_panel(panel)
     error_screen(errors)
     return [panel, errors]
+
+
+def alarm_screen(path: Path) -> None:
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGB", (900, 420), "#1d2b36")
+    draw = ImageDraw.Draw(image)
+    draw.text((40, 30), "ALARM ACTIVE", fill="#ffcc66", font=_font(40))
+    draw.text(
+        (60, 140), f"{ALARM_CODE[0]}   {ALARM_CODE[1]}", fill="#ff8080", font=_font(48)
+    )
+    draw.text(
+        (60, 240),
+        f"LIMIT {ALARM_LIMIT}   FLOW 172.5 L/min",
+        fill="#7dff9a",
+        font=_font(34),
+    )
+    image.save(path)
+
+
+def write_alarm_attachment(folder: Path) -> list[Path]:
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "fm200-alarm-screen.png"
+    alarm_screen(path)
+    return [path]

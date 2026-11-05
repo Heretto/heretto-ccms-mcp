@@ -31,13 +31,16 @@ import pytest
 from heretto_ccms_mcp.reviews import draft_comments, reviews
 
 from ..integration.harness import REPO_ROOT, load_config
-from .checks import MAP, check
+from .checks import MAP, check, check_update, seeded_files
 from .scenario import prompts
-from .scenario.images import write_attachments
+from .scenario.images import write_alarm_attachment, write_attachments
 
 pytestmark = pytest.mark.agent_e2e
 
-TICKET = (Path(__file__).parent / "scenario" / "ticket.md").read_text()
+SCENARIO = Path(__file__).parent / "scenario"
+TICKET = (SCENARIO / "ticket.md").read_text()
+ALARM_TICKET = (SCENARIO / "ticket-alarm.md").read_text()
+GOLDEN = Path(__file__).parent / "golden"
 STYLE_GUIDE = REPO_ROOT / "examples" / "style-guide.md"
 PDF_SCENARIO = os.environ.get("HERETTO_TEST_PDF_SCENARIO", "500009")
 PHASE_TIMEOUT = int(os.environ.get("HERETTO_E2E_PHASE_TIMEOUT", 45 * 60))
@@ -61,7 +64,7 @@ def _reviewer() -> tuple[str, str] | None:
 class Run:
     """One scenario run: its Heretto folder, local files and agent sessions."""
 
-    def __init__(self, config, reviewer):
+    def __init__(self, config, reviewer, write_attachments=write_attachments):
         self.config = config
         self.reviewer = reviewer
         self.name = time.strftime("scenario-%Y%m%d-%H%M%S")
@@ -73,6 +76,7 @@ class Run:
         )
         self.folder_id = self._create_folder(config.sandbox_folder, self.name)
         self.attachments = write_attachments(self.dir / "attachments")
+        self.base_url = config.base_url
         self.log = []
 
     def _create_folder(self, parent: str, name: str) -> str:
@@ -175,6 +179,29 @@ class Run:
         )
         return result
 
+    def _create_file(self, folder_id: str, name: str, content: bytes, mime: str) -> str:
+        response = self.http.post(
+            f"{self.base_url}/rest/all-files/{folder_id}",
+            content=f"<resource><name>{name}</name><mime-type>{mime}</mime-type></resource>",
+            headers={"Content-Type": "application/xml"},
+        )
+        response.raise_for_status()
+        doc_id = re.search(r'id="([^"]+)"', response.text).group(1)
+        self.http.put(
+            f"{self.base_url}/rest/all-files/{doc_id}/content",
+            content=content,
+            headers={"Content-Type": mime},
+        ).raise_for_status()
+        return doc_id
+
+    def seed(self, files: dict[str, bytes], images: list[Path]) -> None:
+        """Put an existing guide in the run folder, as a writer would find it."""
+        image_folder = self._create_folder(self.folder_id, "images")
+        for path in images:
+            self._create_file(image_folder, path.name, path.read_bytes(), "image/png")
+        for name, content in sorted(files.items()):
+            self._create_file(self.folder_id, name, content, "application/xml")
+
     # Reading the delivered content
 
     def _children(self, folder_id: str) -> list[tuple[str, str, str]]:
@@ -230,7 +257,7 @@ class Run:
 
 
 @pytest.fixture
-def run():
+def run(request):
     config, reason = load_config()
     if config is None:
         pytest.skip(reason)
@@ -242,25 +269,18 @@ def run():
     if not shutil.which("claude"):
         pytest.skip("the Claude Code CLI (claude) isn't on PATH")
     pytest.importorskip("PIL")
-    scenario = Run(config, reviewer)
+    scenario = Run(config, reviewer, getattr(request, "param", write_attachments))
     yield scenario
     scenario.http.close()
 
 
-def test_ticket_to_reviewed_published_map(run):
-    attachments = "\n".join(f"- {p}" for p in run.attachments)
-    author = run.agent(
-        "1-author",
-        "author",
-        prompts.AUTHOR.format(
-            folder_id=run.folder_id, attachments=attachments, ticket=TICKET
-        ),
-    )
+def _review_fix_and_grade(run, ticket, author, grade):
+    """Plant a defect, review, fix and publish, then grade the result."""
     planted = run.plant_defect()
     reviewer = run.agent(
         "2-review",
         "reviewer",
-        prompts.REVIEWER.format(folder_id=run.folder_id, ticket=TICKET),
+        prompts.REVIEWER.format(folder_id=run.folder_id, ticket=ticket),
     )
     # What the reviewer raised, before the author resolves it.
     reviewed, _, _ = run.delivered()
@@ -278,7 +298,7 @@ def test_ticket_to_reviewed_published_map(run):
     fixer = run.agent("3-fix", "author", prompts.FIX.format(folder_id=run.folder_id))
 
     files, images, ids = run.delivered()
-    problems = [str(p) for p in check(files, images or [])]
+    problems = [str(p) for p in grade(files, images or [])]
     comments = [
         (name, c) for name, content in files.items() for c in draft_comments(content)
     ]
@@ -322,3 +342,30 @@ def test_ticket_to_reviewed_published_map(run):
     assert (
         not problems
     ), f"{len(problems)} problems (see {run.dir}/report.json):\n" + "\n".join(problems)
+
+
+def test_ticket_to_reviewed_published_map(run):
+    attachments = "\n".join(f"- {p}" for p in run.attachments)
+    author = run.agent(
+        "1-author",
+        "author",
+        prompts.AUTHOR.format(
+            folder_id=run.folder_id, attachments=attachments, ticket=TICKET
+        ),
+    )
+    _review_fix_and_grade(run, TICKET, author, check)
+
+
+@pytest.mark.parametrize("run", [write_alarm_attachment], indirect=True)
+def test_feature_update_to_an_existing_guide(run):
+    golden = {p.name: p.read_bytes() for p in GOLDEN.iterdir() if p.is_file()}
+    run.seed(seeded_files(golden), write_attachments(run.dir / "existing-images"))
+    attachments = "\n".join(f"- {p}" for p in run.attachments)
+    author = run.agent(
+        "1-author",
+        "author",
+        prompts.UPDATE_AUTHOR.format(
+            folder_id=run.folder_id, attachments=attachments, ticket=ALARM_TICKET
+        ),
+    )
+    _review_fix_and_grade(run, ALARM_TICKET, author, check_update)

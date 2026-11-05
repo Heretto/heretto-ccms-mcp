@@ -367,7 +367,8 @@ def _check_style(name: str, root: ET.Element) -> list[Problem]:
             add("IMAGE-FIG", "image not in a titled <fig>")
     for comment in root.iter("draft-comment"):
         if (comment.get("disposition") or "open") == "open":
-            add("REVIEW-RESOLVE", f"open draft comment: {text(comment)[:60]!r}")
+            words = " ".join("".join(comment.itertext()).split())
+            add("REVIEW-RESOLVE", f"open draft comment: {words[:60]!r}")
     return problems
 
 
@@ -451,4 +452,143 @@ def _check_facts(roots: dict[str, ET.Element]) -> list[Problem]:
             "topics",
             f"only {len(used_terms)} glossary terms are marked with <term keyref>",
         )
+    return problems
+
+
+# The update scenario (DOC-2077): add the high-flow alarm to the existing guide.
+
+SEEDED_NOTE = (
+    "pat@example.com",
+    "Should E07 tell people to call support if calibrating doesn't help?",
+)
+
+
+def seeded_files(golden: dict[str, bytes]) -> dict[str, bytes]:
+    """The existing guide the update starts from: the golden deliverable plus a
+    colleague's open review note that must survive the update."""
+    files = dict(golden)
+    author, note = SEEDED_NOTE
+    files["r-error-codes.dita"] = files["r-error-codes.dita"].replace(
+        b"<stentry>Calibrate the meter.</stentry>",
+        (
+            f'<stentry>Calibrate the meter.<draft-comment author="{author}" '
+            f'disposition="open">{note}</draft-comment></stentry>'
+        ).encode(),
+        1,
+    )
+    return files
+
+
+def check_update(files: dict[str, bytes], images: list[str]) -> list[Problem]:
+    """Problems with the alarm update: anything the original guide got right
+    that's now wrong, plus the new requirements."""
+    from .scenario.images import ALARM_CODE
+
+    problems = [
+        p
+        for p in check(files, images)
+        # A fourth glossary entry is expected now; the seeded note stays open.
+        if p.rule != "TICKET-GLOSSARY"
+        and not (p.rule == "REVIEW-RESOLVE" and SEEDED_NOTE[1][:40] in p.detail)
+    ]
+
+    def add(rule, file, detail):
+        problems.append(Problem(rule, file, detail))
+
+    roots = {}
+    for name, content in files.items():
+        try:
+            roots[name] = parse(content)
+        except ET.ParseError:
+            pass
+    map_root = roots.get(MAP)
+
+    # A new task for setting the alarm.
+    tasks = [
+        n
+        for n, r in roots.items()
+        if r.tag == "task"
+        and n not in TOPICS
+        and "alarm" in _text_of(r, "title").lower()
+    ]
+    if not tasks:
+        add("ALARM-TASK", "map", "no new task about the alarm")
+    else:
+        task = roots[tasks[0]]
+        body = text(task)
+        controls = {text(u) for u in task.iter("uicontrol")}
+        for label in ("MODE", "CAL", "ALM"):
+            if label not in controls:
+                add("ALARM-TASK", tasks[0], f"doesn't show {label} in <uicontrol>")
+        if not re.search(r"\b(three|3)\b", body):
+            add("ALARM-TASK", tasks[0], "doesn't say to hold MODE for three seconds")
+        if "5 L/min" not in body:
+            add("ALARM-TASK", tasks[0], "doesn't give the 5 L/min step")
+        if not any(t.get("keyref") for t in task.iter("term")):
+            add("GLOSS-TERMS", tasks[0], "doesn't mark the alarm threshold term")
+        if map_root is not None:
+            order = _hrefs(map_root)
+            if tasks[0] not in order:
+                add("ALARM-MAP", MAP, f"{tasks[0]} isn't in the reading order")
+            elif "t-calibrating-the-meter.dita" in order and order.index(
+                tasks[0]
+            ) < order.index("t-calibrating-the-meter.dita"):
+                add("ALARM-MAP", MAP, f"{tasks[0]} comes before the calibration task")
+            reltable = _first(map_root, "reltable")
+            rows = list(reltable.iter("relrow")) if reltable is not None else []
+            if not any(
+                any(
+                    (ref.get("href") or "").endswith(tasks[0])
+                    for ref in row.iter("topicref")
+                )
+                for row in rows
+            ):
+                add("ALARM-MAP", MAP, f"{tasks[0]} isn't in the reltable")
+
+    # Existing topics updated.
+    specs = roots.get("r-specifications.dita")
+    if specs is not None:
+        body = text(specs)
+        if "alarm" not in body.lower() or not ("10" in body and "200" in body):
+            add("ALARM-SPECS", "r-specifications.dita", "no alarm threshold range")
+        if "150" not in body:
+            add("ALARM-SPECS", "r-specifications.dita", "no default threshold")
+    errors = roots.get("r-error-codes.dita")
+    if errors is not None:
+        body = text(errors)
+        if ALARM_CODE[0] not in body or ALARM_CODE[1].lower() not in body.lower():
+            add(
+                "ALARM-ERRORS",
+                "r-error-codes.dita",
+                f"no {ALARM_CODE[0]} {ALARM_CODE[1]}",
+            )
+
+    # Glossary entry, keyed in the map.
+    entries = [
+        n
+        for n, r in roots.items()
+        if r.tag == "glossentry"
+        and _text_of(r, "glossterm").lower() == "alarm threshold"
+    ]
+    if not entries:
+        add("ALARM-GLOSSARY", "glossary", "no 'Alarm threshold' entry")
+    elif map_root is not None and entries[0] not in _key_targets(map_root).values():
+        add("ALARM-GLOSSARY", MAP, f"no key for {entries[0]}")
+
+    # The colleague's note survives, untouched and still open.
+    if errors is not None:
+        notes = [
+            (
+                c.get("author"),
+                " ".join("".join(c.itertext()).split()),
+                c.get("disposition"),
+            )
+            for c in errors.iter("draft-comment")
+        ]
+        if (SEEDED_NOTE[0], SEEDED_NOTE[1], "open") not in notes:
+            add(
+                "KEEP-REVIEWS",
+                "r-error-codes.dita",
+                "the colleague's open review note was changed or removed",
+            )
     return problems
