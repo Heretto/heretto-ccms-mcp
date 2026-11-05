@@ -197,3 +197,6 @@ Thumbs.db
 
 # Internal notes about the Heretto platform (may include security findings)
 /docs/internal/
+
+# Agent scenario runs (transcripts, credentials-bearing env files)
+.agent-e2e-runs/

@@ -22,6 +22,7 @@ dev = [
     "pytest-asyncio>=0.21.0",
     "black>=23.0.0",
     "ruff>=0.1.0",
+    "pillow>=10.1",  # draws the agent scenario's attachments
 ]
 
 [project.scripts]
@@ -43,8 +44,9 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 markers = [
     "integration: hits a live Heretto CCMS tenant; skipped unless HERETTO_* credentials are set",
+    "agent_e2e: runs real agents through the full authoring and review scenario; slow and uses agent tokens",
 ]
-addopts = "-m 'not integration'"
+addopts = "-m 'not integration and not agent_e2e'"
 
 [tool.ruff]
 line-length = 88
