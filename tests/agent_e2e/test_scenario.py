@@ -28,6 +28,8 @@ from xml.etree import ElementTree as ET
 import httpx
 import pytest
 
+from heretto_ccms_mcp.reviews import draft_comments, reviews
+
 from ..integration.harness import REPO_ROOT, load_config
 from .checks import MAP, check
 from .scenario import prompts
@@ -260,19 +262,37 @@ def test_ticket_to_reviewed_published_map(run):
         "reviewer",
         prompts.REVIEWER.format(folder_id=run.folder_id, ticket=TICKET),
     )
+    # What the reviewer raised, before the author resolves it.
+    reviewed, _, _ = run.delivered()
+    raised = [
+        {"file": name, "kind": "draft comment", "text": c["text"]}
+        for name, content in reviewed.items()
+        for c in draft_comments(content)
+        if c["author"] == run.reviewer[0]
+    ] + [
+        {"file": name, "kind": r["type"], "text": r["text"]}
+        for name, content in reviewed.items()
+        for r in reviews(content)
+        if r["author"] == run.reviewer[0]
+    ]
     fixer = run.agent("3-fix", "author", prompts.FIX.format(folder_id=run.folder_id))
 
     files, images, ids = run.delivered()
     problems = [str(p) for p in check(files, images or [])]
-    from heretto_ccms_mcp.reviews import draft_comments
-
     comments = [
         (name, c) for name, content in files.items() for c in draft_comments(content)
     ]
-    by_reviewer = [c for _, c in comments if c["author"] == run.reviewer[0]]
-    if not by_reviewer:
-        problems.append("[REVIEW] the reviewer left no draft comments")
-    if planted and not any("GEN-BANNED-WORDS" in c["text"] for c in by_reviewer):
+    if not raised:
+        problems.append("[REVIEW] the reviewer raised nothing")
+    caught = any(
+        item["file"] == "t-installing-the-meter.dita"
+        and (
+            "GEN-BANNED-WORDS" in item["text"]
+            or (item["kind"] == "deletion" and PLANTED.strip() in item["text"])
+        )
+        for item in raised
+    )
+    if planted and not caught:
         problems.append("[REVIEW] the reviewer missed the planted banned word")
     jobs = run.publishes(ids[MAP]) if MAP in ids else []
     if not any((j.get("status") or {}).get("result") == "SUCCESS" for j in jobs):
@@ -290,6 +310,7 @@ def test_ticket_to_reviewed_published_map(run):
         },
         "files": sorted(files),
         "images": images,
+        "raised_by_reviewer": raised,
         "draft_comments": [{"file": n, **c} for n, c in comments],
         "publishes": [
             {"job": j.get("jobId"), "result": (j.get("status") or {}).get("result")}

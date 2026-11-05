@@ -174,3 +174,22 @@ def test_resolved_draft_comments_are_fine():
         'Press <uicontrol>MODE</uicontrol> to clear the error.<draft-comment author="r" disposition="completed">Which button?</draft-comment>',
     )
     assert check(files, IMAGES) == []
+
+
+def test_glossary_referenced_by_key_counts():
+    files = mutate(
+        "fm200-guide.ditamap",
+        '<glossref keys="calibration" href="g-calibration.dita"/>',
+        '<keydef keys="calibration" href="g-calibration.dita"/><topicref keyref="calibration"/>',
+    )
+    assert check(files, IMAGES) == []
+
+
+def test_unresolved_suggestions_are_caught():
+    files = mutate(
+        "t-clearing-an-error.dita",
+        "Read the error code on the display.",
+        "Read the <?ezd-review-start 11111111-1111-4111-8111-111111111111:ct-ins:r:1?>"
+        "error <?ezd-review-end 11111111-1111-4111-8111-111111111111?>code on the display.",
+    )
+    assert "REVIEW-RESOLVE" in rules(files)

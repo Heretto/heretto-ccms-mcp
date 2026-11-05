@@ -9,6 +9,8 @@ import re
 from dataclasses import dataclass
 from xml.etree import ElementTree as ET
 
+from heretto_ccms_mcp.reviews import reviews
+
 from .scenario.images import BUTTONS, ERROR_CODES, INDICATOR
 
 MAP = "fm200-guide.ditamap"
@@ -134,25 +136,49 @@ def check(files: dict[str, bytes], images: list[str]) -> list[Problem]:
             continue
         problems += _check_style(name, root)
 
+    # ElementTree drops processing instructions, so read anchors from the source.
+    for name, content in files.items():
+        for review in reviews(content):
+            if review["type"] != "comment":
+                add(
+                    "REVIEW-RESOLVE",
+                    name,
+                    f"unresolved suggestion: {review['text'][:60]!r}",
+                )
+
     problems += _check_facts(roots)
     return problems
 
 
+def _key_targets(map_root: ET.Element) -> dict[str, str]:
+    """Key name -> target file name, from every element defining keys."""
+    targets = {}
+    for e in map_root.iter():
+        for key in (e.get("keys") or "").split():
+            if e.get("href"):
+                targets[key] = e.get("href").rsplit("/", 1)[-1]
+    return targets
+
+
 def _hrefs(map_root: ET.Element) -> list[str]:
-    """Topic references in reading order: not key definitions, reltables or
-    resource-only references."""
+    """Topic references in reading order, by href or by key: not key
+    definitions, reltables or resource-only references."""
+    keys = _key_targets(map_root)
     found = []
 
     def walk(e, in_reltable=False):
         for child in e:
             rel = in_reltable or child.tag == "reltable"
+            target = (child.get("href") or "").rsplit("/", 1)[-1] or keys.get(
+                child.get("keyref") or ""
+            )
             if (
                 not rel
                 and child.tag in ("topicref", "chapter", "topichead", "glossref")
-                and child.get("href", "").endswith(".dita")
+                and (target or "").endswith(".dita")
                 and child.get("processing-role") != "resource-only"
             ):
-                found.append(child.get("href").rsplit("/", 1)[-1])
+                found.append(target)
             walk(child, rel)
 
     walk(map_root)
