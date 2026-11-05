@@ -297,8 +297,28 @@ def _review_fix_and_grade(run, ticket, author, grade):
     ]
     fixer = run.agent("3-fix", "author", prompts.FIX.format(folder_id=run.folder_id))
 
-    files, images, ids = run.delivered()
-    problems = [str(p) for p in grade(files, images or [])]
+    # Sessions that ended in an error (e.g. lost network) aren't the agents'
+    # fault; report them separately so they're not mistaken for content issues.
+    infrastructure = [
+        f"[INFRA] {phase}: {result.get('result', '')[-200:]}"
+        for phase, result in (
+            ("1-author", author),
+            ("2-review", reviewer),
+            ("3-fix", fixer),
+        )
+        if result.get("is_error")
+    ]
+    try:
+        files, images, ids = run.delivered()
+    except httpx.HTTPError as e:
+        report = {
+            "run": run.name,
+            "phases": run.log,
+            "problems": infrastructure + [f"[INFRA] reading results: {e!r}"],
+        }
+        (run.dir / "report.json").write_text(json.dumps(report, indent=2))
+        pytest.fail("\n".join(report["problems"]))
+    problems = infrastructure + [str(p) for p in grade(files, images or [])]
     comments = [
         (name, c) for name, content in files.items() for c in draft_comments(content)
     ]
