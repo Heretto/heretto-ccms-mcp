@@ -415,3 +415,44 @@ async def test_list_reviews_needs_content_read_access(tools, fake, monkeypatch):
     )
     result = await tools("list_reviews", document_id=doc)
     assert "error" in result
+
+
+async def test_review_round_trip_through_the_tools(tools, fake):
+    folder = fake.add_folder()
+    doc = fake.add_doc(
+        folder,
+        "a.dita",
+        content=b"<topic><title>t</title><body><p>Press CAL for three seconds.</p>"
+        b"</body></topic>",
+    )
+    await tools("begin_work", title="Review", intent="i")
+    suggested = await tools(
+        "suggest_change",
+        document_id=doc,
+        find="three seconds",
+        replace_with="five seconds",
+        reason="Calibration takes five seconds",
+    )
+    assert (suggested["deleted"], suggested["inserted"]) == ("three", "five")
+    noted = await tools(
+        "add_draft_comment",
+        document_id=doc,
+        find="Press CAL",
+        comment="Is the button labelled CAL?",
+        reason="Question",
+    )
+    listed = await tools("list_reviews", document_id=doc)
+    assert [r["type"] for r in listed["reviews"]] == ["insertion", "deletion"]
+    assert listed["draft_comments"][0]["text"] == "Is the button labelled CAL?"
+    assert listed["draft_comments"][0]["disposition"] == "open"
+    await tools(
+        "resolve_draft_comment",
+        document_id=doc,
+        comment_id=noted["comment_id"],
+        disposition="completed",
+        reason="Checked the panel",
+    )
+    listed = await tools("list_reviews", document_id=doc)
+    assert listed["draft_comments"][0]["disposition"] == "completed"
+    report = await tools("finish_work", summary="s")
+    assert len(report["commits"]) == 3

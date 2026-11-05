@@ -125,3 +125,35 @@ def test_new_anchors_must_be_well_formed_and_this_accounts(anchor):
     edited = DOC.replace(b"seconds.", f"{anchor}seconds.".encode())
     with pytest.raises(ContentError, match="review anchor"):
         check_anchors(DOC, edited, ME)
+
+
+# Draft comments: other people's survive writes; resolving them is allowed
+
+from heretto_ccms_mcp.reviews import check_draft_comments  # noqa: E402
+
+DRAFT = (
+    b'<p>Press CAL<draft-comment id="dc1" author="pat@example.com" '
+    b'disposition="open">Is it CAL or ZERO?</draft-comment>.</p>'
+)
+
+
+def test_resolving_someone_elses_draft_comment_is_allowed():
+    check_draft_comments(DRAFT, DRAFT.replace(b'"open"', b'"completed"'), ME)
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        b"<p>Press CAL.</p>",
+        DRAFT.replace(b"Is it CAL or ZERO?", b"Fine."),
+    ],
+    ids=["removed", "reworded"],
+)
+def test_removing_or_rewording_someone_elses_draft_comment_is_refused(after):
+    with pytest.raises(ContentError, match="draft comments"):
+        check_draft_comments(DRAFT, after, ME)
+
+
+def test_an_agent_may_remove_its_own_draft_comment():
+    mine = DRAFT.replace(b"pat@example.com", ME.encode())
+    check_draft_comments(mine, b"<p>Press CAL.</p>", ME)

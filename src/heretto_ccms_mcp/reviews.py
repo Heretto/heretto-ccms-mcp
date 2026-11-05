@@ -132,3 +132,60 @@ def check_anchors(before: bytes, after: bytes, account: str) -> None:
             problem = "it has no matching <?ezd-review-end ...?>"
         if problem:
             raise ContentError(f"New review anchor {id_}:{kind} is invalid: {problem}")
+
+
+_DRAFT = re.compile(r"<draft-comment\b([^>]*)>(.*?)</draft-comment>", re.DOTALL)
+_ATTR = re.compile(r'([\w:-]+)="([^"]*)"')
+_ELEMENT_TAG = re.compile(r"<(?![?!])[^>]*>")
+CONTEXT_LIMIT = 100
+
+
+def draft_comments(content: bytes) -> list[dict]:
+    """The DITA draft comments in ``content``, with the text just before each."""
+    text = content.decode("utf-8", errors="replace")
+    found = []
+    for m in _DRAFT.finditer(text):
+        attrs = {k: unescape(v) for k, v in _ATTR.findall(m.group(1))}
+        before = text[: m.start()]
+        last_tag = None
+        for last_tag in _ELEMENT_TAG.finditer(before):
+            pass
+        context = before[last_tag.end() if last_tag else 0 :]
+        context = " ".join(unescape(_TAG.sub("", context)).split())
+        found.append(
+            {
+                "id": attrs.get("id"),
+                "author": attrs.get("author"),
+                "time": attrs.get("time"),
+                "disposition": attrs.get("disposition"),
+                "text": " ".join(unescape(_TAG.sub("", m.group(2))).split()),
+                "after": context[-CONTEXT_LIMIT:],
+            }
+        )
+    return found
+
+
+def check_draft_comments(before: bytes, after: bytes, account: str) -> None:
+    """Refuse a write that removes or rewords someone else's draft comment.
+    Changing its disposition (resolving it) is allowed."""
+
+    def others(content):
+        return sorted(
+            (c["author"] or "", c["text"])
+            for c in draft_comments(content)
+            if (c["author"] or "").casefold() != account.casefold()
+        )
+
+    remaining = others(after)
+    lost = []
+    for item in others(before):
+        if item in remaining:
+            remaining.remove(item)
+        else:
+            lost.append(f"by {item[0] or 'unknown'}: {item[1][:80]!r}")
+    if lost:
+        raise ContentError(
+            "This change would remove or reword other people's draft comments "
+            f"({'; '.join(lost)}). Keep them; to resolve one, change its "
+            "disposition."
+        )

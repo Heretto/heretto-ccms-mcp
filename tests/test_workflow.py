@@ -1658,3 +1658,70 @@ async def test_anchors_are_checked_against_the_content_after_locking(
     with pytest.raises(ContentError, match="review anchors"):
         await manager.update_content(a, b"<topic><title>new</title></topic>", "r")
     assert fake.docs[a].content == REVIEWED
+
+
+# Precise edits: suggestions and draft comments
+
+STEP = b"<task><title>t</title><taskbody><steps><step><cmd>Press CAL for three seconds.</cmd></step></steps></taskbody></task>"
+
+
+async def test_suggest_change_writes_a_tracked_change(manager, fake, folder):
+    a = fake.add_doc(folder, "a.dita", content=STEP)
+    await begin(manager)
+    result = await manager.suggest_change(
+        a, "for three seconds", "for five seconds", "Calibration takes five seconds"
+    )
+    assert result["status"] == "committed"
+    assert (result["deleted"], result["inserted"]) == ("three", "five")
+    stored = fake.docs[a].content
+    assert b":ct-ins:user@example.com:" in stored and b":ct-del:" in stored
+    assert stored.count(b"Press CAL for ") == 1
+    assert manager.state.locks == {}
+
+
+async def test_suggest_change_that_cannot_be_placed_writes_nothing(
+    manager, fake, folder
+):
+    a = fake.add_doc(folder, "a.dita", content=STEP)
+    await begin(manager)
+    with pytest.raises(ContentError, match="isn't in the document"):
+        await manager.suggest_change(a, "five minutes", "x", "r")
+    assert fake.docs[a].content == STEP
+    assert not [w for w in fake.writes() if "/content" in w.url.path]
+    assert manager.state.locks == {}
+    assert fake.docs[a].lock is None
+
+
+async def test_draft_comments_are_added_and_resolved(manager, fake, folder):
+    a = fake.add_doc(folder, "a.dita", content=STEP)
+    await begin(manager)
+    added = await manager.add_draft_comment(
+        a, "three seconds", "Is it three or five?", "Question for the SME"
+    )
+    comment_id = added["comment_id"]
+    assert f'id="{comment_id}"'.encode() in fake.docs[a].content
+    assert b'author="user@example.com"' in fake.docs[a].content
+    resolved = await manager.resolve_draft_comment(
+        a, comment_id, "completed", "Confirmed five with the SME"
+    )
+    assert resolved["status"] == "committed"
+    assert b'disposition="completed"' in fake.docs[a].content
+
+
+async def test_rewrites_keep_other_peoples_draft_comments(manager, fake, folder):
+    doc = STEP.replace(
+        b"seconds.",
+        b'seconds.<draft-comment author="pat@example.com">Check this</draft-comment>',
+    )
+    a = fake.add_doc(folder, "a.dita", content=doc)
+    await begin(manager)
+    with pytest.raises(ContentError, match="draft comments"):
+        await manager.update_content(a, STEP, "Tidy up")
+    assert fake.docs[a].content == doc
+
+
+async def test_precise_edits_need_xml_documents(manager, fake, folder):
+    notes = fake.add_doc(folder, "n.txt", content=b"three", mime_type="text/plain")
+    await begin(manager)
+    with pytest.raises(ContentError, match="XML"):
+        await manager.suggest_change(notes, "three", "five", "r")

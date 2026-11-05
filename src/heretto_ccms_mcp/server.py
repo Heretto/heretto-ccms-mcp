@@ -19,10 +19,11 @@ from mcp.server import NotificationOptions, Server
 from . import __version__
 from .client import SORT_OPTIONS, HerettoCCMSClient
 from .config import get_settings, policy_config
+from .edits import DISPOSITIONS
 from .files import check_file, image_type, read_upload, text_type
 from .locks import LockKind, classify
 from .policy import OPERATIONS, Access, PolicyDenied, PolicyError, build_policy
-from .reviews import reviews
+from .reviews import draft_comments, reviews
 from .state import AgentState, account_key
 from .workflow import WorkManager, build_workflow_settings
 
@@ -53,6 +54,9 @@ TOOL_OPERATIONS = {
     "checkout_document": "add_lock",
     "release_document": "remove_lock",
     "list_reviews": "get_document_content",
+    "suggest_change": "update_document_content",
+    "add_draft_comment": "update_document_content",
+    "resolve_draft_comment": "update_document_content",
     "upload_file": "create_document",
     "replace_file": "update_document_content",
 }
@@ -408,6 +412,98 @@ TOOLS: list[types.Tool] = [
                 }
             },
             "required": ["document_id"],
+        },
+    ),
+    types.Tool(
+        name="suggest_change",
+        description=(
+            "Propose a text change as a tracked change (suggestion) that reviewers "
+            "accept or reject in Heretto. Only the words that differ are marked; "
+            "the rest of the document is untouched. Prefer this to rewriting a "
+            "document when a reviewer should approve the change"
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The UUID of the document",
+                },
+                "find": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "description": (
+                        "Exact text to find: within one element, no markup, "
+                        "matching exactly once (include surrounding words if needed)"
+                    ),
+                },
+                "replace_with": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "description": "The new text (plain text; empty to delete)",
+                },
+                **WRITE_PROPERTIES,
+            },
+            "required": ["document_id", "find", "replace_with", "reason"],
+        },
+    ),
+    types.Tool(
+        name="add_draft_comment",
+        description=(
+            "Add a DITA draft comment (a review note kept in the content and left "
+            "out of published output) right after exact text"
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The UUID of the document",
+                },
+                "find": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "description": (
+                        "Exact text to find: within one element, no markup, "
+                        "matching exactly once (include surrounding words if needed)"
+                    ),
+                },
+                "comment": {
+                    "type": "string",
+                    "maxLength": 4000,
+                    "description": "The comment (plain text)",
+                },
+                **WRITE_PROPERTIES,
+            },
+            "required": ["document_id", "find", "comment", "reason"],
+        },
+    ),
+    types.Tool(
+        name="resolve_draft_comment",
+        description=(
+            "Set a draft comment's disposition, e.g. completed once addressed or "
+            "rejected with a reason. Draft comments by others can't be removed or "
+            "reworded"
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The UUID of the document",
+                },
+                "comment_id": {
+                    "type": "string",
+                    "description": "The draft comment's id, from list_reviews",
+                },
+                "disposition": {
+                    "type": "string",
+                    "enum": list(DISPOSITIONS),
+                    "description": "The new disposition",
+                },
+                **WRITE_PROPERTIES,
+            },
+            "required": ["document_id", "comment_id", "disposition", "reason"],
         },
     ),
     types.Tool(
@@ -897,12 +993,46 @@ async def _dispatch(
             {
                 "document_id": arguments["document_id"],
                 "reviews": reviews(content),
+                "draft_comments": draft_comments(content),
                 "note": (
                     "Comment text, replies and resolved state aren't available "
                     "through Heretto's public API; they're in the document's "
                     "Review panel in Heretto."
                 ),
             }
+        )
+
+    elif name == "suggest_change":
+        return _json(
+            await _require_manager().suggest_change(
+                arguments["document_id"],
+                arguments["find"],
+                arguments["replace_with"],
+                arguments["reason"],
+                if_locked=arguments.get("if_locked"),
+            )
+        )
+
+    elif name == "add_draft_comment":
+        return _json(
+            await _require_manager().add_draft_comment(
+                arguments["document_id"],
+                arguments["find"],
+                arguments["comment"],
+                arguments["reason"],
+                if_locked=arguments.get("if_locked"),
+            )
+        )
+
+    elif name == "resolve_draft_comment":
+        return _json(
+            await _require_manager().resolve_draft_comment(
+                arguments["document_id"],
+                arguments["comment_id"],
+                arguments["disposition"],
+                arguments["reason"],
+                if_locked=arguments.get("if_locked"),
+            )
         )
 
     # Unit of work
@@ -1094,7 +1224,10 @@ READING AND RESEARCH:
   prefix-matched), metadata and dates. Use get_branches to find branch names.
 - get_document returns metadata, get_document_content the content.
 - get_dependencies and get_inbound_links show what a change would affect.
-- list_reviews shows the comments and suggested changes anchored in a document.
+- list_reviews shows the comments, suggested changes and draft comments in a
+  document. suggest_change proposes a precise change for reviewers to accept or
+  reject; add_draft_comment leaves a review note; resolve_draft_comment marks
+  one completed or rejected once you've handled it.
   Content may contain <?ezd-review-start ...?> / <?ezd-review-end ...?>
   processing instructions: these are other people's comments and suggestions.
   Keep every one exactly as it is when you rewrite content; a write that drops

@@ -30,10 +30,11 @@ from .content import (
     is_xml,
     single_line,
 )
+from .edits import add_draft_comment, set_disposition, suggest
 from .files import is_text, stored_type
 from .locks import Lock, LockKind, classify
 from .policy import PolicyConfig, PolicyDenied, PolicyError
-from .reviews import check_anchors
+from .reviews import check_anchors, check_draft_comments
 from .state import AgentState, now
 
 logger = logging.getLogger(__name__)
@@ -539,6 +540,7 @@ class WorkManager:
             if file_mime is None and is_xml(info["mime_type"], info["name"]):
                 current = await self.client.get_document_content(document_id)
                 check_anchors(current, content, self.account)
+                check_draft_comments(current, content, self.account)
 
         return await self._write(
             document_id,
@@ -549,6 +551,112 @@ class WorkManager:
             content=content,
             check=check,
             verify=keeps_reviews,
+        )
+
+    async def _edit(
+        self,
+        document_id: str,
+        reason: str,
+        if_locked: Optional[str],
+        kind: str,
+        make: Callable[[str], tuple[str, dict]],
+    ) -> dict:
+        """Apply a precise edit to the document's content as it is once locked."""
+        self._require_work()
+        edited: dict = {}
+
+        async def prepare(info):
+            name = info["name"] or document_id
+            if not is_xml(info["mime_type"], info["name"]):
+                raise ContentError(f"{name} isn't an XML document")
+            current = await self.client.get_document_content(document_id)
+            try:
+                text = current.decode("utf-8")
+            except UnicodeDecodeError:
+                raise ContentError(f"{name} isn't UTF-8 text") from None
+            new_text, detail = make(text)
+            new = new_text.encode("utf-8")
+            check_well_formed(new)
+            check_anchors(current, new, self.account)
+            check_draft_comments(current, new, self.account)
+            edited.update(content=new, detail=detail)
+
+        async def write(commit_id, info):
+            await self.client.update_document_content(
+                document_id,
+                edited["content"],
+                info["mime_type"] or "application/xml",
+                commit_id=commit_id,
+            )
+
+        result = await self._write(
+            document_id, reason, if_locked, write, kind, verify=prepare
+        )
+        return {**result, **edited.get("detail", {})}
+
+    @_serialized
+    async def suggest_change(
+        self,
+        document_id: str,
+        find: str,
+        replace_with: str,
+        reason: str,
+        if_locked: Optional[str] = None,
+    ) -> dict:
+        """Propose replacing exact text as a tracked change for review."""
+        millis = int(time.time() * 1000)
+        change_id = str(uuid.uuid4())
+        return await self._edit(
+            document_id,
+            reason,
+            if_locked,
+            "suggestion",
+            lambda text: suggest(
+                text, find, replace_with, self.account, millis, change_id
+            ),
+        )
+
+    @_serialized
+    async def add_draft_comment(
+        self,
+        document_id: str,
+        find: str,
+        comment: str,
+        reason: str,
+        if_locked: Optional[str] = None,
+    ) -> dict:
+        """Add a DITA draft comment right after exact text."""
+        comment_id = f"dc-{uuid.uuid4().hex[:12]}"
+        return await self._edit(
+            document_id,
+            reason,
+            if_locked,
+            "draft_comment",
+            lambda text: (
+                add_draft_comment(text, find, comment, self.account, now(), comment_id),
+                {"comment_id": comment_id},
+            ),
+        )
+
+    @_serialized
+    async def resolve_draft_comment(
+        self,
+        document_id: str,
+        comment_id: str,
+        disposition: str,
+        reason: str,
+        if_locked: Optional[str] = None,
+    ) -> dict:
+        """Set a draft comment's disposition, e.g. completed or rejected."""
+        return await self._edit(
+            document_id,
+            reason,
+            if_locked,
+            "draft_comment",
+            lambda text: (
+                set_disposition(text, comment_id, disposition),
+                {"comment_id": comment_id, "disposition": disposition},
+            ),
         )
 
     @_serialized

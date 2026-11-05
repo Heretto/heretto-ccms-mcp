@@ -22,7 +22,9 @@ This MCP server provides comprehensive access to Heretto CCMS functionality:
 - **upload_file** / **replace_file** - Upload images, PDFs and other files from a local upload folder (see [Files](#files))
 - **update_metadata** - Update document metadata
 - **get_document_bundle** - Download document with all dependencies as ZIP
-- **list_reviews** - Comments and tracked changes anchored in a document: type, author, time and the text they cover
+- **list_reviews** - Comments, tracked changes and draft comments in a document: type, author, time and the text they cover
+- **suggest_change** - Propose a precise text change as a tracked change that reviewers accept or reject in Heretto
+- **add_draft_comment** / **resolve_draft_comment** - Leave a DITA draft comment after exact text, and mark one completed, rejected and so on
 
 ### Folder Operations
 - **get_folder** - List folder contents
@@ -205,7 +207,7 @@ The server checks these before anything reaches Heretto:
 - **Search** returns at most 100 results per page. Content and bundles over 5 MB aren't returned in a tool result.
 - **Scopes** naming a branch or repository that doesn't exist stop startup, so a typo can't leave a restriction unapplied.
 
-**Comments and suggestions are kept.** Heretto anchors each comment and tracked change in the content with `<?ezd-review-start ...?>` and `<?ezd-review-end ...?>` processing instructions. A content write that would remove or alter any of them is refused, naming whose comment or suggestion would be lost, so an agent's rewrite can't silently delete a reviewer's work. The check uses the content as it is after the lock is taken. New anchors an agent adds must be well-formed and in its own account's name.
+**Comments and suggestions are kept.** Heretto anchors each comment and tracked change in the content with `<?ezd-review-start ...?>` and `<?ezd-review-end ...?>` processing instructions. A content write that would remove or alter any of them is refused, naming whose comment or suggestion would be lost, so an agent's rewrite can't silently delete a reviewer's work. The check uses the content as it is after the lock is taken. New anchors an agent adds must be well-formed and in its own account's name. Draft comments by other people are protected the same way: they can't be removed or reworded, only resolved by changing their disposition.
 
 After every write, the server reads back Heretto's validity and broken-link flags. A write that makes a document invalid, or introduces broken links, is reported in the result and in the `finish_work` report under `validation_issues`.
 
@@ -402,11 +404,33 @@ List the comments and tracked changes anchored in a document.
 Arguments:
 - document_id: UUID of the document
 
-Returns: {"document_id", "reviews": [{"id", "type", "author", "created", "text"}], "note"}
+Returns: {"document_id", "reviews": [{"id", "type", "author", "created", "text"}],
+          "draft_comments": [{"id", "author", "time", "disposition", "text", "after"}], "note"}
   type is comment, insertion, deletion, moved from or moved to. A replacement
   is an insertion and a deletion with the same id.
 ```
 Heretto stores comment text, replies and resolved state outside the content, and the public API doesn't expose them, so this lists *where* comments are, not what they say.
+
+#### suggest_change
+Propose a text change as a tracked change. Only the words that differ are marked, and the rest of the document is unchanged, so reviewers accept or reject exactly that change in Heretto's editor.
+```
+Arguments:
+- document_id: UUID of the document
+- find: Exact text, within one element and without markup, matching exactly once
+- replace_with: New text (plain; empty deletes)
+- reason, if_locked: as for other writes
+
+Returns: the write result plus {"id", "deleted", "inserted"}
+```
+
+#### add_draft_comment / resolve_draft_comment
+Leave a DITA `<draft-comment>` (kept in the content, left out of published output) after exact text, or change one's disposition.
+```
+add_draft_comment: document_id, find, comment, reason → write result plus {"comment_id"}
+resolve_draft_comment: document_id, comment_id, disposition (open, accepted,
+  rejected, completed, deferred, duplicate), reason
+```
+Other people's draft comments can't be removed or reworded by any write; changing the disposition is how one is resolved.
 
 #### get_document_bundle
 Download document with all dependencies as ZIP.
