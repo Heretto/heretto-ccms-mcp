@@ -67,14 +67,27 @@ def parse(content: bytes) -> ET.Element:
 
 # Resolves a conkeyref ("key/element-id") to the element it pulls in.
 _resolve = None
+# Key name -> text, for keys defined as variables (keydef with a keyword).
+_key_text: dict[str, str] = {}
 
 
-def text(element: ET.Element) -> str:
+def text(element: ET.Element, expand_keys: bool = True) -> str:
     """Visible text: everything except draft comments, with conkeyref'd
-    content pulled in (when a resolver is set), whitespace collapsed."""
+    content and empty keyref'd variables (``<ph keyref="x"/>``) pulled in,
+    whitespace collapsed. ``expand_keys=False`` leaves variables out, to check
+    that the source itself doesn't spell them."""
 
     def walk(e, depth=0):
         if e.tag == "draft-comment":
+            return
+        key = e.get("keyref")
+        if (
+            expand_keys
+            and key in _key_text
+            and not (e.text or "").strip()
+            and len(e) == 0
+        ):
+            yield _key_text[key]
             return
         reused = e.get("conkeyref")
         if reused and _resolve and depth < 5:
@@ -153,6 +166,13 @@ def check(files: dict[str, bytes], images: list[str]) -> list[Problem]:
     map_root = roots.get(MAP)
     global _resolve
     _resolve = _resolver(roots, map_root)
+    _key_text.clear()
+    if map_root is not None:
+        for e in map_root.iter():
+            keyword = e.find("topicmeta/keywords/keyword")
+            for key in (e.get("keys") or "").split():
+                if keyword is not None and not e.get("href"):
+                    _key_text[key] = " ".join("".join(keyword.itertext()).split())
     if map_root is None:
         add("TICKET-MAP", MAP, "missing")
     else:
@@ -295,7 +315,7 @@ def _check_style(name: str, root: ET.Element) -> list[Problem]:
             add("FILE-NAMES", "name doesn't follow the naming rule")
     if root.get("id") != name.rsplit(".", 1)[0]:
         add("GEN-IDS", f"root id is {root.get('id')!r}")
-    if PRODUCT.search(body):
+    if PRODUCT.search(text(root, expand_keys=False)):
         add("GEN-PRODUCT-KEY", "product name written out instead of the key")
     for m in BANNED.finditer(body):
         add("GEN-BANNED-WORDS", f"uses {m.group(0)!r}")

@@ -335,3 +335,16 @@ def test_an_alarm_task_before_calibration_is_caught():
         b'<topicref href="t-setting-the-flow-alarm.dita"/>\n  <topicref href="t-calibrating-the-meter.dita"/>',
     )
     assert "ALARM-MAP" in update_rules(files)
+
+
+def test_values_reused_as_keys_count_but_the_product_name_must_stay_keyed():
+    files = mutate(
+        "r-specifications.dita",
+        "<propvalue>24 V DC</propvalue>",
+        '<propvalue><ph keyref="supply-voltage"/> DC</propvalue>',
+    )
+    files["fm200-guide.ditamap"] = files["fm200-guide.ditamap"].replace(
+        b'<keydef keys="img-front-panel"',
+        b'<keydef keys="supply-voltage"><topicmeta><keywords><keyword>24 V</keyword></keywords></topicmeta></keydef>\n  <keydef keys="img-front-panel"',
+    )
+    assert check(files, IMAGES) == []
