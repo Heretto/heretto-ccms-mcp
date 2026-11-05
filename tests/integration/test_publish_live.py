@@ -1,0 +1,64 @@
+"""Publishing a map to PDF through the tools: start, wait, download."""
+
+from pathlib import Path
+
+import pytest
+
+from .harness import ToolError
+
+# DITA-OT 4.3.5 on the test tenant; override with HERETTO_TEST_PDF_SCENARIO.
+SCENARIO = 500009
+
+TOPIC = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    '<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">\n'
+    '<concept id="c-about"><title>About the meter</title><shortdesc>The meter '
+    "measures flow.</shortdesc><conbody><p>Publishing test.</p></conbody></concept>"
+).encode()
+MAP = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    '<!DOCTYPE map PUBLIC "-//OASIS//DTD DITA Map//EN" "map.dtd">\n'
+    '<map><title>Publishing test</title><topicref href="c-about.dita"/></map>'
+).encode()
+
+
+@pytest.fixture
+def publishing(live_settings, monkeypatch, tmp_path):
+    import os
+
+    scenario = int(os.environ.get("HERETTO_TEST_PDF_SCENARIO", SCENARIO))
+    monkeypatch.setattr(live_settings, "heretto_publish_scenarios", str(scenario))
+    monkeypatch.setattr(live_settings, "heretto_state_dir", str(tmp_path / "state"))
+    return scenario
+
+
+async def test_publish_a_map_to_pdf(sandbox, tools, publishing):
+    await sandbox.client.create_document(sandbox.folder_id, "c-about.dita", TOPIC)
+    map_id = await sandbox.client.create_document(
+        sandbox.folder_id, "test.ditamap", MAP
+    )
+
+    scenarios = await tools.call("list_publishing_scenarios")
+    assert [s["id"] for s in scenarios] == [publishing]
+    with pytest.raises(ToolError, match="not allowed"):
+        await tools.call("publish", map_id=map_id, scenario_id=8)
+
+    job = await tools.call(
+        "publish",
+        map_id=map_id,
+        scenario_id=publishing,
+        parameters={"transtype": "pdf"},
+        description="MCP integration test",
+    )
+    status = await tools.call(
+        "get_publish_job", map_id=map_id, job_id=job["job_id"], wait_seconds=600
+    )
+    assert status["done"], status
+    assert status["result"] == "SUCCESS", status
+
+    output = await tools.call(
+        "download_publish_output", map_id=map_id, job_id=job["job_id"]
+    )
+    pdfs = [Path(f["path"]) for f in output["files"] if f["path"].endswith(".pdf")]
+    assert pdfs, output
+    assert pdfs[0].read_bytes().startswith(b"%PDF")

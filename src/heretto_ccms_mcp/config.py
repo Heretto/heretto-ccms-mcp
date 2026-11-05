@@ -58,6 +58,10 @@ class Settings(BaseSettings):
     # Markdown style guide served by get_style_rules. Unset: no style tool.
     heretto_style_guide: Optional[str] = None
 
+    # Publishing scenario IDs agents may run. Unset: no publishing. Some
+    # scenarios deploy content, so they're allowed one by one.
+    heretto_publish_scenarios: Optional[str] = None
+
     model_config = SettingsConfigDict(
         env_file=None,
         env_file_encoding="utf-8",
@@ -94,6 +98,25 @@ class Settings(BaseSettings):
                 "the host, e.g. https://acme.heretto.com"
             )
         return value.rstrip("/")
+
+    @field_validator("heretto_publish_scenarios")
+    @classmethod
+    def _scenario_ids(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        items = [item.strip() for item in value.split(",") if item.strip()]
+        if not items or not all(item.isdigit() for item in items):
+            raise ValueError(
+                "HERETTO_PUBLISH_SCENARIOS must list publishing scenario IDs "
+                "(numbers), comma-separated"
+            )
+        return value
+
+    @property
+    def publish_scenarios(self) -> list[int]:
+        if not self.heretto_publish_scenarios:
+            return []
+        return [int(i) for i in self.heretto_publish_scenarios.split(",") if i.strip()]
 
     @field_validator("heretto_style_guide")
     @classmethod
@@ -159,6 +182,11 @@ class Settings(BaseSettings):
     def api_url(self) -> str:
         """Get the API URL for REST endpoints."""
         return f"{self.base_url}/rest"
+
+    @property
+    def publish_url(self) -> str:
+        """The publishing API (v2)."""
+        return f"{self.base_url}/ezdnxtgen/api/v2"
 
     @property
     def search_url(self) -> str:

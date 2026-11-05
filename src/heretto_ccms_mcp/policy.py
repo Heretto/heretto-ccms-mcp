@@ -81,6 +81,12 @@ OPERATIONS: dict[str, OperationSpec] = {
     "update_metadata": OperationSpec(Access.WRITE, "path"),
     "add_lock": OperationSpec(Access.WRITE, "path"),
     "remove_lock": OperationSpec(Access.WRITE, "path"),
+    "list_publishing_scenarios": OperationSpec(Access.READ, "anywhere"),
+    "get_publish_job": OperationSpec(Access.READ, "path"),
+    "download_publish_output": OperationSpec(Access.READ, "path"),
+    # Publishing changes no content, but uses the map and can deploy output, so
+    # it needs write access where the map is.
+    "publish": OperationSpec(Access.WRITE, "path"),
     "open_commit": OperationSpec(Access.WRITE, "anywhere"),
     "finalize_commit": OperationSpec(Access.WRITE, "anywhere"),
 }

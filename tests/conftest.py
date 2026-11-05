@@ -15,14 +15,24 @@ class MockAPI:
     def __init__(self):
         self.requests: list[httpx.Request] = []
         self._responses: dict[tuple[str, str], httpx.Response] = {}
+        self._sequences: dict[tuple[str, str], list] = {}
 
     def add(self, method: str, path: str, status: int = 200, **kwargs) -> None:
         """Register a response. kwargs go to httpx.Response (text, json, content, headers)."""
         self._responses[(method, path)] = httpx.Response(status, **kwargs)
 
+    def add_sequence(self, method: str, path: str, bodies: list) -> None:
+        """Register JSON responses returned one after another (the last repeats)."""
+        self._sequences[(method, path)] = list(bodies)
+
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         key = (request.method, request.url.path)
+        if key in self._sequences:
+            bodies = self._sequences[key]
+            return httpx.Response(
+                200, json=bodies.pop(0) if len(bodies) > 1 else bodies[0]
+            )
         if key not in self._responses:
             return httpx.Response(404, text=f"No mock for {key}")
         return self._responses[key]

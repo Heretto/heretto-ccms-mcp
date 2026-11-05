@@ -2,10 +2,12 @@
 
 import asyncio
 import base64
+import io
 import json
 import logging
 import re
 import sys
+import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -18,6 +20,7 @@ from mcp.server import NotificationOptions, Server
 
 from . import __version__
 from .client import SORT_OPTIONS, HerettoCCMSClient
+from .client import _check_id as check_id
 from .config import get_settings, policy_config
 from .edits import DISPOSITIONS
 from .files import check_file, image_type, read_upload, text_type
@@ -64,6 +67,18 @@ TOOL_OPERATIONS = {
 
 # Tools that read local files: listed only when upload folders are configured.
 UPLOAD_TOOLS = {"upload_file", "replace_file"}
+
+# Tools that publish: listed only when publishing scenarios are allowed.
+PUBLISH_TOOLS = {
+    "list_publishing_scenarios",
+    "publish",
+    "get_publish_job",
+    "download_publish_output",
+}
+PUBLISH_POLL_SECONDS = 10
+MAX_PUBLISH_WAIT = 600
+MAX_OUTPUT_BYTES = 500 * 1024 * 1024
+LOG_PROBLEM = re.compile(r"\[[A-Z]{4}\d{3}[EF]\]|\bERROR\b|\bFATAL\b|\bSEVERE\b")
 
 # Tools that only read the administrator's local configuration, never Heretto,
 # so the policy doesn't gate them. Listed only when configured.
@@ -531,6 +546,93 @@ TOOLS: list[types.Tool] = [
         },
     ),
     types.Tool(
+        name="list_publishing_scenarios",
+        description=(
+            "List the publishing scenarios you may run, with their parameters "
+            "and allowed values (e.g. transtype pdf)"
+        ),
+        inputSchema={"type": "object", "properties": {}},
+    ),
+    types.Tool(
+        name="publish",
+        description=(
+            "Publish a map with an allowed scenario. Returns a job ID; follow it "
+            "with get_publish_job (wait_seconds to wait for it) and then "
+            "download_publish_output to inspect the result"
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "map_id": {
+                    "type": "string",
+                    "description": "The UUID of the map",
+                },
+                "scenario_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2**31 - 1,
+                    "description": "A scenario ID from list_publishing_scenarios",
+                },
+                "parameters": {
+                    "type": "object",
+                    "additionalProperties": {"type": "string", "maxLength": 200},
+                    "description": 'Scenario parameters, e.g. {"transtype": "pdf"}',
+                },
+                "description": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "Optional note shown in the publishing history",
+                },
+            },
+            "required": ["map_id", "scenario_id"],
+        },
+    ),
+    types.Tool(
+        name="get_publish_job",
+        description="Check a publishing job's status, optionally waiting for it to finish",
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "map_id": {
+                    "type": "string",
+                    "description": "The UUID of the map",
+                },
+                "job_id": {
+                    "type": "string",
+                    "description": "The job ID from publish",
+                },
+                "wait_seconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 600,
+                    "description": "Wait up to this long for the job to finish (default 0)",
+                },
+            },
+            "required": ["map_id", "job_id"],
+        },
+    ),
+    types.Tool(
+        name="download_publish_output",
+        description=(
+            "Download a finished job's output (e.g. the PDF and DITA-OT logs) to "
+            "a local folder and list the files, with any errors from the logs"
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "map_id": {
+                    "type": "string",
+                    "description": "The UUID of the map",
+                },
+                "job_id": {
+                    "type": "string",
+                    "description": "The job ID from publish",
+                },
+            },
+            "required": ["map_id", "job_id"],
+        },
+    ),
+    types.Tool(
         name="get_document_bundle",
         description="Get a document bundle (ZIP) with all dependencies",
         inputSchema={
@@ -897,6 +999,7 @@ async def handle_list_tools() -> list[types.Tool]:
             else client.policy.possible(_operation(tool.name))
         )
         and (tool.name not in UPLOAD_TOOLS or settings.upload_dirs)
+        and (tool.name not in PUBLISH_TOOLS or settings.publish_scenarios)
     ]
 
 
@@ -940,6 +1043,11 @@ async def handle_call_tool(
     try:
         if name not in LOCAL_TOOLS and not client.policy.possible(_operation(name)):
             raise PolicyDenied(f"Policy does not allow '{name}'")
+        if name in PUBLISH_TOOLS and not settings.publish_scenarios:
+            raise PolicyDenied(
+                "Publishing isn't enabled; the administrator allows scenarios with "
+                "HERETTO_PUBLISH_SCENARIOS"
+            )
         result = await _dispatch(name, arguments)
     except PolicyDenied as e:
         _audit_call("denied", name, arguments, reason=str(e))
@@ -984,6 +1092,96 @@ def _remember_client() -> None:
         pass
 
 
+async def _publish(arguments: dict) -> dict:
+    scenario_id = arguments["scenario_id"]
+    if scenario_id not in settings.publish_scenarios:
+        raise PolicyDenied(
+            f"Scenario {scenario_id} is not allowed; allowed: "
+            f"{', '.join(str(s) for s in settings.publish_scenarios)}"
+        )
+    known = {
+        p.get("name"): p for p in await client.get_scenario_parameters(scenario_id)
+    }
+    parameters = arguments.get("parameters") or {}
+    for key, value in parameters.items():
+        spec = known.get(key)
+        if spec is None:
+            raise ValueError(
+                f"Scenario {scenario_id} has no parameter {key!r}; it has: "
+                f"{', '.join(sorted(k for k in known if k))}"
+            )
+        options = [o.get("value") for o in spec.get("options") or []]
+        if options and value not in options:
+            raise ValueError(f"{key} must be one of: {', '.join(options)}")
+        if spec.get("type") == "file_uuid_picker":
+            check_id(value, f"{key} (a file UUID)")
+    job_id = await client.start_publish(
+        arguments["map_id"], scenario_id, parameters, arguments.get("description", "")
+    )
+    if manager and manager.state.work:
+        manager.state.audit(
+            manager.state.work["id"],
+            {
+                "event": "publish",
+                "map_id": arguments["map_id"],
+                "scenario_id": scenario_id,
+                "job_id": job_id,
+            },
+        )
+    return {"job_id": job_id, "map_id": arguments["map_id"], "scenario_id": scenario_id}
+
+
+def _job(raw: dict) -> dict:
+    status = raw.get("status") or {}
+    return {
+        "job_id": raw.get("jobId"),
+        "scenario_id": raw.get("scenarioId"),
+        "done": status.get("status") == "DONE",
+        "status": status.get("status"),
+        "result": status.get("result"),
+        "position_in_queue": status.get("positionInQueue"),
+        "started": raw.get("startDateTime"),
+        "finished": raw.get("finishDateTime"),
+    }
+
+
+def _unpack_output(data: bytes, job_id: str) -> dict:
+    """Unpack a job's output zip under the state folder, refusing any entry that
+    would land outside it."""
+    folder = Path(settings.heretto_state_dir).expanduser() / "publish" / job_id
+    root = folder.resolve() if folder.exists() else folder.parent.resolve() / job_id
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise ValueError("Heretto didn't return a zip of the output") from None
+    entries = [i for i in archive.infolist() if not i.is_dir()]
+    if sum(i.file_size for i in entries) > MAX_OUTPUT_BYTES:
+        raise ValueError("The output is too large to unpack")
+    for info in entries:
+        parts = info.filename.replace("\\", "/").split("/")
+        target = (root / info.filename).resolve()
+        if (
+            info.filename.startswith("/")
+            or ".." in parts
+            or not target.is_relative_to(root)
+        ):
+            raise ValueError(
+                f"Output entry {info.filename!r} would land outside {folder}"
+            )
+    files, problems = [], []
+    for info in entries:
+        target = folder / info.filename
+        target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        content = archive.read(info)
+        target.write_bytes(content)
+        files.append({"path": str(target), "bytes": len(content)})
+        if info.filename.endswith("log.txt"):
+            for line in content.decode("utf-8", errors="replace").splitlines():
+                if LOG_PROBLEM.search(line) and len(problems) < 50:
+                    problems.append(line.strip()[:500])
+    return {"folder": str(folder), "files": files, "log_problems": problems}
+
+
 def _require_manager() -> WorkManager:
     if manager is None:
         raise PolicyDenied("Policy does not allow writes")
@@ -1017,6 +1215,47 @@ async def _dispatch(
             raise ValueError("No style guide is configured (HERETTO_STYLE_GUIDE)")
         path = Path(settings.heretto_style_guide).expanduser()
         return _text(style_rules(path, arguments.get("about")))
+
+    elif name == "list_publishing_scenarios":
+        names = {
+            s.get("id"): s.get("name") for s in await client.list_publishing_scenarios()
+        }
+        return _json(
+            [
+                {
+                    "id": scenario_id,
+                    "name": names.get(scenario_id),
+                    "parameters": [
+                        {
+                            "name": p.get("name"),
+                            "label": p.get("displayName"),
+                            "default": p.get("value"),
+                            "options": [o.get("value") for o in p.get("options") or []],
+                        }
+                        for p in await client.get_scenario_parameters(scenario_id)
+                    ],
+                }
+                for scenario_id in settings.publish_scenarios
+            ]
+        )
+
+    elif name == "publish":
+        return _json(await _publish(arguments))
+
+    elif name == "get_publish_job":
+        waited, wait = 0, min(arguments.get("wait_seconds", 0), MAX_PUBLISH_WAIT)
+        while True:
+            job = _job(
+                await client.get_publish_job(arguments["map_id"], arguments["job_id"])
+            )
+            if job["done"] or waited >= wait:
+                return _json(job)
+            await asyncio.sleep(PUBLISH_POLL_SECONDS)
+            waited += PUBLISH_POLL_SECONDS
+
+    elif name == "download_publish_output":
+        data = await client.get_publish_output(arguments["map_id"], arguments["job_id"])
+        return _json(_unpack_output(data, arguments["job_id"]))
 
     elif name == "list_reviews":
         content = _limit(

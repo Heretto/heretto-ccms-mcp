@@ -42,6 +42,9 @@ This MCP server provides comprehensive access to Heretto CCMS functionality:
 - **get_branches** - List all branches
 - **get_releases** - Get releases for a resource
 
+### Publishing
+- **list_publishing_scenarios** / **publish** / **get_publish_job** / **download_publish_output** - Publish a map with an allowed scenario, wait for it, and download the output (when `HERETTO_PUBLISH_SCENARIOS` is set)
+
 ### Search
 - **search** - Keyword, metadata and date search in one branch, repository or folder
 
@@ -87,6 +90,7 @@ HERETTO_API_TOKEN=your-api-token
 HERETTO_BASE_URL=https://custom.heretto.com  # https only; default: https://{HERETTO_ORG}.heretto.com
 HERETTO_UPLOAD_DIRS=/abs/path/to/assets      # folders upload_file may read; default: none
 HERETTO_STYLE_GUIDE=/abs/path/style-guide.md # house style for get_style_rules; default: none
+HERETTO_PUBLISH_SCENARIOS=500009             # publishing scenario IDs agents may run; default: none
 TIMEOUT=30                                   # HTTP timeout, seconds
 ```
 
@@ -233,6 +237,14 @@ Reference an uploaded image from a topic by its path, as with any other file, fo
 Set `HERETTO_STYLE_GUIDE` to a Markdown style guide, and agents can ask for the rules that apply to what they're writing with `get_style_rules`, for example `about: "task"`, `"shortdesc, image"` or a rule ID such as `"TASK-CMD"`. The server tells agents to read the relevant rules before writing or reviewing, and reviewers cite rule IDs in their draft comments.
 
 The guide's format is simple: each `##` section has an `Applies to:` line listing topic types and elements (`all` for every topic), and each rule is a list item starting with an ID, like `- **[TASK-CMD]** Each cmd is one imperative sentence.` See [`examples/style-guide.md`](examples/style-guide.md), whose rules can all be checked by a program. The file is read on each request, so edits take effect at once. The tool only reads that file; it never contacts Heretto.
+
+## Publishing
+
+Agents can publish a map and check the result: `list_publishing_scenarios`, `publish`, `get_publish_job` (with `wait_seconds` to wait for the job) and `download_publish_output`, which unpacks the output (for example the PDF and DITA-OT logs) under `HERETTO_STATE_DIR/publish/<job-id>/` and lists any errors from the logs.
+
+- **Off by default.** Only the scenario IDs in `HERETTO_PUBLISH_SCENARIOS` can be run, and the tools aren't listed without it. Some scenarios deploy content (for example to a help site), so allow them one by one; a DITA-OT PDF scenario is a safe start.
+- **Policy:** publishing needs write access where the map is; checking jobs and downloading output need read access there.
+- **Parameters** are checked against the scenario's own list and allowed values before the job starts.
 
 ## Agent Identity and Local State
 

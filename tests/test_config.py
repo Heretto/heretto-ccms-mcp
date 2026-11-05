@@ -227,6 +227,7 @@ def test_example_env_file_is_valid(monkeypatch, tmp_path):
                 "HERETTO_STATE_DIR",
                 "HERETTO_UPLOAD_DIRS",
                 "HERETTO_STYLE_GUIDE",
+                "HERETTO_PUBLISH_SCENARIOS",
             )
         ):
             continue  # need real absolute paths

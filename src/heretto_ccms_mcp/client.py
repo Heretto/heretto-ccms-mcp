@@ -748,6 +748,89 @@ class HerettoCCMSClient:
         org = self.settings.heretto_org
         return f"/db/organizations/{org}/repositories/{'/'.join(path)}/"
 
+    # Publishing (v2 API)
+
+    def _publish_url(self, *parts: str) -> str:
+        return "/".join([self.settings.publish_url, *parts])
+
+    async def list_publishing_scenarios(self) -> List[Dict[str, Any]]:
+        decision = await self._authorize("list_publishing_scenarios")
+        response = await self._request(
+            decision,
+            "GET",
+            self._publish_url("publishes", "scenarios"),
+            headers={"Accept": "application/json"},
+            params={"size": "100"},
+        )
+        data = response.json()
+        return data.get("content", []) if isinstance(data, dict) else data
+
+    async def get_scenario_parameters(self, scenario_id: int) -> List[Dict[str, Any]]:
+        decision = await self._authorize("list_publishing_scenarios")
+        response = await self._request(
+            decision,
+            "GET",
+            self._publish_url(
+                "publishes", "scenarios", str(int(scenario_id)), "parameters"
+            ),
+            headers={"Accept": "application/json"},
+        )
+        data = response.json()
+        return data.get("content", []) if isinstance(data, dict) else data
+
+    async def start_publish(
+        self,
+        map_id: str,
+        scenario_id: int,
+        parameters: Dict[str, str],
+        description: str = "",
+    ) -> str:
+        """Start a publishing job for a map; returns the job ID."""
+        decision = await self._authorize("publish", map_id)
+        response = await self._request(
+            decision,
+            "POST",
+            self._publish_url("files", _check_id(map_id), "publishes"),
+            headers={"Accept": "application/json"},
+            # A list holding one name->value object; the {"name", "value"} form
+            # is accepted but the job then fails.
+            json_data={
+                "scenario": int(scenario_id),
+                "description": description,
+                "parameters": [parameters] if parameters else [],
+            },
+        )
+        return _check_id(response.json().get("jobId"), "job id")
+
+    async def get_publish_job(self, map_id: str, job_id: str) -> Dict[str, Any]:
+        decision = await self._authorize("get_publish_job", map_id)
+        response = await self._request(
+            decision,
+            "GET",
+            self._publish_url(
+                "files", _check_id(map_id), "publishes", _check_id(job_id, "job id")
+            ),
+            headers={"Accept": "application/json"},
+        )
+        return response.json()
+
+    async def get_publish_output(self, map_id: str, job_id: str) -> bytes:
+        """All of a job's output files, as a zip."""
+        decision = await self._authorize("download_publish_output", map_id)
+        response = await self._request(
+            decision,
+            "GET",
+            self._publish_url(
+                "files",
+                _check_id(map_id),
+                "publishes",
+                _check_id(job_id, "job id"),
+                "assets-all",
+            ),
+            headers={"Accept": "application/octet-stream"},
+        )
+        return response.content
+
     async def search(
         self,
         query: str,

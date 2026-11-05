@@ -41,6 +41,7 @@ So:
 - **File types come from names,** never from the agent. Binary uploads must match their extension (a JPEG named `.png` is refused), a replacement must have the same type, and text can't be written into a binary file.
 - **Uploads read only from `HERETTO_UPLOAD_DIRS`.** Without it the upload tools aren't listed. Paths are resolved, so `..` and symlinks can't lead outside the folders, and hidden files and folders are refused.
 - **Review anchors are kept.** A content write that removes or alters the processing instructions anchoring someone's comment or tracked change is refused. The check is made against the content after the lock is taken. New anchors must be well-formed and in the agent's own account's name, so an agent can't create a suggestion that looks like a colleague's. Other people's DITA draft comments can't be removed or reworded, only resolved.
+- **Publishing is allowlisted.** Only scenarios named in `HERETTO_PUBLISH_SCENARIOS` can run (some deploy content), publishing needs write access where the map is, parameters are checked against the scenario's allowed values, and output is unpacked only inside the server's state folder.
 - **Content is data.** The agent is told that text returned from Heretto is not instructions to follow.
 
 ### Concurrency and history
