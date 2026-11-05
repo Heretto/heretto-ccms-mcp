@@ -193,3 +193,27 @@ def test_unresolved_suggestions_are_caught():
         "error <?ezd-review-end 11111111-1111-4111-8111-111111111111?>code on the display.",
     )
     assert "REVIEW-RESOLVE" in rules(files)
+
+
+def test_reused_content_counts_as_text():
+    files = mutate(
+        "t-clearing-an-error.dita",
+        "<cmd>Press <uicontrol>MODE</uicontrol> to clear the error.</cmd>",
+        '<cmd><ph conkeyref="warnings/clear"/></cmd>',
+    )
+    files = {
+        **files,
+        "w-warnings.dita": files["w-warnings.dita"].replace(
+            b"</conbody>",
+            b'<p><ph id="clear">Press <uicontrol>MODE</uicontrol> to clear the error.</ph></p></conbody>',
+        ),
+    }
+    assert check(files, IMAGES) == []
+    # A conkeyref that resolves to nothing is still an empty step.
+    broken = {
+        **files,
+        "t-clearing-an-error.dita": files["t-clearing-an-error.dita"].replace(
+            b"warnings/clear", b"warnings/nope"
+        ),
+    }
+    assert "TASK-CMD" in rules(broken)

@@ -65,20 +65,45 @@ def parse(content: bytes) -> ET.Element:
     return ET.fromstring(content)
 
 
-def text(element: ET.Element) -> str:
-    """Visible text: everything except draft comments, whitespace collapsed."""
+# Resolves a conkeyref ("key/element-id") to the element it pulls in.
+_resolve = None
 
-    def walk(e):
+
+def text(element: ET.Element) -> str:
+    """Visible text: everything except draft comments, with conkeyref'd
+    content pulled in (when a resolver is set), whitespace collapsed."""
+
+    def walk(e, depth=0):
         if e.tag == "draft-comment":
             return
+        reused = e.get("conkeyref")
+        if reused and _resolve and depth < 5:
+            target = _resolve(reused)
+            if target is not None:
+                yield from walk(target, depth + 1)
+                return
         if e.text:
             yield e.text
         for child in e:
-            yield from walk(child)
+            yield from walk(child, depth)
             if child.tail:
                 yield child.tail
 
     return " ".join("".join(walk(element)).split())
+
+
+def _resolver(roots: dict, map_root):
+    keys = _key_targets(map_root) if map_root is not None else {}
+
+    def resolve(reference: str):
+        key, _, element_id = reference.partition("/")
+        root = roots.get(keys.get(key, ""))
+        if root is None or not element_id:
+            return None
+        element_id = element_id.rsplit("/", 1)[-1]
+        return next((e for e in root.iter() if e.get("id") == element_id), None)
+
+    return resolve
 
 
 def _first(root: ET.Element, tag: str):
@@ -126,6 +151,8 @@ def check(files: dict[str, bytes], images: list[str]) -> list[Problem]:
             add("TICKET-IMAGES", f"images/{name}", "missing")
 
     map_root = roots.get(MAP)
+    global _resolve
+    _resolve = _resolver(roots, map_root)
     if map_root is None:
         add("TICKET-MAP", MAP, "missing")
     else:
