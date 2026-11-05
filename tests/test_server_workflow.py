@@ -456,3 +456,37 @@ async def test_review_round_trip_through_the_tools(tools, fake):
     assert listed["draft_comments"][0]["disposition"] == "completed"
     report = await tools("finish_work", summary="s")
     assert len(report["commits"]) == 3
+
+
+# Style guide
+
+GUIDE = (
+    __import__("pathlib").Path(__file__).parent.parent / "examples" / "style-guide.md"
+)
+
+
+async def test_style_rules_are_listed_only_when_configured(tools, settings):
+    names = {t.name for t in await server_module.handle_list_tools()}
+    assert "get_style_rules" not in names
+    result = await tools("get_style_rules", about="task")
+    assert "HERETTO_STYLE_GUIDE" in result["error"]
+    settings.heretto_style_guide = str(GUIDE)
+    names = {t.name for t in await server_module.handle_list_tools()}
+    assert "get_style_rules" in names
+
+
+async def test_style_rules_ignore_the_access_policy(tools, settings, monkeypatch):
+    settings.heretto_style_guide = str(GUIDE)
+    monkeypatch.setattr(
+        server_module.client, "policy", Policy(Access.NONE, Access.NONE)
+    )
+    handler = server_module.server.request_handlers[types.CallToolRequest]
+    request = types.CallToolRequest(
+        method="tools/call",
+        params=types.CallToolRequestParams(
+            name="get_style_rules", arguments={"about": "TASK-CMD"}
+        ),
+    )
+    result = (await handler(request)).root
+    assert not result.isError
+    assert "[TASK-CMD]" in result.content[0].text

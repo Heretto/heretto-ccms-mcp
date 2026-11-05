@@ -25,6 +25,7 @@ from .locks import LockKind, classify
 from .policy import OPERATIONS, Access, PolicyDenied, PolicyError, build_policy
 from .reviews import draft_comments, reviews
 from .state import AgentState, account_key
+from .style import style_rules
 from .workflow import WorkManager, build_workflow_settings
 
 # Configure logging
@@ -63,6 +64,10 @@ TOOL_OPERATIONS = {
 
 # Tools that read local files: listed only when upload folders are configured.
 UPLOAD_TOOLS = {"upload_file", "replace_file"}
+
+# Tools that only read the administrator's local configuration, never Heretto,
+# so the policy doesn't gate them. Listed only when configured.
+LOCAL_TOOLS = {"get_style_rules"}
 
 READ_TOOLS = {name for name, spec in OPERATIONS.items() if spec.level == Access.READ}
 
@@ -507,6 +512,25 @@ TOOLS: list[types.Tool] = [
         },
     ),
     types.Tool(
+        name="get_style_rules",
+        description=(
+            "Get the house style guide's rules. Call it before writing or "
+            "reviewing content, with what you're working on: topic types or "
+            "elements (e.g. 'task', 'shortdesc, image') or rule IDs (e.g. "
+            "'TASK-CMD'). Without 'about', returns the whole guide"
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "about": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "description": "Topic types, element names or rule IDs",
+                }
+            },
+        },
+    ),
+    types.Tool(
         name="get_document_bundle",
         description="Get a document bundle (ZIP) with all dependencies",
         inputSchema={
@@ -867,7 +891,11 @@ async def handle_list_tools() -> list[types.Tool]:
     return [
         tool
         for tool in TOOLS
-        if client.policy.possible(_operation(tool.name))
+        if (
+            settings.heretto_style_guide
+            if tool.name in LOCAL_TOOLS
+            else client.policy.possible(_operation(tool.name))
+        )
         and (tool.name not in UPLOAD_TOOLS or settings.upload_dirs)
     ]
 
@@ -910,7 +938,7 @@ async def handle_call_tool(
     await initialize()
     _remember_client()
     try:
-        if not client.policy.possible(_operation(name)):
+        if name not in LOCAL_TOOLS and not client.policy.possible(_operation(name)):
             raise PolicyDenied(f"Policy does not allow '{name}'")
         result = await _dispatch(name, arguments)
     except PolicyDenied as e:
@@ -983,6 +1011,12 @@ async def _dispatch(
         except UnicodeDecodeError:
             b64_content = _base64(content, "Document content")
             return _text(f"[Binary content - base64 encoded]\n{b64_content}")
+
+    elif name == "get_style_rules":
+        if not settings.heretto_style_guide:
+            raise ValueError("No style guide is configured (HERETTO_STYLE_GUIDE)")
+        path = Path(settings.heretto_style_guide).expanduser()
+        return _text(style_rules(path, arguments.get("about")))
 
     elif name == "list_reviews":
         content = _limit(
@@ -1218,6 +1252,9 @@ async def _dispatch(
 INSTRUCTIONS = """
 You have access to Heretto CCMS, a structured content management system holding
 DITA topics, maps and other resources.
+
+STYLE: if get_style_rules is available, read the rules for what you're writing
+or reviewing before you start, and cite rule IDs in review comments.
 
 READING AND RESEARCH:
 - search finds files in one branch or folder by plain keywords (all required,

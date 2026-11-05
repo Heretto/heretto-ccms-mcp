@@ -55,6 +55,9 @@ class Settings(BaseSettings):
     # Folders upload_file and replace_file may read from. Unset: no uploads.
     heretto_upload_dirs: Optional[str] = None
 
+    # Markdown style guide served by get_style_rules. Unset: no style tool.
+    heretto_style_guide: Optional[str] = None
+
     model_config = SettingsConfigDict(
         env_file=None,
         env_file_encoding="utf-8",
@@ -91,6 +94,18 @@ class Settings(BaseSettings):
                 "the host, e.g. https://acme.heretto.com"
             )
         return value.rstrip("/")
+
+    @field_validator("heretto_style_guide")
+    @classmethod
+    def _guide_file(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        path = Path(value).expanduser()
+        if not path.is_absolute() or not path.is_file():
+            raise ValueError(
+                f"HERETTO_STYLE_GUIDE must name an existing file by absolute path: {value}"
+            )
+        return value
 
     @field_validator("heretto_state_dir", "heretto_policy_file")
     @classmethod

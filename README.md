@@ -22,6 +22,7 @@ This MCP server provides comprehensive access to Heretto CCMS functionality:
 - **upload_file** / **replace_file** - Upload images, PDFs and other files from a local upload folder (see [Files](#files))
 - **update_metadata** - Update document metadata
 - **get_document_bundle** - Download document with all dependencies as ZIP
+- **get_style_rules** - The house style guide's rules for a topic type, element or rule ID (when `HERETTO_STYLE_GUIDE` is set)
 - **list_reviews** - Comments, tracked changes and draft comments in a document: type, author, time and the text they cover
 - **suggest_change** - Propose a precise text change as a tracked change that reviewers accept or reject in Heretto
 - **add_draft_comment** / **resolve_draft_comment** - Leave a DITA draft comment after exact text, and mark one completed, rejected and so on
@@ -85,6 +86,7 @@ HERETTO_API_TOKEN=your-api-token
 # Optional
 HERETTO_BASE_URL=https://custom.heretto.com  # https only; default: https://{HERETTO_ORG}.heretto.com
 HERETTO_UPLOAD_DIRS=/abs/path/to/assets      # folders upload_file may read; default: none
+HERETTO_STYLE_GUIDE=/abs/path/style-guide.md # house style for get_style_rules; default: none
 TIMEOUT=30                                   # HTTP timeout, seconds
 ```
 
@@ -225,6 +227,12 @@ HERETTO_UPLOAD_DIRS=/Users/me/docs-assets,/Users/me/screenshots
 - **Uploads are writes,** with the same policy checks, locks, commits and reasons as any other write. Denying `create_document` also denies `upload_file`, and denying `update_document_content` denies `replace_file`.
 
 Reference an uploaded image from a topic by its path, as with any other file, for example `<image href="images/panel.png"/>`.
+
+## Style Guide
+
+Set `HERETTO_STYLE_GUIDE` to a Markdown style guide, and agents can ask for the rules that apply to what they're writing with `get_style_rules`, for example `about: "task"`, `"shortdesc, image"` or a rule ID such as `"TASK-CMD"`. The server tells agents to read the relevant rules before writing or reviewing, and reviewers cite rule IDs in their draft comments.
+
+The guide's format is simple: each `##` section has an `Applies to:` line listing topic types and elements (`all` for every topic), and each rule is a list item starting with an ID, like `- **[TASK-CMD]** Each cmd is one imperative sentence.` See [`examples/style-guide.md`](examples/style-guide.md), whose rules can all be checked by a program. The file is read on each request, so edits take effect at once. The tool only reads that file; it never contacts Heretto.
 
 ## Agent Identity and Local State
 

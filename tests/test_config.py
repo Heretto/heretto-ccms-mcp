@@ -222,7 +222,12 @@ def test_example_env_file_is_valid(monkeypatch, tmp_path):
         if line.startswith("# HERETTO_") or line.startswith("# TIMEOUT"):
             line = line[2:]
         if line.startswith(
-            ("HERETTO_POLICY_FILE", "HERETTO_STATE_DIR", "HERETTO_UPLOAD_DIRS")
+            (
+                "HERETTO_POLICY_FILE",
+                "HERETTO_STATE_DIR",
+                "HERETTO_UPLOAD_DIRS",
+                "HERETTO_STYLE_GUIDE",
+            )
         ):
             continue  # need real absolute paths
         lines.append(line)
@@ -262,3 +267,13 @@ def test_upload_dirs_are_resolved_folders(tmp_path):
 def test_upload_dirs_must_be_existing_absolute_folders(value):
     with pytest.raises(ValidationError, match="HERETTO_UPLOAD_DIRS"):
         Settings(_env_file=None, heretto_upload_dirs=value, **_creds())
+
+
+def test_style_guide_must_be_an_existing_absolute_file(tmp_path):
+    guide = tmp_path / "guide.md"
+    guide.write_text("# Guide\n")
+    s = Settings(_env_file=None, heretto_style_guide=str(guide), **_creds())
+    assert s.heretto_style_guide == str(guide)
+    for bad in ("guide.md", str(tmp_path / "missing.md"), str(tmp_path)):
+        with pytest.raises(ValidationError, match="HERETTO_STYLE_GUIDE"):
+            Settings(_env_file=None, heretto_style_guide=bad, **_creds())
