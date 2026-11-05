@@ -22,6 +22,7 @@ This MCP server provides comprehensive access to Heretto CCMS functionality:
 - **upload_file** / **replace_file** - Upload images, PDFs and other files from a local upload folder (see [Files](#files))
 - **update_metadata** - Update document metadata
 - **get_document_bundle** - Download document with all dependencies as ZIP
+- **list_reviews** - Comments and tracked changes anchored in a document: type, author, time and the text they cover
 
 ### Folder Operations
 - **get_folder** - List folder contents
@@ -203,6 +204,8 @@ The server checks these before anything reaches Heretto:
 - **Tool arguments** are checked against each tool's schema: unknown arguments are rejected, and every value has a length or size limit.
 - **Search** returns at most 100 results per page. Content and bundles over 5 MB aren't returned in a tool result.
 - **Scopes** naming a branch or repository that doesn't exist stop startup, so a typo can't leave a restriction unapplied.
+
+**Comments and suggestions are kept.** Heretto anchors each comment and tracked change in the content with `<?ezd-review-start ...?>` and `<?ezd-review-end ...?>` processing instructions. A content write that would remove or alter any of them is refused, naming whose comment or suggestion would be lost, so an agent's rewrite can't silently delete a reviewer's work. The check uses the content as it is after the lock is taken. New anchors an agent adds must be well-formed and in its own account's name.
 
 After every write, the server reads back Heretto's validity and broken-link flags. A write that makes a document invalid, or introduces broken links, is reported in the result and in the `finish_work` report under `validation_issues`.
 
@@ -392,6 +395,18 @@ Arguments:
 
 Returns: {"status": "committed" | "staged" | "blocked" | "needs_decision", ...}
 ```
+
+#### list_reviews
+List the comments and tracked changes anchored in a document.
+```
+Arguments:
+- document_id: UUID of the document
+
+Returns: {"document_id", "reviews": [{"id", "type", "author", "created", "text"}], "note"}
+  type is comment, insertion, deletion, moved from or moved to. A replacement
+  is an insertion and a deletion with the same id.
+```
+Heretto stores comment text, replies and resolved state outside the content, and the public API doesn't expose them, so this lists *where* comments are, not what they say.
 
 #### get_document_bundle
 Download document with all dependencies as ZIP.

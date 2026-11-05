@@ -34,6 +34,7 @@ async def test_lists_all_tools(server):
         "get_document",
         "get_document_content",
         "get_document_bundle",
+        "list_reviews",
         "get_folder",
         "get_lock",
         "get_dependencies",

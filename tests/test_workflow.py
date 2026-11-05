@@ -1605,3 +1605,56 @@ async def test_begin_work_refuses_while_the_journal_holds_work(manager, state):
     state.set_work({"id": "w-1", "title": "Crashed"})
     with pytest.raises(WorkError, match="already active"):
         await begin(manager)
+
+
+# Review anchors: other people's comments and suggestions survive writes
+
+REVIEWED = (
+    b"<topic><title>t</title><body><p>Press "
+    b"<?ezd-review-start 11111111-1111-4111-8111-111111111111:comment:"
+    b"pat@example.com:1793808077060?>ZERO"
+    b"<?ezd-review-end 11111111-1111-4111-8111-111111111111?> now.</p></body></topic>"
+)
+
+
+async def test_writes_that_drop_review_anchors_are_refused(manager, fake, folder):
+    a = fake.add_doc(folder, "a.dita", content=REVIEWED)
+    await begin(manager)
+    with pytest.raises(ContentError, match="comment by pat@example.com on 'ZERO'"):
+        await manager.update_content(
+            a,
+            b"<topic><title>t</title><body><p>Press ZERO now.</p></body></topic>",
+            "r",
+        )
+    assert fake.writes() == [w for w in fake.writes() if "/lock" in w.url.path]
+    assert fake.docs[a].content == REVIEWED
+    assert manager.state.locks == {}
+    assert fake.docs[a].lock is None
+
+
+async def test_writes_that_keep_review_anchors_go_through(manager, fake, folder):
+    a = fake.add_doc(folder, "a.dita", content=REVIEWED)
+    await begin(manager)
+    edited = REVIEWED.replace(b"Press", b"Hold")
+    result = await manager.update_content(a, edited, "Reword the step")
+    assert result["status"] == "committed"
+    assert fake.docs[a].content == edited
+
+
+async def test_anchors_are_checked_against_the_content_after_locking(
+    manager, fake, folder
+):
+    """A comment added while the agent waited for the lock is still protected."""
+    a = fake.add_doc(folder, "a.dita", content=b"<topic><title>t</title></topic>")
+    await begin(manager)
+    original = manager.client.add_lock
+
+    async def lock_then_comment(*args, **kwargs):
+        result = await original(*args, **kwargs)
+        fake.docs[a].content = REVIEWED
+        return result
+
+    manager.client.add_lock = lock_then_comment
+    with pytest.raises(ContentError, match="review anchors"):
+        await manager.update_content(a, b"<topic><title>new</title></topic>", "r")
+    assert fake.docs[a].content == REVIEWED

@@ -33,6 +33,7 @@ from .content import (
 from .files import is_text, stored_type
 from .locks import Lock, LockKind, classify
 from .policy import PolicyConfig, PolicyDenied, PolicyError
+from .reviews import check_anchors
 from .state import AgentState, now
 
 logger = logging.getLogger(__name__)
@@ -533,6 +534,12 @@ class WorkManager:
                 commit_id=commit_id,
             )
 
+        async def keeps_reviews(info):
+            # Read after locking, so nobody can add a comment in between.
+            if file_mime is None and is_xml(info["mime_type"], info["name"]):
+                current = await self.client.get_document_content(document_id)
+                check_anchors(current, content, self.account)
+
         return await self._write(
             document_id,
             reason,
@@ -541,6 +548,7 @@ class WorkManager:
             "content",
             content=content,
             check=check,
+            verify=keeps_reviews,
         )
 
     @_serialized
@@ -677,6 +685,7 @@ class WorkManager:
         kind: str,
         content: Optional[bytes] = None,
         check: Optional[Callable[[dict], None]] = None,
+        verify: Optional[Callable[[dict], Awaitable[None]]] = None,
     ) -> dict:
         self._require_work()
         reason = _require_reason(reason)
@@ -701,6 +710,8 @@ class WorkManager:
             # Re-read now that we hold the lock: while we waited, someone may
             # have approved or published the document.
             info = await self._document(document_id)
+            if verify:
+                await verify(info)
             commit_id = (
                 change["commit_id"] if change else await self._open_commit(reason)
             )

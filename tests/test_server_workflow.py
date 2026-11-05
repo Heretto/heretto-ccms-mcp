@@ -376,3 +376,42 @@ async def test_images_are_returned_as_images_the_agent_can_see(tools, fake):
     assert image.type == "image"
     assert image.mimeType == "image/png"
     assert base64.b64decode(image.data) == PNG
+
+
+# Reviews: comments and suggestions anchored in content
+
+REVIEWED = (
+    b"<topic><title>t</title><body><p>Press "
+    b"<?ezd-review-start 11111111-1111-4111-8111-111111111111:comment:"
+    b"pat@example.com:1793808077060?>ZERO"
+    b"<?ezd-review-end 11111111-1111-4111-8111-111111111111?> now.</p></body></topic>"
+)
+
+
+async def test_list_reviews_reports_anchored_comments_and_changes(tools, fake):
+    folder = fake.add_folder()
+    doc = fake.add_doc(folder, "a.dita", content=REVIEWED)
+    result = await tools("list_reviews", document_id=doc)
+    assert result["document_id"] == doc
+    assert result["reviews"] == [
+        {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "type": "comment",
+            "author": "pat@example.com",
+            "created": "2026-11-04T16:01:17Z",
+            "text": "ZERO",
+        }
+    ]
+    assert "Review panel" in result["note"]
+
+
+async def test_list_reviews_needs_content_read_access(tools, fake, monkeypatch):
+    folder = fake.add_folder()
+    doc = fake.add_doc(folder, "a.dita", content=REVIEWED)
+    monkeypatch.setattr(
+        server_module.client,
+        "policy",
+        Policy(Access.READ, Access.READ, deny=frozenset({"get_document_content"})),
+    )
+    result = await tools("list_reviews", document_id=doc)
+    assert "error" in result

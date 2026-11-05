@@ -1,0 +1,66 @@
+"""Review anchors (comments and suggestions in content) survive agent writes."""
+
+import uuid
+
+import pytest
+
+from heretto_ccms_mcp.reviews import reviews
+
+from .harness import ToolError
+
+
+def reviewed_topic(comment_id: str, change_id: str) -> bytes:
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">\n'
+        '<topic id="reviewed"><title>Reviewed</title><body><p>Press '
+        f"<?ezd-review-start {comment_id}:comment:reviewer@example.com:1793808077060?>"
+        f"ZERO<?ezd-review-end {comment_id}?> for "
+        f"<?ezd-review-start {change_id}:ct-ins:reviewer@example.com:1793808077060?>"
+        f"five<?ezd-review-end {change_id}?>"
+        f"<?ezd-review-start {change_id}:ct-del:reviewer@example.com:1793808077060?>"
+        f"three<?ezd-review-end {change_id}?> seconds.</p></body></topic>"
+    ).encode()
+
+
+async def test_reviews_are_listed_and_kept(sandbox, tools):
+    comment, change = str(uuid.uuid4()), str(uuid.uuid4())
+    original = reviewed_topic(comment, change)
+    doc_id = await sandbox.client.create_document(
+        sandbox.folder_id, "reviewed.dita", original
+    )
+    # Heretto normalizes the XML but keeps the anchors as written.
+    stored = await sandbox.client.get_document_content(doc_id)
+    assert reviews(stored) == reviews(original)
+
+    listed = await tools.call("list_reviews", document_id=doc_id)
+    assert [(r["type"], r["text"]) for r in listed["reviews"]] == [
+        ("comment", "ZERO"),
+        ("insertion", "five"),
+        ("deletion", "three"),
+    ]
+
+    await tools.call("begin_work", title="Reword", intent="integration test")
+    stripped = original.decode().split("<p>")[0] + (
+        "<p>Press ZERO for five seconds.</p></body></topic>"
+    )
+    with pytest.raises(ToolError, match="comment by reviewer@example.com on 'ZERO'"):
+        await tools.call(
+            "update_document_content",
+            document_id=doc_id,
+            content=stripped,
+            reason="Simplify",
+        )
+    kept = original.decode().replace("Press ", "Hold ")
+    result = await tools.call(
+        "update_document_content",
+        document_id=doc_id,
+        content=kept,
+        reason="Reword the step, keeping the review",
+    )
+    await tools.call("finish_work", summary="Reworded")
+
+    assert result["status"] == "committed"
+    after = await sandbox.client.get_document_content(doc_id)
+    assert b"Hold " in after
+    assert reviews(after) == reviews(original)

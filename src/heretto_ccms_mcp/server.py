@@ -22,6 +22,7 @@ from .config import get_settings, policy_config
 from .files import check_file, image_type, read_upload, text_type
 from .locks import LockKind, classify
 from .policy import OPERATIONS, Access, PolicyDenied, PolicyError, build_policy
+from .reviews import reviews
 from .state import AgentState, account_key
 from .workflow import WorkManager, build_workflow_settings
 
@@ -51,6 +52,7 @@ TOOL_OPERATIONS = {
     "commit_change": "open_commit",
     "checkout_document": "add_lock",
     "release_document": "remove_lock",
+    "list_reviews": "get_document_content",
     "upload_file": "create_document",
     "replace_file": "update_document_content",
 }
@@ -387,6 +389,25 @@ TOOLS: list[types.Tool] = [
                 **WRITE_PROPERTIES,
             },
             "required": ["document_id", "path", "reason"],
+        },
+    ),
+    types.Tool(
+        name="list_reviews",
+        description=(
+            "List the comments and tracked changes (suggested insertions, "
+            "deletions and moves) anchored in a document: who made each, when, "
+            "and the text it covers. Comment text and replies aren't available "
+            "through this server. Content writes must keep these anchors"
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The UUID of the document",
+                }
+            },
+            "required": ["document_id"],
         },
     ),
     types.Tool(
@@ -867,6 +888,23 @@ async def _dispatch(
             b64_content = _base64(content, "Document content")
             return _text(f"[Binary content - base64 encoded]\n{b64_content}")
 
+    elif name == "list_reviews":
+        content = _limit(
+            await client.get_document_content(arguments["document_id"]),
+            "Document content",
+        )
+        return _json(
+            {
+                "document_id": arguments["document_id"],
+                "reviews": reviews(content),
+                "note": (
+                    "Comment text, replies and resolved state aren't available "
+                    "through Heretto's public API; they're in the document's "
+                    "Review panel in Heretto."
+                ),
+            }
+        )
+
     # Unit of work
     elif name == "begin_work":
         return _json(
@@ -1056,6 +1094,11 @@ READING AND RESEARCH:
   prefix-matched), metadata and dates. Use get_branches to find branch names.
 - get_document returns metadata, get_document_content the content.
 - get_dependencies and get_inbound_links show what a change would affect.
+- list_reviews shows the comments and suggested changes anchored in a document.
+  Content may contain <?ezd-review-start ...?> / <?ezd-review-end ...?>
+  processing instructions: these are other people's comments and suggestions.
+  Keep every one exactly as it is when you rewrite content; a write that drops
+  or alters them is refused.
 Check for existing content before creating new documents.
 
 MAKING CHANGES (when writes are allowed):
