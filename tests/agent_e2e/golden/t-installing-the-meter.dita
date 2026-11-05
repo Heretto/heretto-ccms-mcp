@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-installing-the-meter"><title>Installing the meter</title>
+<shortdesc>Install the meter in a straight section of pipe.</shortdesc>
+<taskbody><prereq><p>Depressurize the pipe.</p></prereq>
+<context><note conkeyref="warnings/electrical"/></context>
+<steps><step><cmd>Cut a 100 mm gap in the pipe.</cmd></step>
+<step><cmd>Fit the meter with the arrow pointing in the direction of flow.</cmd></step>
+<step><cmd>Connect the 24 V DC supply.</cmd></step></steps>
+<result><p>The display shows the <term keyref="flow-rate">flow rate</term>.</p></result></taskbody></task>

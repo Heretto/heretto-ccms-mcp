@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="r-specifications"><title>Specifications</title>
+<shortdesc>Technical data for the meter.</shortdesc>
+<refbody><properties><prophead><proptypehd>Property</proptypehd><propvaluehd>Value</propvaluehd></prophead>
+<property><proptype>Flow range</proptype><propvalue>0.5–200 L/min</propvalue></property>
+<property><proptype>Accuracy</proptype><propvalue>±0.5%<fn>At 20 °C with water.</fn></propvalue></property>
+<property><proptype>Operating temperature</proptype><propvalue>0–60 °C</propvalue></property>
+<property><proptype>Supply voltage</proptype><propvalue>24 V DC</propvalue></property>
+<property><proptype>Protection rating</proptype><propvalue>IP67</propvalue></property>
+</properties></refbody></reference>

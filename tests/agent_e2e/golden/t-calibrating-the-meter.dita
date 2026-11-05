@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-calibrating-the-meter"><title>Calibrating the meter</title>
+<shortdesc>Calibrate the meter after installing it or after a sensor fault.</shortdesc>
+<taskbody><context><p>The <term keyref="calibration">calibration</term> sets the <term keyref="zero-point">zero point</term>.</p><note conkeyref="warnings/electrical"/></context>
+<steps><step><cmd>Hold <uicontrol>CAL</uicontrol> for five seconds.</cmd>
+<info><fig><title>Front panel buttons</title><image keyref="img-front-panel"><alt>Front panel with the CAL and MODE buttons</alt></image></fig></info></step>
+<step><cmd>Wait until the <uicontrol>ZERO</uicontrol> light turns on.</cmd></step>
+<step><cmd>Press <uicontrol>MODE</uicontrol> to save the calibration.</cmd></step></steps>
+<result><p>The meter is calibrated.</p></result></taskbody></task>

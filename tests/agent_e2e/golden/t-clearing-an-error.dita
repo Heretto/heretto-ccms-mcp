@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-clearing-an-error"><title>Clearing an error</title>
+<shortdesc>Read the error code on the display and clear it.</shortdesc>
+<taskbody><steps><step><cmd>Read the error code on the display.</cmd></step>
+<step><cmd>Fix the cause listed for the code in the error codes table.</cmd></step>
+<step><cmd>Press <uicontrol>MODE</uicontrol> to clear the error.</cmd></step></steps>
+<result><p>The display shows the <term keyref="flow-rate">flow rate</term> again.</p></result></taskbody></task>

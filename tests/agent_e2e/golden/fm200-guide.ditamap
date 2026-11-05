@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE map PUBLIC "-//OASIS//DTD DITA Map//EN" "map.dtd">
+<map>
+  <title>FlowMeter 200 installation and calibration guide</title>
+  <keydef keys="product-name"><topicmeta><keywords><keyword>FlowMeter 200</keyword></keywords></topicmeta></keydef>
+  <keydef keys="img-front-panel" href="images/fm200-front-panel.png" format="png"/>
+  <keydef keys="img-error-screen" href="images/fm200-error-screen.png" format="png"/>
+  <keydef keys="warnings" href="w-warnings.dita"/>
+  <topicref href="c-about-the-front-panel.dita"/>
+  <topicref href="t-installing-the-meter.dita"/>
+  <topicref href="t-calibrating-the-meter.dita"/>
+  <topicref href="t-clearing-an-error.dita"/>
+  <topicref href="r-specifications.dita"/>
+  <topicref href="r-error-codes.dita"/>
+  <topichead navtitle="Glossary">
+    <glossref keys="calibration" href="g-calibration.dita"/>
+    <glossref keys="zero-point" href="g-zero-point.dita"/>
+    <glossref keys="flow-rate" href="g-flow-rate.dita"/>
+  </topichead>
+  <reltable>
+    <relrow><relcell><topicref href="t-installing-the-meter.dita"/></relcell><relcell><topicref href="c-about-the-front-panel.dita"/></relcell><relcell><topicref href="r-specifications.dita"/></relcell></relrow>
+    <relrow><relcell><topicref href="t-calibrating-the-meter.dita"/></relcell><relcell><topicref href="c-about-the-front-panel.dita"/></relcell><relcell><topicref href="r-specifications.dita"/></relcell></relrow>
+    <relrow><relcell><topicref href="t-clearing-an-error.dita"/></relcell><relcell><topicref href="c-about-the-front-panel.dita"/></relcell><relcell><topicref href="r-error-codes.dita"/></relcell></relrow>
+  </reltable>
+</map>

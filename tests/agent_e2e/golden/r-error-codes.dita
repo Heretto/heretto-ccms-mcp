@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="r-error-codes"><title>Error codes</title>
+<shortdesc>Error codes shown on the display, what they mean and what to do.</shortdesc>
+<refbody><section><simpletable><sthead><stentry>Code</stentry><stentry>Meaning</stentry><stentry>Action</stentry></sthead>
+<strow><stentry>E01</stentry><stentry>Low flow</stentry><stentry>Check that the valves are open.</stentry></strow>
+<strow><stentry>E02</stentry><stentry>Air in pipe</stentry><stentry>Bleed the pipe.</stentry></strow>
+<strow><stentry>E07</stentry><stentry>Sensor fault</stentry><stentry>Calibrate the meter.</stentry></strow>
+</simpletable></section></refbody></reference>

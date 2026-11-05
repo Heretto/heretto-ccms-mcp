@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-about-the-front-panel"><title>About the front panel</title>
+<shortdesc>The front panel of the <ph keyref="product-name"/> shows the flow rate and has two buttons.</shortdesc>
+<conbody><fig><title>Front panel</title><image keyref="img-front-panel"><alt>Front panel with the display, the ZERO light and the CAL and MODE buttons</alt></image></fig>
+<p>The display shows the current <term keyref="flow-rate">flow rate</term>. Press <uicontrol>CAL</uicontrol> to start <term keyref="calibration">calibration</term>, and <uicontrol>MODE</uicontrol> to change the display or save settings. The <uicontrol>ZERO</uicontrol> light shows that the meter has found its <term keyref="zero-point">zero point</term>.</p>
+</conbody></concept>

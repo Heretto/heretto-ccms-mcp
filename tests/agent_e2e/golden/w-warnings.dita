@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="w-warnings"><title>Warnings</title>
+<shortdesc>Reusable hazard statements.</shortdesc>
+<conbody><note id="electrical" type="warning">Disconnect the 24 V supply before opening the housing.</note></conbody></concept>
