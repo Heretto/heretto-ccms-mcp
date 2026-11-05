@@ -61,6 +61,7 @@ TOOL_OPERATIONS = {
     "suggest_change": "update_document_content",
     "add_draft_comment": "update_document_content",
     "resolve_draft_comment": "update_document_content",
+    "resolve_suggestion": "update_document_content",
     "upload_file": "create_document",
     "replace_file": "update_document_content",
 }
@@ -465,6 +466,30 @@ TOOLS: list[types.Tool] = [
                 **WRITE_PROPERTIES,
             },
             "required": ["document_id", "find", "replace_with", "reason"],
+        },
+    ),
+    types.Tool(
+        name="resolve_suggestion",
+        description=(
+            "Accept or reject one tracked change (suggestion) by its id from "
+            "list_reviews: accepting applies it, rejecting restores the original. "
+            "Only that suggestion's anchors are removed"
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The UUID of the document",
+                },
+                "suggestion_id": {
+                    "type": "string",
+                    "description": "The tracked change's id, from list_reviews",
+                },
+                "action": {"type": "string", "enum": ["accept", "reject"]},
+                **WRITE_PROPERTIES,
+            },
+            "required": ["document_id", "suggestion_id", "action", "reason"],
         },
     ),
     types.Tool(
@@ -1286,6 +1311,17 @@ async def _dispatch(
             )
         )
 
+    elif name == "resolve_suggestion":
+        return _json(
+            await _require_manager().resolve_suggestion(
+                arguments["document_id"],
+                arguments["suggestion_id"],
+                arguments["action"] == "accept",
+                arguments["reason"],
+                if_locked=arguments.get("if_locked"),
+            )
+        )
+
     elif name == "add_draft_comment":
         return _json(
             await _require_manager().add_draft_comment(
@@ -1502,8 +1538,9 @@ READING AND RESEARCH:
 - get_dependencies and get_inbound_links show what a change would affect.
 - list_reviews shows the comments, suggested changes and draft comments in a
   document. suggest_change proposes a precise change for reviewers to accept or
-  reject; add_draft_comment leaves a review note; resolve_draft_comment marks
-  one completed or rejected once you've handled it.
+  reject; resolve_suggestion accepts or rejects one; add_draft_comment leaves a
+  review note; resolve_draft_comment marks one completed or rejected once
+  you've handled it.
   Content may contain <?ezd-review-start ...?> / <?ezd-review-end ...?>
   processing instructions: these are other people's comments and suggestions.
   Keep every one exactly as it is when you rewrite content; a write that drops

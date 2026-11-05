@@ -490,3 +490,38 @@ async def test_style_rules_ignore_the_access_policy(tools, settings, monkeypatch
     result = (await handler(request)).root
     assert not result.isError
     assert "[TASK-CMD]" in result.content[0].text
+
+
+async def test_suggestions_are_accepted_and_rejected(tools, fake):
+    folder = fake.add_folder()
+    doc = fake.add_doc(
+        folder,
+        "a.dita",
+        content=b"<topic><title>t</title><body><p>Hold CAL for three seconds.</p>"
+        b"<p>Press MODE once.</p></body></topic>",
+    )
+    await tools("begin_work", title="Review", intent="i")
+    first = await tools(
+        "suggest_change", document_id=doc, find="three", replace_with="five", reason="r"
+    )
+    second = await tools(
+        "suggest_change", document_id=doc, find="once", replace_with="twice", reason="r"
+    )
+    await tools(
+        "resolve_suggestion",
+        document_id=doc,
+        suggestion_id=first["id"],
+        action="accept",
+        reason="Confirmed",
+    )
+    await tools(
+        "resolve_suggestion",
+        document_id=doc,
+        suggestion_id=second["id"],
+        action="reject",
+        reason="Once is right",
+    )
+    assert fake.docs[doc].content == (
+        b"<topic><title>t</title><body><p>Hold CAL for five seconds.</p>"
+        b"<p>Press MODE once.</p></body></topic>"
+    )

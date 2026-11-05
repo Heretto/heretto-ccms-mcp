@@ -93,21 +93,25 @@ def _describe(key, author, text) -> str:
     return f"{label} by {author or 'unknown'} on {covered!r}"
 
 
-def check_anchors(before: bytes, after: bytes, account: str) -> None:
+def check_anchors(
+    before: bytes, after: bytes, account: str, removable: frozenset | set = frozenset()
+) -> None:
     """Refuse a write that drops or changes existing review anchors, or adds
-    anchors that are malformed or not by ``account``."""
+    anchors that are malformed or not by ``account``. Anchors whose IDs are in
+    ``removable`` (a suggestion being accepted or rejected) may go."""
     old_text = before.decode("utf-8", errors="replace")
     new_text = after.decode("utf-8", errors="replace")
     old, new = _anchors(old_text), _anchors(new_text)
     old_ends, new_ends = _ends(old_text), _ends(new_text)
 
-    lost = [
-        _describe(key, old[key][0], before)
-        for key in old
-        if key not in new
-        or new[key] != old[key]
-        or new_ends.count(key[0]) < old_ends.count(key[0])
-    ]
+    def kept(key) -> bool:
+        if key[0] in removable:
+            return True
+        return new.get(key) == old[key] and new_ends.count(key[0]) >= old_ends.count(
+            key[0]
+        )
+
+    lost = [_describe(key, old[key][0], before) for key in old if not kept(key)]
     if lost:
         raise ContentError(
             "This change would remove or alter review anchors (other people's "

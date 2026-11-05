@@ -120,3 +120,41 @@ def test_set_disposition_changes_only_that_attribute():
         set_disposition(new, "dc9", "completed")
     with pytest.raises(ContentError, match="disposition"):
         set_disposition(new, "dc1", "whatever")
+
+
+# Accepting and rejecting tracked suggestions
+
+from heretto_ccms_mcp.edits import resolve_suggestion  # noqa: E402
+
+
+def test_accepting_keeps_insertions_and_drops_deletions():
+    suggested, _ = suggest(DOC, "for three seconds", "for five seconds", ME, MS, ID)
+    accepted, detail = resolve_suggestion(suggested, ID, accept=True)
+    assert accepted == DOC.replace("three", "five")
+    assert detail == {"suggestion_id": ID, "action": "accepted", "changes": 2}
+
+
+def test_rejecting_restores_the_original():
+    suggested, _ = suggest(DOC, "for three seconds", "for five seconds", ME, MS, ID)
+    rejected, detail = resolve_suggestion(suggested, ID, accept=False)
+    assert rejected == DOC
+    assert detail["action"] == "rejected"
+
+
+def test_moves_resolve_both_ends():
+    moved = (
+        f"<p><?ezd-review-start {ID}:ct-move-from:{ME}:{MS}?>A<?ezd-review-end {ID}?>B"
+        f"<?ezd-review-start {ID}:ct-move-to:{ME}:{MS}?>A<?ezd-review-end {ID}?></p>"
+    )
+    assert resolve_suggestion(moved, ID, accept=True)[0] == "<p>BA</p>"
+    assert resolve_suggestion(moved, ID, accept=False)[0] == "<p>AB</p>"
+
+
+def test_only_suggestions_can_be_resolved():
+    comment = (
+        f"<p><?ezd-review-start {ID}:comment:{ME}:{MS}?>A<?ezd-review-end {ID}?></p>"
+    )
+    with pytest.raises(ContentError, match="No tracked change"):
+        resolve_suggestion(comment, ID, accept=True)
+    with pytest.raises(ContentError, match="No tracked change"):
+        resolve_suggestion(DOC, ID, accept=True)

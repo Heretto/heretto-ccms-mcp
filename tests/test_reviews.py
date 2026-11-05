@@ -157,3 +157,16 @@ def test_removing_or_rewording_someone_elses_draft_comment_is_refused(after):
 def test_an_agent_may_remove_its_own_draft_comment():
     mine = DRAFT.replace(b"pat@example.com", ME.encode())
     check_draft_comments(mine, b"<p>Press CAL.</p>", ME)
+
+
+def test_resolved_anchors_may_go_but_no_others():
+    from heretto_ccms_mcp.reviews import check_anchors as check
+
+    without_a = (
+        DOC.replace(start(A, "ct-ins").encode(), b"")
+        .replace(start(A, "ct-del").encode(), b"")
+        .replace(end(A).encode(), b"")
+    )
+    check(DOC, without_a, ME, removable={A})
+    with pytest.raises(ContentError, match="review anchors"):
+        check(DOC, without_a, ME, removable={B})

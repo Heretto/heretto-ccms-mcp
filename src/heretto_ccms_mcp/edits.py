@@ -146,3 +146,29 @@ def set_disposition(text: str, comment_id: str, disposition: str) -> str:
         new_tag = tag[:-1] + f' disposition="{disposition}">'
     start, end = matches[0].span()
     return text[:start] + new_tag + text[end:]
+
+
+def resolve_suggestion(text: str, suggestion_id: str, accept: bool) -> tuple[str, dict]:
+    """Accept or reject one tracked change: keep or drop each part's text and
+    remove its anchors. Accepting keeps insertions and the moved-to text;
+    rejecting keeps deletions and the moved-from text."""
+    marker = re.escape(suggestion_id)
+    pattern = re.compile(
+        r"<\?ezd-review-start\s+" + marker + r":(ct-[\w-]+):[^?]*\?>(.*?)"
+        r"<\?ezd-review-end\s+" + marker + r"\s*\?>",
+        re.DOTALL,
+    )
+    parts = list(pattern.finditer(text))
+    if not parts:
+        raise ContentError(f"No tracked change with id {suggestion_id!r}")
+    new = text
+    for part in reversed(parts):
+        kind, body = part.group(1), part.group(2)
+        keep = (kind in ("ct-ins", "ct-move-to")) == accept
+        new = new[: part.start()] + (body if keep else "") + new[part.end() :]
+    action = "accepted" if accept else "rejected"
+    return new, {
+        "suggestion_id": suggestion_id,
+        "action": action,
+        "changes": len(parts),
+    }

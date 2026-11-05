@@ -38,6 +38,7 @@ async def test_lists_all_tools(server):
         "suggest_change",
         "add_draft_comment",
         "resolve_draft_comment",
+        "resolve_suggestion",
         "get_folder",
         "get_lock",
         "get_dependencies",

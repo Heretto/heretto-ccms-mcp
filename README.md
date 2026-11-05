@@ -25,6 +25,7 @@ This MCP server provides comprehensive access to Heretto CCMS functionality:
 - **get_style_rules** - The house style guide's rules for a topic type, element or rule ID (when `HERETTO_STYLE_GUIDE` is set)
 - **list_reviews** - Comments, tracked changes and draft comments in a document: type, author, time and the text they cover
 - **suggest_change** - Propose a precise text change as a tracked change that reviewers accept or reject in Heretto
+- **resolve_suggestion** - Accept or reject one tracked change, removing only its anchors
 - **add_draft_comment** / **resolve_draft_comment** - Leave a DITA draft comment after exact text, and mark one completed, rejected and so on
 
 ### Folder Operations
@@ -441,6 +442,12 @@ Arguments:
 - reason, if_locked: as for other writes
 
 Returns: the write result plus {"id", "deleted", "inserted"}
+```
+
+#### resolve_suggestion
+Accept or reject one tracked change by its id from `list_reviews`. Accepting keeps inserted (or moved-to) text and drops deleted (or moved-from) text; rejecting does the opposite. Only that suggestion's anchors are removed; every other comment and suggestion is still protected.
+```
+Arguments: document_id, suggestion_id, action ("accept" or "reject"), reason, if_locked
 ```
 
 #### add_draft_comment / resolve_draft_comment

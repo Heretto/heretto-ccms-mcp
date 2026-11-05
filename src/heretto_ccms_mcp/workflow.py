@@ -30,7 +30,7 @@ from .content import (
     is_xml,
     single_line,
 )
-from .edits import add_draft_comment, set_disposition, suggest
+from .edits import add_draft_comment, resolve_suggestion, set_disposition, suggest
 from .files import is_text, stored_type
 from .locks import Lock, LockKind, classify
 from .policy import PolicyConfig, PolicyDenied, PolicyError
@@ -560,6 +560,7 @@ class WorkManager:
         if_locked: Optional[str],
         kind: str,
         make: Callable[[str], tuple[str, dict]],
+        removable: frozenset = frozenset(),
     ) -> dict:
         """Apply a precise edit to the document's content as it is once locked."""
         self._require_work()
@@ -577,7 +578,7 @@ class WorkManager:
             new_text, detail = make(text)
             new = new_text.encode("utf-8")
             check_well_formed(new)
-            check_anchors(current, new, self.account)
+            check_anchors(current, new, self.account, removable)
             check_draft_comments(current, new, self.account)
             edited.update(content=new, detail=detail)
 
@@ -614,6 +615,25 @@ class WorkManager:
             lambda text: suggest(
                 text, find, replace_with, self.account, millis, change_id
             ),
+        )
+
+    @_serialized
+    async def resolve_suggestion(
+        self,
+        document_id: str,
+        suggestion_id: str,
+        accept: bool,
+        reason: str,
+        if_locked: Optional[str] = None,
+    ) -> dict:
+        """Accept or reject one tracked change, removing only its anchors."""
+        return await self._edit(
+            document_id,
+            reason,
+            if_locked,
+            "suggestion",
+            lambda text: resolve_suggestion(text, suggestion_id, accept),
+            removable=frozenset({suggestion_id}),
         )
 
     @_serialized
