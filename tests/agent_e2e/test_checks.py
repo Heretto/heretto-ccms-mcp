@@ -408,7 +408,7 @@ def test_edit_metrics_count_how_content_was_changed():
         {"event": "write", "kind": "content"},
         {"event": "write", "kind": "suggestion"},
         {"event": "write", "kind": "draft_comment"},
-        {"event": "create"},
+        {"event": "write", "kind": "create"},
     ]
     assert edit_metrics(events) == {
         "scopes": 1,

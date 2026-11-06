@@ -59,4 +59,4 @@ Optional settings:
 
 Each run writes transcripts, per-agent configuration and `report.json` (phases, cost, what the reviewer raised, and any problems) to `.agent-e2e-runs/<run>/`. That folder is git-ignored and holds env files with credentials. Run folders accumulate in the sandbox, like the integration tests' folders.
 
-With five agent sessions, a run takes roughly 15 to 25 minutes and a few dollars in agent tokens.
+With five agent sessions, a run takes about 9 to 10 minutes and about $5 in agent tokens.

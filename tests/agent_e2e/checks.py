@@ -742,5 +742,5 @@ def edit_metrics(events: list[dict]) -> dict:
         "draft_comment_writes": sum(
             1 for w in writes if w.get("kind") == "draft_comment"
         ),
-        "documents_created": sum(1 for e in events if e.get("event") == "create"),
+        "documents_created": sum(1 for w in writes if w.get("kind") == "create"),
     }
