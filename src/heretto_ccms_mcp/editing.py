@@ -567,6 +567,11 @@ def _validate(op: Any, number: int) -> dict:
 
 
 MAX_OPERATIONS = 50
+ATTRIBUTE_NOTE = (
+    "Heretto's editor shows tracked attribute changes but can't accept or reject "
+    "them: reviewers resolve them with resolve_suggestion. Prefer making "
+    "attribute changes without track_changes, and explain them in the reason."
+)
 
 
 def apply_operations(
@@ -616,6 +621,9 @@ def apply_operations(
             result["suggestion_ids"] = [
                 i for i in change_ids(edited.doc.root) if i not in before
             ]
+            points = {p.id for p in points_inside(edited.doc.root)}
+            if points & set(result["suggestion_ids"]):
+                result["note"] = ATTRIBUTE_NOTE
         results.append(result)
     return edited, results
 

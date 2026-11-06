@@ -564,6 +564,8 @@ TOOLS: list[types.Tool] = [
             "together, or none do, as one commit. With track_changes, each "
             "operation becomes a suggestion reviewers accept or reject in Heretto "
             "(listed by list_reviews); without it, the change is made directly. "
+            "Heretto's editor can't resolve tracked attribute changes, so make "
+            "those untracked unless a reviewer will use resolve_suggestion. "
             "Everything not targeted stays exactly as it was. Operations:\n"
             "- insert_element {target, position: before|after|first_child|"
             "last_child, xml}: one new element\n"

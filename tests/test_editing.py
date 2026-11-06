@@ -600,3 +600,26 @@ def test_tracked_rewrite_with_the_same_structure_marks_only_words():
     )
     assert short(out).count("<?") == 4  # one insertion and one deletion
     assert "for <?ins?>five<?end?><?del?>three<?end?> seconds." in short(out)
+
+
+def test_tracked_attribute_changes_carry_a_note():
+    _, results, _ = run(
+        [
+            {
+                "op": "set_attribute",
+                "target": "e9",
+                "name": "importance",
+                "value": "required",
+            },
+            {
+                "op": "replace_text",
+                "target": "e10",
+                "find": "Wait",
+                "replace_with": "Pause",
+            },
+        ],
+        "e5",
+        track=True,
+    )
+    assert "can't accept or reject" in results[0]["note"]
+    assert "note" not in results[1]
