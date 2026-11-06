@@ -206,7 +206,7 @@ Writes happen inside a **unit of work**, which the server records and attributes
 4. **Locks.** Before writing an existing document the server takes an exclusive lock, so no one else can edit it meanwhile. The order is lock → write → finalize the commit → release, so the revision exists before anyone else can edit.
    - If someone else holds the lock, or the document is being edited live (a collaborative lock), the write returns `blocked` or `needs_decision`. This is a normal result, not an error.
    - The lock is re-checked before every write.
-5. **`finish_work`** commits anything open, releases every lock and returns a report: commits, documents changed, folders created, and documents skipped with the reason.
+5. **`finish_work`** commits anything open, releases every lock and returns a report: commits, documents changed, folders created, documents skipped with the reason, and any suggestions or draft comments still open in the changed documents.
 
 ### Safeguards
 
@@ -247,7 +247,7 @@ The guide's format is simple: each `##` section has an `Applies to:` line listin
 
 ## Publishing
 
-Agents can publish a map and check the result: `list_publishing_scenarios`, `publish`, `get_publish_job` (with `wait_seconds` to wait for the job) and `download_publish_output`, which unpacks the output (for example the PDF and DITA-OT logs) under `HERETTO_STATE_DIR/publish/<job-id>/` and lists any errors from the logs.
+Agents can publish a map and check the result: `list_publishing_scenarios`, `publish`, `get_publish_job` (with `wait_seconds` to wait for the job) and `download_publish_output`, which unpacks the output (for example the PDF and DITA-OT logs) under `HERETTO_STATE_DIR/publish/<job-id>/` and lists any errors from the logs in `log_problems`. Warnings are in `log_warnings`, with the total in `log_warning_count`: a job can succeed with a broken layout, such as text overflowing a table.
 
 - **Off by default.** Only the scenario IDs in `HERETTO_PUBLISH_SCENARIOS` can be run, and the tools aren't listed without it. Some scenarios deploy content (for example to a help site), so allow them one by one; a DITA-OT PDF scenario is a safe start.
 - **Policy:** publishing needs write access where the map is; checking jobs and downloading output need read access there.
@@ -323,7 +323,9 @@ Returns: open change, commits, documents changed, documents skipped, locks held
 Arguments:
 - summary: What was done, and anything a reviewer should know
 
-Returns: report with commits, documents changed, folders created and documents skipped
+Returns: report with commits, documents changed, folders created, documents skipped, and
+open_reviews: suggestions and unresolved draft comments still in the changed documents.
+Documents that couldn't be checked are listed in open_reviews_unchecked.
 ```
 
 #### begin_change / commit_change

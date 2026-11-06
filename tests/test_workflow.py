@@ -9,6 +9,7 @@ import pytest
 from heretto_ccms_mcp.client import HerettoCCMSClient
 from heretto_ccms_mcp.content import ContentError
 from heretto_ccms_mcp.policy import Access, Policy, PolicyConfig, PolicyDenied
+from heretto_ccms_mcp.reviews import reviews
 from heretto_ccms_mcp.state import AgentState
 from heretto_ccms_mcp.workflow import WorkError, WorkManager, build_workflow_settings
 
@@ -1690,6 +1691,68 @@ async def test_suggest_change_that_cannot_be_placed_writes_nothing(
     assert not [w for w in fake.writes() if "/content" in w.url.path]
     assert manager.state.locks == {}
     assert fake.docs[a].lock is None
+
+
+async def test_finish_work_lists_open_reviews(manager, fake, folder):
+    a = fake.add_doc(folder, "a.dita", content=STEP)
+    b = fake.add_doc(folder, "b.dita", content=STEP)
+    await begin(manager)
+    await manager.suggest_change(a, "for three seconds", "for five seconds", "Why")
+    added = await manager.add_draft_comment(b, "three seconds", "Which?", "Question")
+
+    report = await manager.finish_work("done")
+
+    by_doc = {r["document_id"]: r for r in report["open_reviews"]}
+    assert set(by_doc) == {a, b}
+    assert {r["type"] for r in by_doc[a]["reviews"]} == {"insertion", "deletion"}
+    assert by_doc[a]["draft_comments"] == []
+    assert [c["id"] for c in by_doc[b]["draft_comments"]] == [added["comment_id"]]
+    assert report["open_reviews_unchecked"] == []
+
+
+async def test_finish_work_leaves_out_resolved_reviews(manager, fake, folder):
+    a = fake.add_doc(folder, "a.dita", content=STEP)
+    await begin(manager)
+    await manager.suggest_change(a, "for three seconds", "for five seconds", "Why")
+    added = await manager.add_draft_comment(a, "Press CAL", "Which?", "Question")
+    suggestion = next(iter(reviews(fake.docs[a].content)))["id"]
+    await manager.resolve_suggestion(a, suggestion, "accept", "Agreed")
+    await manager.resolve_draft_comment(
+        a, added["comment_id"], "rejected", "Not needed"
+    )
+
+    report = await manager.finish_work("done")
+
+    assert report["open_reviews"] == []
+
+
+async def test_finish_work_keeps_deferred_draft_comments_open(manager, fake, folder):
+    a = fake.add_doc(folder, "a.dita", content=STEP)
+    await begin(manager)
+    added = await manager.add_draft_comment(a, "three seconds", "Which?", "Question")
+    await manager.resolve_draft_comment(a, added["comment_id"], "deferred", "Later")
+
+    report = await manager.finish_work("done")
+
+    assert [r["document_id"] for r in report["open_reviews"]] == [a]
+
+
+async def test_finish_work_still_finishes_when_a_review_check_fails(
+    manager, fake, folder, state, monkeypatch
+):
+    a = fake.add_doc(folder, "a.dita", content=STEP)
+    await begin(manager)
+    await manager.suggest_change(a, "for three seconds", "for five seconds", "Why")
+
+    async def unreadable(document_id):
+        raise httpx.ConnectError("offline")
+
+    monkeypatch.setattr(manager.client, "get_document_content", unreadable)
+    report = await manager.finish_work("done")
+
+    assert report["open_reviews"] == []
+    assert report["open_reviews_unchecked"] == [a]
+    assert state.work is None and state.locks == {}
 
 
 async def test_draft_comments_are_added_and_resolved(manager, fake, folder):

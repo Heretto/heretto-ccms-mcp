@@ -288,6 +288,7 @@ def check_anchors(
 
 _HIDDEN = re.compile(r"<!--.*?-->|<!\[CDATA\[.*?\]\]>", re.S)
 _DRAFT = re.compile(r"<draft-comment\b([^>]*)>(.*?)</draft-comment>", re.DOTALL)
+CLOSED_DISPOSITIONS = {"accepted", "completed", "duplicate", "rejected"}
 _ATTR = re.compile(r'([\w:-]+)="([^"]*)"')
 _ELEMENT_TAG = re.compile(r"<(?![?!])[^>]*>")
 CONTEXT_LIMIT = 100
@@ -318,6 +319,19 @@ def draft_comments(content: bytes) -> list[dict]:
             }
         )
     return found
+
+
+def open_reviews(content: bytes) -> dict:
+    """What still needs a decision in ``content``. Heretto's API doesn't say
+    whether a comment is resolved, so any comment still present counts."""
+    return {
+        "reviews": reviews(content),
+        "draft_comments": [
+            c
+            for c in draft_comments(content)
+            if c["disposition"] not in CLOSED_DISPOSITIONS
+        ],
+    }
 
 
 def check_draft_comments(before: bytes, after: bytes, account: str) -> None:

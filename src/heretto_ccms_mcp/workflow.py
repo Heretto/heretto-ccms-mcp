@@ -43,7 +43,7 @@ from .editing import (
 from .files import is_text, stored_type
 from .locks import Lock, LockKind, classify
 from .policy import PolicyConfig, PolicyDenied, PolicyError
-from .reviews import check_anchors, check_draft_comments
+from .reviews import check_anchors, check_draft_comments, open_reviews
 from .state import AgentState, now
 from .tracking import resolve
 from .xmltree import serialize
@@ -356,6 +356,7 @@ class WorkManager:
                 "it is finalized and they are released on the next finish_work or "
                 "restart"
             )
+        reviews_open, unchecked = await self._open_reviews(work["documents_changed"])
         report = {
             "work_id": work["id"],
             "title": work["title"],
@@ -365,6 +366,8 @@ class WorkManager:
             "folders_created": work["folders_created"],
             "skipped": work["skipped"],
             "validation_issues": work["validation_issues"],
+            "open_reviews": reviews_open,
+            "open_reviews_unchecked": unchecked,
             "scopes": work.get("scopes", []),
             **({"warning": warning} if warning else {}),
         }
@@ -373,6 +376,24 @@ class WorkManager:
         self._work = None
         self.state.set_work(None)
         return report
+
+    async def _open_reviews(self, document_ids: list[str]) -> tuple[list, list]:
+        """What's undecided in these documents, and the ones that couldn't be
+        read. Never raises: finishing work must not depend on this check."""
+        found, unchecked = [], []
+        for document_id in document_ids:
+            try:
+                content = await self.client.get_document_content(document_id)
+                if len(content) > MAX_CONTENT_BYTES:
+                    raise ContentError("Document is too large to check")
+                items = open_reviews(content)
+            except Exception:
+                logger.exception(f"Could not check reviews in {document_id}")
+                unchecked.append(document_id)
+                continue
+            if items["reviews"] or items["draft_comments"]:
+                found.append({"document_id": document_id, **items})
+        return found, unchecked
 
     def _pins(self, document_id: str) -> list[str]:
         """Commits with writes our lock on the document protects."""

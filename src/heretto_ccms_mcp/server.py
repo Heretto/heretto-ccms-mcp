@@ -86,6 +86,8 @@ PUBLISH_POLL_SECONDS = 10
 MAX_PUBLISH_WAIT = 600
 MAX_OUTPUT_BYTES = 500 * 1024 * 1024
 LOG_PROBLEM = re.compile(r"\[[A-Z]{4}\d{3}[EF]\]|\bERROR\b|\bFATAL\b|\bSEVERE\b")
+LOG_WARNING = re.compile(r"\[[A-Z]{4}\d{3}W\]|\bWARN(?:ING)?\b")
+MAX_LOG_LINES = 50
 
 # Tools that only read the administrator's local configuration, never Heretto,
 # so the policy doesn't gate them. Listed only when configured.
@@ -200,8 +202,9 @@ TOOLS: list[types.Tool] = [
         name="finish_work",
         description=(
             "Finish the unit of work: commits any open change, releases every lock "
-            "you hold, and returns a report for the person reviewing the work. "
-            "Always call this when you are done."
+            "you hold, and returns a report for the person reviewing the work, "
+            "including suggestions and draft comments still open in the documents "
+            "you changed. Always call this when you are done."
         ),
         inputSchema={
             "type": "object",
@@ -895,7 +898,8 @@ TOOLS: list[types.Tool] = [
         name="download_publish_output",
         description=(
             "Download a finished job's output (e.g. the PDF and DITA-OT logs) to "
-            "a local folder and list the files, with any errors from the logs"
+            "a local folder and list the files, with any errors and warnings from "
+            "the logs. Check the warnings: a job can succeed with a broken layout"
         ),
         inputSchema={
             "type": "object",
@@ -1448,7 +1452,8 @@ def _unpack_output(data: bytes, job_id: str) -> dict:
             raise ValueError(
                 f"Output entry {info.filename!r} would land outside {folder}"
             )
-    files, problems = [], []
+    files, problems, warnings = [], [], []
+    warning_count = 0
     for info in entries:
         target = folder / info.filename
         target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -1457,9 +1462,20 @@ def _unpack_output(data: bytes, job_id: str) -> dict:
         files.append({"path": str(target), "bytes": len(content)})
         if info.filename.endswith("log.txt"):
             for line in content.decode("utf-8", errors="replace").splitlines():
-                if LOG_PROBLEM.search(line) and len(problems) < 50:
-                    problems.append(line.strip()[:500])
-    return {"folder": str(folder), "files": files, "log_problems": problems}
+                if LOG_PROBLEM.search(line):
+                    if len(problems) < MAX_LOG_LINES:
+                        problems.append(line.strip()[:500])
+                elif LOG_WARNING.search(line):
+                    warning_count += 1
+                    if len(warnings) < MAX_LOG_LINES:
+                        warnings.append(line.strip()[:500])
+    return {
+        "folder": str(folder),
+        "files": files,
+        "log_problems": problems,
+        "log_warnings": warnings,
+        "log_warning_count": warning_count,
+    }
 
 
 def _require_manager() -> WorkManager:

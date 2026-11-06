@@ -217,6 +217,38 @@ async def test_download_unpacks_the_output_for_inspection(
     assert api.last.headers["Accept"] == "application/octet-stream"
 
 
+async def test_download_reports_warnings_apart_from_problems(publishing, api):
+    log = (
+        "[WARN] The contents of fo:block exceed the available area\n"
+        "[DOTX040W][WARN] Unable to find key\n"
+        "[DOTX023E][ERROR] Unable to retrieve navtitle\n"
+        "Build finished\n"
+    )
+    api.add(
+        "GET",
+        f"{V2}/files/{MAP}/publishes/{JOB}/assets-all",
+        content=zipped({"ot-output/pdf/log.txt": log}),
+    )
+    result = await call("download_publish_output", {"map_id": MAP, "job_id": JOB})
+    assert result["log_problems"] == ["[DOTX023E][ERROR] Unable to retrieve navtitle"]
+    assert result["log_warnings"] == [
+        "[WARN] The contents of fo:block exceed the available area",
+        "[DOTX040W][WARN] Unable to find key",
+    ]
+    assert result["log_warning_count"] == 2
+
+
+async def test_download_counts_warnings_beyond_the_listed_ones(publishing, api):
+    api.add(
+        "GET",
+        f"{V2}/files/{MAP}/publishes/{JOB}/assets-all",
+        content=zipped({"ot-output/pdf/log.txt": "[WARN] Overflow\n" * 60}),
+    )
+    result = await call("download_publish_output", {"map_id": MAP, "job_id": JOB})
+    assert len(result["log_warnings"]) == 50
+    assert result["log_warning_count"] == 60
+
+
 @pytest.mark.parametrize("name", ["../escape.txt", "/abs.txt", "a/../../escape.txt"])
 async def test_download_refuses_paths_that_leave_the_folder(
     publishing, api, tmp_path, name
