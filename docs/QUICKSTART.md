@@ -53,6 +53,10 @@ You need Python 3.11 or later, a Heretto instance on version `2026.xx.xx` or lat
    ```
    `HERETTO_AGENT_ID` names the agent on every commit. To let it upload images and PDFs, add `HERETTO_UPLOAD_DIRS=/full/path/to/an/assets-folder`; it can read only from there. For finer rules (several folders, protected statuses, lock behavior), use a policy file; see `examples/policy.toml`.
 
+## Add the DITA plugin (optional)
+
+If you use Claude Code, the [DITA plugin](../dita-plugin/README.md) adds DITA authoring and review skills, a read-only reviewer that must approve changes before work can finish, and DTD validation of new topics.
+
 ## First things to ask it
 
 - "Search for topics that mention *X* and list them with their status."

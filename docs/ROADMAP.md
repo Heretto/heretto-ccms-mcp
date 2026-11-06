@@ -20,7 +20,7 @@ This is the MCP-side plan. Many items stand in for platform capabilities on the 
 - [ ] **Content model facade** (`ContentModel`): validation, plus what elements, attributes and values are allowed where, and element templates. One interface, backed by DTDs now and by Heretto's schema system later. → [Content model](#4-content-model-and-validation-facade)
 - [x] **Declared change scope:** `edit_document` takes targets inline, or a `declare_scope` id; operations outside the scope are refused.
 - [ ] **Content invariants:** IDs, links and reuse references, and protected elements (hazard statements, warnings) must survive unless the change is in scope.
-- [ ] **Local DTD validation** with a configurable catalog, including customer specializations. Writes that would be invalid are blocked before they're sent.
+- [ ] **Local DTD validation** with a configurable catalog, including customer specializations. Writes that would be invalid are blocked before they're sent. The [DITA plugin](../dita-plugin/README.md) does this for new documents with the standard DTDs; the server doesn't yet, and edits to existing documents aren't covered.
 - [ ] **Automatic revert** (configurable) when a write introduces invalid content or broken links.
 - [ ] **Candidate discovery** (`find_candidates`): from a description of a change (ticket, diff, feedback), rank which documents may need updating.
 
@@ -28,7 +28,7 @@ This is the MCP-side plan. Many items stand in for platform capabilities on the 
 - [ ] **Schematron rules** configured per customer.
 - [ ] **Terminology and style rules** (deterministic subset): banned and preferred terms, punctuation conventions.
 - [ ] **Style guide and editorial guidance** as MCP resources or prompts the admin configures.
-- [ ] **Adversarial reviewer pattern:** a reviewer agent checks each change against its stated intent, as a skill and possibly through MCP sampling.
+- [x] **Adversarial reviewer pattern:** a reviewer agent checks each change against its stated intent. Shipped as a subagent and review gate in the [DITA plugin](../dita-plugin/README.md), validated with real agents. MCP sampling remains an option.
 - [ ] **Impact analysis with semantic search,** once the platform has it.
 
 ---

@@ -36,6 +36,25 @@ Both scenarios then go through the same review loop:
 
 The checker is itself tested offline against a hand-made correct deliverable ([`golden/`](golden/)) and a set of defects ([`test_checks.py`](test_checks.py)).
 
+## The DITA plugin scenarios
+
+[`test_plugin_scenario.py`](test_plugin_scenario.py) tests the [DITA plugin](../../dita-plugin/README.md) with real agents. Each session loads the plugin and uses only its bundled MCP server, confined to the run's folder:
+
+- **Smoke:** a small model reaches the tenant through the plugin's server.
+- **Review gate:** an agent told to finish straight away is refused, runs the reviewer, and only then finishes.
+- **Refactorings:** three tickets, written as a colleague would, that never name the markup to use:
+  - extract a warning repeated in three tasks into a single source;
+  - introduce a key for the product name, leaving a file name literal;
+  - retype a procedure written as a concept into a task.
+
+[`refactor/checks.py`](refactor/checks.py) grades the delivered content on invariants, not on matching a target, so an agent can choose how to do the work. Published text must stay the same, references must resolve, typing must be correct, and untargeted topics must be unchanged. The graders are tested offline against golden results and injected defects ([`refactor/test_refactor_checks.py`](refactor/test_refactor_checks.py)).
+
+```bash
+HERETTO_E2E_MODEL=sonnet pytest -m agent_e2e tests/agent_e2e/test_plugin_scenario.py
+```
+
+`HERETTO_E2E_MAX_BUDGET` caps each session's cost in dollars (default 6). A refactoring costs about $0.60 to $0.90 with Sonnet, and the gate test about $0.50.
+
 ## Running it
 
 You need:
