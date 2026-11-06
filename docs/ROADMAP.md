@@ -10,15 +10,15 @@ This is the MCP-side plan. Many items stand in for platform capabilities on the 
 - [x] **Refuse malformed XML before writing.** Parse every XML write and reject it with the parser error.
 - [x] **Validate file names before creating:** safe characters only, and no duplicates in the folder.
 - [x] **Read back validation and link signals after every write** (`is-valid`, `validation-err-msg`, `__has_broken_links`). These are set at save time. Report *regressions* (valid → invalid, no broken links → broken links) in the write result and the work report. → [Quality](#2-protecting-content-quality)
-- [ ] **Protect attribute suggestions and split markers on every write.** Heretto also records tracked attribute changes and element splits as review markup; writes must not drop them, as with insertions and deletions today.
-- [ ] **Atomic edits** (replaces the planned `edit_document`): read by handle or query, declare a scope with a reason, edit with atomic operations, tracked or not. → [Atomic edits](#5-atomic-edits-and-collaborative-editing)
+- [x] **Protect attribute suggestions and split markers on every write.** Writes now keep, list and validate `ezd-review-change` attribute changes and `ct-split` markers, read with an XML parser.
+- [x] **Atomic edits** (`edit_document`): read by handle (`read_document`) or query (`find_in_document`), optionally confine to targets, edit with atomic operations, tracked or not, as one commit. Shipped. → [Atomic edits](#5-atomic-edits-and-collaborative-editing)
 - [ ] **Diff report on every content write:** what changed, what was removed, and changes to text and punctuation, compared with the checked-out copy. Returned to the agent and recorded for the reviewer.
 - [ ] **Pause and resume work** (`suspend_work`, `list_work`, `resume_work`), including surviving a restart. → [Continuity](#1-pausing-and-resuming-work)
 - [ ] **Impact analysis, step 1:** `analyze_impact`, covering the documents a change affects through reuse, links and maps. Also add it to the `finish_work` report. → [Impact](#3-impact-analysis)
 
 ### Next **[needs planning]**
 - [ ] **Content model facade** (`ContentModel`): validation, plus what elements, attributes and values are allowed where, and element templates. One interface, backed by DTDs now and by Heretto's schema system later. → [Content model](#4-content-model-and-validation-facade)
-- [ ] **Declared change scope:** part of [atomic edits](#5-atomic-edits-and-collaborative-editing).
+- [x] **Declared change scope:** `edit_document` takes targets inline, or a `declare_scope` id; operations outside the scope are refused.
 - [ ] **Content invariants:** IDs, links and reuse references, and protected elements (hazard statements, warnings) must survive unless the change is in scope.
 - [ ] **Local DTD validation** with a configurable catalog, including customer specializations. Writes that would be invalid are blocked before they're sent.
 - [ ] **Automatic revert** (configurable) when a write introduces invalid content or broken links.
@@ -205,6 +205,15 @@ Selection would be by policy setting: `[content_model] backend = "dtd" | "herett
 
 **Goal.** Agents edit documents the way Heretto's collaborative editor does: through small atomic operations, with tracked changes as an option on the same operations rather than separate tools. The tools must work against today's REST backend and, later, against Heretto's collaborative editing system, so the backend can be swapped without changing what agents see.
 
+**Status: shipped (REST backend).** `read_document`, `find_in_document`, `edit_document` (content and review operations, tracked or direct, with optional inline scope) and element handles are built and live-tested; the tracked-change engine is ported from the editor's own tests. Validated end to end with multi-agent authoring/review/publish scenarios.
+
+**Follow-ups:**
+- **Resolution history / `get_document_history`.** Resolving a suggestion removes its markup, so a later reviewer can't see what was done. The commit messages already hold each change's reason; a history tool would surface them without a new store.
+- **Editor parity for attribute suggestions.** Heretto's editor shows tracked attribute changes but can't accept or reject them (only `resolve_suggestion` can). Platform work, tracked in the internal notes.
+- **Collaborative backend.** An external client can't practically join the live OT session; the clean path is a platform endpoint that applies a batch of operations on the server for an authenticated user. Our operation set is designed to map onto it.
+- **Local validation before writing** (the two-titles invalid case is only caught after the commit today) — see [Content model](#4-content-model-and-validation-facade).
+- **Stateless handles** (carrying position + fingerprint) so the server needn't hold handle state, for a hosted/multi-instance deployment.
+
 ### How agents work
 
 1. **Read narrowly.** `read_document` returns the whole document or one part of it; `find_in_document` takes XPath, plain text or a regular expression and returns the matching fragments. Every element in a result carries a **handle**, a short id that the MCP assigns. A handle works whether or not the element has a DITA `@id`, and is never written into the content. Large files (warehouse topics) never have to be read whole, and an agent can re-read just the part it changed.
@@ -226,6 +235,6 @@ Tracking is a layer over the same operations, producing Heretto's own review mar
 - **Collaborative editing (later):** the same operations, applied inside Heretto's live editing session, so they reach people editing at the same time. This needs a platform endpoint that applies a batch of operations on the server for an authenticated user, with a message. That's the request for Heretto engineering.
 
 **Open questions.**
-- Can the editor's tracked-change test cases be shared as a conformance suite for this public repository?
+- ~~Can the editor's tracked-change test cases be shared as a conformance suite?~~ Done: ported into `tests/test_tracking.py` (accept-all = untracked, reject-all = original).
 - Where should the scope reason live on the platform: the commit comment only, or a per-change audit field?
-- XPath support without lxml, or add lxml (also needed for local DTD validation)?
+- ~~XPath support without lxml, or add lxml?~~ Done: `lxml` is a dependency, used for `find_in_document` (and available for local DTD validation).

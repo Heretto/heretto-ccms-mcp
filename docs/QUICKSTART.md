@@ -7,9 +7,10 @@ The Heretto CCMS MCP server lets an AI assistant such as Claude read, search and
 | | Tools | Example ask |
 |---|---|---|
 | **Find** | `search`, `get_folder`, `get_branches` | "Find every topic that mentions the v4 installer" |
-| **Read** | `get_document`, `get_document_content`, `get_document_bundle`, `get_releases` | "Summarize the troubleshooting map" |
+| **Read** | `get_document`, `get_document_content`, `read_document`, `find_in_document`, `get_document_bundle`, `get_releases` | "Summarize the troubleshooting map" |
 | **Trace reuse** | `get_inbound_links`, `get_dependencies` | "Where is this warning topic reused?" |
-| **Change** (when allowed) | `create_document`, `update_document_content`, `update_metadata`, `create_folder` | "Fix step 3 in the install topic and set it to In Review" |
+| **Change** (when allowed) | `create_document`, `edit_document`, `update_metadata`, `create_folder` | "Fix step 3 in the install topic and set it to In Review" |
+| **Review** (when allowed) | `list_reviews`, `edit_document` (tracked, comments, accept/reject) | "Suggest clearer wording and flag the missing prerequisite" |
 | **Add images and files** (when allowed) | `upload_file`, `replace_file` | "Add the new panel screenshot to the install topic" |
 | **Track the work** | `begin_work`, `finish_work`, `current_work` | Ends with a report for the reviewer: every commit, document changed and document skipped |
 

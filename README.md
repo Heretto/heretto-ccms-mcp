@@ -16,17 +16,23 @@ This MCP server provides comprehensive access to Heretto CCMS functionality:
 
 ### Document Operations
 - **get_document** - Get document metadata and information
-- **get_document_content** - Retrieve document content (images come back as images the agent can see)
+- **get_document_content** - Retrieve raw content (images come back as images the agent can see); for XML, use read_document
+- **read_document** - Read an XML document (or one element) with a handle on every element; large documents come back as an outline
+- **find_in_document** - Find elements by XPath or text, with their handles
 - **create_document** - Create new text documents (DITA, XML, SVG, Markdown, text) with metadata
-- **update_document_content** - Update existing text content
+- **edit_document** - Change an XML document with atomic operations on elements by handle (insert, replace, remove, move, rename; text and attribute edits; and review actions), tracked or direct, as one commit. Everything not targeted stays byte-for-byte unchanged
+- **declare_scope** - Optional: reserve a change scope across several edit_document calls (one call takes `targets` inline instead)
+- **update_document_content** - Replace a non-XML text file whole (XML documents use edit_document)
 - **upload_file** / **replace_file** - Upload images, PDFs and other files from a local upload folder (see [Files](#files))
 - **update_metadata** - Update document metadata
 - **get_document_bundle** - Download document with all dependencies as ZIP
 - **get_style_rules** - The house style guide's rules for a topic type, element or rule ID (when `HERETTO_STYLE_GUIDE` is set)
-- **list_reviews** - Comments, tracked changes and draft comments in a document: type, author, time and the text they cover
-- **suggest_change** - Propose a precise text change as a tracked change that reviewers accept or reject in Heretto
-- **resolve_suggestion** - Accept or reject one tracked change, removing only its anchors
-- **add_draft_comment** / **resolve_draft_comment** - Leave a DITA draft comment after exact text, and mark one completed, rejected and so on
+- **list_reviews** - Comments, tracked changes (insertions, deletions, moves, splits, attribute changes) and draft comments: type, author, time and the text they cover
+- **suggest_change** - Shortcut for a small tracked text change (a single tracked replace_text)
+- **resolve_suggestion** - Shortcut to accept or reject one tracked change by id
+- **add_draft_comment** / **resolve_draft_comment** - Shortcuts to leave a DITA draft comment after exact text, and set its disposition
+
+Review actions are also `edit_document` operations (`comment`, `resolve_comment`, `resolve_suggestion`), so one call can change content and review it together; the tools above are convenience shortcuts for single actions.
 
 ### Folder Operations
 - **get_folder** - List folder contents
@@ -214,13 +220,13 @@ The server checks these before anything reaches Heretto:
 - **Search** returns at most 100 results per page. Content and bundles over 5 MB aren't returned in a tool result.
 - **Scopes** naming a branch or repository that doesn't exist stop startup, so a typo can't leave a restriction unapplied.
 
-**Comments and suggestions are kept.** Heretto anchors each comment and tracked change in the content with `<?ezd-review-start ...?>` and `<?ezd-review-end ...?>` processing instructions. A content write that would remove or alter any of them is refused, naming whose comment or suggestion would be lost, so an agent's rewrite can't silently delete a reviewer's work. The check uses the content as it is after the lock is taken. New anchors an agent adds must be well-formed and in its own account's name. Draft comments by other people are protected the same way: they can't be removed or reworded, only resolved by changing their disposition.
+**Comments and suggestions are kept.** Heretto anchors each comment and tracked change in the content with `<?ezd-review-start ...?>` / `<?ezd-review-end ...?>` processing instructions, and records tracked attribute changes and element splits with `<?ezd-review-change ...?>`. A write that would remove, alter or reorder any of them is refused, naming whose comment or suggestion would be lost, so an agent's edit can't silently drop a reviewer's work. The check reads the markup with an XML parser, so look-alikes inside XML comments or CDATA don't count, and it uses the content as it is after the lock is taken. New markup an agent adds must be well-formed and in its own account's name, and new draft comments must be by the agent's own account. Draft comments by other people can't be removed or reworded, only resolved by changing their disposition. Because `edit_document` changes only what its operations target, these protections mostly hold by construction rather than by rejecting rewrites.
 
 After every write, the server reads back Heretto's validity and broken-link flags. A write that makes a document invalid, or introduces broken links, is reported in the result and in the `finish_work` report under `validation_issues`.
 
 ## Files
 
-Agents write text documents (DITA, maps, XML, SVG, Markdown) with `create_document` and `update_document_content`. Images, PDFs and videos are uploaded from the local disk with `upload_file` and `replace_file`, which read only from the folders in `HERETTO_UPLOAD_DIRS`:
+Agents create documents with `create_document`. They change existing XML documents (topics, maps) with `edit_document`, never by rewriting them. Other text files (Markdown, CSS, plain text) are replaced whole with `update_document_content`. Images, PDFs and videos are uploaded from the local disk with `upload_file` and `replace_file`, which read only from the folders in `HERETTO_UPLOAD_DIRS`:
 
 ```env
 HERETTO_UPLOAD_DIRS=/Users/me/docs-assets,/Users/me/screenshots
@@ -349,12 +355,74 @@ Returns: Document metadata (name, owner, permissions, custom metadata)
 ```
 
 #### get_document_content
-Retrieve document content.
+Retrieve raw document content. For XML documents (topics, maps), use `read_document` instead, which shows element handles for `edit_document`.
 ```
 Arguments:
 - document_id: UUID of the document
 
 Returns: Document content: text, an image (PNG, JPEG, GIF, WebP), or base64 for other binary files
+```
+
+#### read_document
+Read an XML document, or one element, as XML in which every element shows its handle (`mcp:h="e12"`). Handles name elements in `edit_document`, whether or not they have a DITA `@id`; they are assigned by this server and never written into the stored content. Class attributes Heretto adds are left out. A large document comes back as an outline; read a collapsed part by its handle, or use `find_in_document`.
+```
+Arguments:
+- document_id: UUID of the document
+- handle: Optional; read only this element (default: the whole document)
+- max_characters: Optional; outline the document above this size (default 40000)
+
+Returns: {"document_id", "handle", "element", "path", "content", "note"?}
+```
+
+#### find_in_document
+Find elements by XPath 1.0 (e.g. `//step[cmd]`, `//*[@id='calibrate']`) or by text (found across inline markup; each match is the innermost element holding it). Returns each match's handle, path and XML.
+```
+Arguments:
+- document_id: UUID of the document
+- xpath: XPath 1.0 (unprefixed element names; use local-name() for namespaced), or
+- text: text to find
+- match_case: for a text search (default false)
+- max_results: most matches to return (default 20)
+
+Returns: {"document_id", "matches": [{"handle", "element", "path", "xml" | "attribute"/"value", "matches"?}], "value"?}
+```
+
+#### edit_document
+Change an XML document with atomic operations on elements named by handle. All operations apply together, or none do, as one commit; everything not targeted stays byte-for-byte unchanged. With `track_changes`, each operation becomes a suggestion reviewers accept or reject in Heretto; without it the change is direct. Optionally confine the edit by passing `targets` (or a `scope_id` from `declare_scope`): operations outside them are refused.
+```
+Arguments:
+- document_id: UUID of the document
+- operations: list of operations (below), applied in order, all or none
+- reason: why (the commit message)
+- targets: optional [{"handle", "attribute"?}] to confine the edit
+- scope_id: optional, from declare_scope (instead of targets)
+- track_changes: make the operations suggestions for review (default false)
+- if_locked: "wait" or "skip", only after a needs_decision result
+
+Operations (each names its target element by handle):
+- insert_element {target, position: before|after|first_child|last_child, xml}
+- replace_element {target, xml}; replace_content {target, xml}
+- remove_element {target}; move_element {target, to, position}; rename_element {target, name}
+- insert_text {target, text, at: start|end | after|before: exact text}
+- remove_text {target, text}; replace_text {target, find, replace_with, all?}
+- set_attribute {target, name, value}; remove_attribute {target, name}
+- comment {target, text, after|before?}: a draft comment
+- resolve_comment {disposition, target | comment_id}
+- resolve_suggestion {suggestion_id, action: accept|reject}
+
+Returns: the write result plus {"operations": [...], "updated": [changed elements], "track_changes"}
+```
+Heretto's editor can't accept or reject tracked *attribute* changes (only `resolve_suggestion` can), so prefer making attribute changes directly unless a reviewer will resolve them.
+
+#### declare_scope
+Optional. Reserve a change scope spanning several `edit_document` calls that share one intent, and see the current content of each target. For a single call, pass `targets` to `edit_document` instead.
+```
+Arguments:
+- document_id: UUID of the document
+- targets: [{"handle", "attribute"?}] — elements (each covers everything inside it) or single attributes
+- reason: why these parts change
+
+Returns: {"scope_id", "document_id", "targets": [current content of each]}
 ```
 
 #### create_document
@@ -371,11 +439,11 @@ Returns: {"status", "document_id", "commit_id", "revision_recorded"}
 ```
 
 #### update_document_content
-Update content of existing document.
+Replace a non-XML text file whole (Markdown, CSS, plain text). XML documents (topics, maps) are changed with `edit_document`; images and binary files with `replace_file`.
 ```
 Arguments:
 - document_id: UUID of document
-- content: New content (text documents only; for binary files use replace_file)
+- content: New content
 - reason: Why this change is being made (the commit message)
 - if_locked: "wait" or "skip", only after a needs_decision result
 
@@ -432,32 +500,19 @@ Returns: {"document_id", "reviews": [{"id", "type", "author", "created", "text"}
 ```
 Heretto stores comment text, replies and resolved state outside the content, and the public API doesn't expose them, so this lists *where* comments are, not what they say.
 
-#### suggest_change
-Propose a text change as a tracked change. Only the words that differ are marked, and the rest of the document is unchanged, so reviewers accept or reject exactly that change in Heretto's editor.
+#### Review shortcuts (suggest_change, resolve_suggestion, add_draft_comment, resolve_draft_comment)
+Convenience wrappers for single review actions; the same actions are `edit_document` operations (`comment`, `resolve_comment`, `resolve_suggestion`), so a reviewer can also change content and review it in one atomic call.
 ```
-Arguments:
-- document_id: UUID of the document
-- find: Exact text, within one element and without markup, matching exactly once
-- replace_with: New text (plain; empty deletes)
-- reason, if_locked: as for other writes
-
-Returns: the write result plus {"id", "deleted", "inserted"}
-```
-
-#### resolve_suggestion
-Accept or reject one tracked change by its id from `list_reviews`. Accepting keeps inserted (or moved-to) text and drops deleted (or moved-from) text; rejecting does the opposite. Only that suggestion's anchors are removed; every other comment and suggestion is still protected.
-```
-Arguments: document_id, suggestion_id, action ("accept" or "reject"), reason, if_locked
-```
-
-#### add_draft_comment / resolve_draft_comment
-Leave a DITA `<draft-comment>` (kept in the content, left out of published output) after exact text, or change one's disposition.
-```
+suggest_change: document_id, find (exact text, one element, no markup, unique),
+  replace_with (plain; empty deletes), reason, if_locked
+  → a single tracked replace_text; write result plus {"suggestion_id", "deleted", "inserted"}
+resolve_suggestion: document_id, suggestion_id (from list_reviews), action ("accept"/"reject"),
+  reason, if_locked. Only that suggestion's markup is removed; everything else stays protected.
 add_draft_comment: document_id, find, comment, reason → write result plus {"comment_id"}
 resolve_draft_comment: document_id, comment_id, disposition (open, accepted,
   rejected, completed, deferred, duplicate), reason
 ```
-Other people's draft comments can't be removed or reworded by any write; changing the disposition is how one is resolved.
+A draft comment that has no `id` (for example one seeded by another tool) is resolved with the `resolve_comment` operation of `edit_document`, by the comment element's handle.
 
 #### get_document_bundle
 Download document with all dependencies as ZIP.
@@ -583,8 +638,9 @@ Use the search tool with query "installation" and folder "master"
 ### Update a topic as a unit of work
 ```
 1. begin_work with a title and intent (and the ticket, if there is one)
-2. checkout_document to lock the topic and read its current content
-3. update_document_content with the new content and a specific reason
+2. read_document (or find_in_document) to see the part to change, with handles
+3. edit_document with atomic operations on those handles and a specific reason
+   (pass targets to confine it; set track_changes to propose the change instead)
 4. update_metadata to set status "in_review", with a reason
 5. finish_work with a summary; the report lists every commit and anything skipped
 ```
