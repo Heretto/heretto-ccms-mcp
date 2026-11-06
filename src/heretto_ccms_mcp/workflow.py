@@ -149,6 +149,30 @@ def build_workflow_settings(config: PolicyConfig) -> WorkflowSettings:
     )
 
 
+def _scope_targets(targets: Any) -> list[Target]:
+    """Validate a list of scope targets and build Target objects (handles
+    aren't resolved here; apply_operations does that against the document)."""
+    if not isinstance(targets, list) or not 1 <= len(targets) <= MAX_SCOPE_TARGETS:
+        raise ContentError(
+            f"targets must list 1 to {MAX_SCOPE_TARGETS} elements or attributes"
+        )
+    built = []
+    for target in targets:
+        if not isinstance(target, dict) or set(target) - {"handle", "attribute"}:
+            raise ContentError(
+                'Each target is {"handle": "e12"} or {"handle": "e12", '
+                '"attribute": "name"}'
+            )
+        handle = target.get("handle")
+        if not isinstance(handle, str) or not handle:
+            raise ContentError("Each scope target needs a handle such as e12")
+        attribute = target.get("attribute")
+        if attribute is not None and not ATTRIBUTE_NAME.match(str(attribute)):
+            raise ContentError(f"{attribute!r} isn't a valid attribute name")
+        built.append(Target(handle, attribute))
+    return built
+
+
 class WorkError(RuntimeError):
     """A workflow tool was used out of order, e.g. writing without begin_work."""
 
@@ -604,10 +628,7 @@ class WorkManager:
             raise ContentError(
                 f"The scope's reason is too long (over {MAX_SCOPE_REASON} characters)"
             )
-        if not isinstance(targets, list) or not 1 <= len(targets) <= MAX_SCOPE_TARGETS:
-            raise ContentError(
-                f"targets must list 1 to {MAX_SCOPE_TARGETS} elements or attributes"
-            )
+        _scope_targets(targets)  # validate shape before locking
         info = await self._document(document_id)
         await self.client.authorize("update_document_content", document_id)
         session = await self.documents.session(document_id)
@@ -615,7 +636,7 @@ class WorkManager:
         each = max(1000, SCOPE_LIMIT // len(targets))
         for target in targets:
             if not isinstance(target, dict) or set(target) - {"handle", "attribute"}:
-                raise ContentError(
+                raise ContentError(  # pragma: no cover - checked by _scope_targets
                     'Each target is {"handle": "e12"} or {"handle": "e12", '
                     '"attribute": "name"}'
                 )
@@ -657,26 +678,42 @@ class WorkManager:
     async def edit_document(
         self,
         document_id: str,
-        scope_id: str,
         operations: list,
         reason: str,
+        scope_id: Optional[str] = None,
+        targets: Optional[list] = None,
         track_changes: bool = False,
         if_locked: Optional[str] = None,
     ) -> dict:
-        """Apply atomic operations inside a declared scope, as one commit."""
+        """Apply atomic operations as one commit. Optionally confined to a
+        scope, given inline as ``targets`` or by ``scope_id`` from
+        declare_scope; without either, the operations aren't confined."""
         self._require_work()
-        scope = self._scopes.get(scope_id)
-        if scope is None:
-            raise ContentError(
-                f"Unknown scope {scope_id!r}; declare_scope first (scopes end with the "
-                "unit of work)"
-            )
-        if scope.document_id != document_id:
-            raise ContentError(f"Scope {scope_id} is for document {scope.document_id}")
         reason = _require_reason(reason)
-        message = f"{reason}\n\nScope: {scope.reason}"
-        if len(message) > 4000:
-            message = message[:3999] + "…"
+        message = reason
+        if scope_id is not None:
+            scope = self._scopes.get(scope_id)
+            if scope is None:
+                raise ContentError(
+                    f"Unknown scope {scope_id!r}; declare_scope first (scopes end with "
+                    "the unit of work)"
+                )
+            if scope.document_id != document_id:
+                raise ContentError(
+                    f"Scope {scope_id} is for document {scope.document_id}"
+                )
+            if targets is not None:
+                raise ContentError("Give either scope_id or targets, not both")
+            message = f"{reason}\n\nScope: {scope.reason}"[:4000]
+        elif targets is not None:
+            scope = Scope(
+                f"inline-{uuid.uuid4().hex[:8]}",
+                document_id,
+                reason,
+                _scope_targets(targets),
+            )
+        else:
+            scope = Scope(f"open-{uuid.uuid4().hex[:8]}", document_id, reason, None)
 
         rewrites: dict = {}
 
@@ -699,9 +736,21 @@ class WorkManager:
         session = self.sessions.current(document_id)
         if session is None:
             return {**result, "track_changes": track_changes}
+        # Show what changed: the declared scope's targets, or (open/inline
+        # scope) the elements the operations named and any they created.
+        if scope.targets is not None:
+            report_targets = scope.targets
+        else:
+            handles, seen = [], set()
+            for r in result.get("operations", []):
+                for handle in (r.get("target"), r.get("handle")):
+                    if handle and handle not in seen:
+                        seen.add(handle)
+                        handles.append(Target(handle))
+            report_targets = handles
         updated = []
-        each = max(1000, SCOPE_LIMIT // len(scope.targets))
-        for target in scope.targets:
+        each = max(1000, SCOPE_LIMIT // max(1, len(report_targets)))
+        for target in report_targets:
             try:
                 element = session.element(target.handle)
             except ContentError:
@@ -719,6 +768,7 @@ class WorkManager:
             "edit",
             document_id=document_id,
             scope_id=scope_id,
+            confined=scope.targets is not None,
             track_changes=track_changes,
             rewrites_document=rewrites.get("root", False),
             operations=[

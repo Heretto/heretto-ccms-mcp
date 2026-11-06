@@ -513,14 +513,14 @@ TOOLS: list[types.Tool] = [
     types.Tool(
         name="declare_scope",
         description=(
-            "Before editing an XML document, declare what you're about to change "
-            "and why: elements (each covers everything inside it, and inserting "
-            "next to it) or single attributes, by handle. Returns a scope_id for "
-            "edit_document, which refuses changes outside the scope, and the "
-            "current content of each target with fresh handles. Keep scopes as "
-            "small as the change: the step you're fixing, not the whole topic. "
-            "The reason goes into the work report and the commit. To rewrite a "
-            "whole document, scope its root element and say why"
+            "Optional. Reserve a change scope spanning several edit_document "
+            "calls that share one intent, and see the current content of each "
+            "target. For a single edit_document call, pass targets to it directly "
+            "instead. Declares what you're about to change and why: elements "
+            "(each covers everything inside it, and inserting next to it) or "
+            "single attributes, by handle. Returns a scope_id that edit_document "
+            "accepts and refuses changes outside. Keep scopes as small as the "
+            "change. The reason goes into the work report and the commit"
         ),
         inputSchema={
             "type": "object",
@@ -560,13 +560,16 @@ TOOLS: list[types.Tool] = [
         name="edit_document",
         description=(
             "Change an XML document with atomic operations on elements named by "
-            "handle, inside a scope from declare_scope. All operations apply "
-            "together, or none do, as one commit. With track_changes, each "
-            "operation becomes a suggestion reviewers accept or reject in Heretto "
-            "(listed by list_reviews); without it, the change is made directly. "
-            "Heretto's editor can't resolve tracked attribute changes, so make "
-            "those untracked unless a reviewer will use resolve_suggestion. "
-            "Everything not targeted stays exactly as it was. Operations:\n"
+            "handle (from read_document or find_in_document). All operations apply "
+            "together, or none do, as one commit; everything not targeted stays "
+            "exactly as it was. With track_changes, each operation becomes a "
+            "suggestion reviewers accept or reject in Heretto (listed by "
+            "list_reviews); without it, the change is made directly. Heretto's "
+            "editor can't resolve tracked attribute changes, so make those "
+            "untracked unless a reviewer will use resolve_suggestion. "
+            "To confine the edit, optionally pass targets (the elements, or single "
+            "attributes, you intend to change): operations outside them are then "
+            "refused. Operations:\n"
             "- insert_element {target, position: before|after|first_child|"
             "last_child, xml}: one new element\n"
             "- replace_element {target, xml}; replace_content {target, xml}: the "
@@ -580,7 +583,7 @@ TOOLS: list[types.Tool] = [
             "- set_attribute {target, name, value}; remove_attribute {target, "
             "name}\n"
             "xml and text values are plain XML and text: escape nothing extra. The "
-            "result shows each scope target's new content with handles (new "
+            "result shows the changed elements' new content with handles (new "
             "elements get new handles)"
         ),
         inputSchema={
@@ -590,9 +593,26 @@ TOOLS: list[types.Tool] = [
                     "type": "string",
                     "description": "The UUID of the document",
                 },
+                "targets": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "handle": {"type": "string", "maxLength": 20},
+                            "attribute": {"type": "string", "maxLength": 100},
+                        },
+                        "required": ["handle"],
+                        "additionalProperties": False,
+                    },
+                    "description": (
+                        "Optional: confine the edit to these elements (or single "
+                        "attributes). Operations outside them are refused"
+                    ),
+                },
                 "scope_id": {
                     "type": "string",
-                    "description": "From declare_scope",
+                    "description": "Optional: a scope from declare_scope (instead of targets)",
                 },
                 "operations": {
                     "type": "array",
@@ -629,7 +649,7 @@ TOOLS: list[types.Tool] = [
                 },
                 **WRITE_PROPERTIES,
             },
-            "required": ["document_id", "scope_id", "operations", "reason"],
+            "required": ["document_id", "operations", "reason"],
         },
     ),
     types.Tool(
@@ -1531,9 +1551,10 @@ async def _dispatch(
         return _json(
             await _require_manager().edit_document(
                 arguments["document_id"],
-                arguments["scope_id"],
                 arguments["operations"],
                 arguments["reason"],
+                scope_id=arguments.get("scope_id"),
+                targets=arguments.get("targets"),
                 track_changes=arguments.get("track_changes", False),
                 if_locked=arguments.get("if_locked"),
             )
@@ -1810,16 +1831,17 @@ MAKING CHANGES (when writes are allowed):
 2. New documents: create_document. Existing XML documents are never rewritten
    whole. Instead:
    a. read_document or find_in_document to see the part you'll change;
-   b. declare_scope with the handles of exactly what you'll change (an element
-      covers everything in it; an attribute target covers just that attribute)
-      and why;
-   c. edit_document with atomic operations inside that scope (insert, replace,
-      remove, move or rename an element; insert, remove or replace text; set
-      or remove an attribute). Set track_changes to make them suggestions for
-      review instead of direct changes;
-   d. check the updated content it returns; re-read only that part.
-   To rewrite a document completely, scope its root element and say why.
-   Other text files: update_document_content. Metadata: update_metadata.
+   b. edit_document with atomic operations on elements by handle (insert,
+      replace, remove, move or rename an element; insert, remove or replace
+      text; set or remove an attribute), and a reason. Set track_changes to
+      make them suggestions for review instead of direct changes. To guard
+      against changing more than you mean to, pass targets (the elements or
+      attributes you intend to change); edits outside them are refused. For
+      several edits that share one intent, declare_scope once and pass its
+      scope_id instead;
+   c. check the updated content it returns; re-read only that part.
+   To rewrite a document completely, target (or scope) its root element and
+   say why. Other text files: update_document_content. Metadata: update_metadata.
 3. Every write needs a reason: why you made this change, for the reviewer. It
    becomes the commit message in the document's history. Be specific.
 4. Each write is committed on its own by default. Only use begin_change /

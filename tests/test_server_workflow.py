@@ -952,3 +952,121 @@ async def test_replace_file_doesnt_rewrite_xml_documents(tools, fake, uploads):
     )
     assert "edit_document" in result["error"]
     assert fake.docs[doc].content == TOPIC
+
+
+# Optional and inline scope on edit_document
+
+
+async def test_edit_without_a_scope_just_applies(tools, fake):
+    doc = fake.add_doc(fake.add_folder(), "t.dita", content=TOPIC)
+    await tools("begin_work", title="t", intent="i")
+    result = await tools(
+        "edit_document",
+        document_id=doc,
+        operations=[
+            {
+                "op": "replace_text",
+                "target": "e6",
+                "find": "three",
+                "replace_with": "five",
+            }
+        ],
+        reason="Firmware 2 timings",
+    )
+    assert result["status"] == "committed"
+    assert result["updated"][0]["handle"] == "e6"
+    assert fake.docs[doc].content == TOPIC.replace(b"three", b"five")
+
+
+async def test_inline_targets_confine_the_edit(tools, fake):
+    doc = fake.add_doc(fake.add_folder(), "t.dita", content=TOPIC)
+    await tools("begin_work", title="t", intent="i")
+    result = await tools(
+        "edit_document",
+        document_id=doc,
+        targets=[{"handle": "e5"}],
+        operations=[
+            {
+                "op": "replace_text",
+                "target": "e6",
+                "find": "three",
+                "replace_with": "five",
+            },
+            {"op": "remove_element", "target": "e7"},
+        ],
+        reason="r",
+    )
+    assert "outside the declared scope" in result["error"]
+    assert fake.docs[doc].content == TOPIC
+    ok = await tools(
+        "edit_document",
+        document_id=doc,
+        targets=[{"handle": "e5"}],
+        operations=[
+            {
+                "op": "replace_text",
+                "target": "e6",
+                "find": "three",
+                "replace_with": "five",
+            }
+        ],
+        reason="r",
+    )
+    assert ok["status"] == "committed"
+
+
+async def test_scope_id_and_targets_are_mutually_exclusive(tools, fake):
+    doc = fake.add_doc(fake.add_folder(), "t.dita", content=TOPIC)
+    await tools("begin_work", title="t", intent="i")
+    scope = await scoped(tools, doc, "e5")
+    result = await tools(
+        "edit_document",
+        document_id=doc,
+        scope_id=scope,
+        targets=[{"handle": "e5"}],
+        operations=[
+            {
+                "op": "replace_text",
+                "target": "e6",
+                "find": "three",
+                "replace_with": "five",
+            }
+        ],
+        reason="r",
+    )
+    assert "not both" in result["error"]
+
+
+async def test_edit_audit_records_whether_it_was_confined(tools, fake, tmp_path):
+    doc = fake.add_doc(fake.add_folder(), "t.dita", content=TOPIC)
+    work = await tools("begin_work", title="t", intent="i")
+    await tools(
+        "edit_document",
+        document_id=doc,
+        operations=[
+            {
+                "op": "set_attribute",
+                "target": "e6",
+                "name": "importance",
+                "value": "high",
+            }
+        ],
+        reason="open",
+    )
+    await tools(
+        "edit_document",
+        document_id=doc,
+        targets=[{"handle": "e7"}],
+        operations=[
+            {
+                "op": "set_attribute",
+                "target": "e7",
+                "name": "importance",
+                "value": "low",
+            }
+        ],
+        reason="confined",
+    )
+    log = (tmp_path / "work" / f"{work['work_id']}.jsonl").read_text()
+    edits = [json.loads(line) for line in log.splitlines() if '"event": "edit"' in line]
+    assert [e["confined"] for e in edits] == [False, True]

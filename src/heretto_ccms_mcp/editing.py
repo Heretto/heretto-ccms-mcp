@@ -10,7 +10,7 @@ uses; if any operation fails, none is applied.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 from .content import ContentError
@@ -80,7 +80,9 @@ class Scope:
     id: str
     document_id: str
     reason: str
-    targets: list[Target] = field(default_factory=list)
+    # None means an open scope: operations aren't confined to named elements
+    # (they're still checked for everything else). A list confines them.
+    targets: Optional[list[Target]] = None
 
 
 def _check_name(name: Any, what: str) -> str:
@@ -202,6 +204,8 @@ class _Editor:
         return resolved
 
     def _covers(self, element: Element, attribute: Optional[str] = None) -> bool:
+        if self.scope.targets is None:  # open scope: nothing is out of bounds
+            return True
         for scoped, scoped_attribute in self._scope_elements():
             if scoped_attribute is None:
                 node: Optional[Node] = element
