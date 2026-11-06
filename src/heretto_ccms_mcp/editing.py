@@ -27,6 +27,8 @@ from .tracking import (
 from .xmltree import (
     PI,
     Attr,
+    CData,
+    Comment,
     Element,
     Node,
     Text,
@@ -113,6 +115,41 @@ def _one_element(xml: Any) -> Element:
     return nodes[0]
 
 
+def _blank(node: Node) -> bool:
+    return isinstance(node, Text) and not node.value.strip()
+
+
+def _pair(old: list[Node], new: list[Node]) -> Optional[list[tuple]]:
+    """Old and new content matched node for node (text with text, elements
+    with elements of the same name, identical comments), or None. Text-only
+    content always pairs; blank text between elements is ignored if that's
+    what it takes."""
+    old_text = [n for n in old if isinstance(n, Text)]
+    if all(isinstance(n, Text) for n in [*old, *new]) and len(old_text) <= 1:
+        value = "".join(n.value for n in new)
+        if not old_text:
+            return [(None, Text(value))] if value else []
+        return [(old_text[0], Text(value))]
+
+    def matches(a: list[Node], b: list[Node]) -> bool:
+        return len(a) == len(b) and all(
+            (isinstance(x, Text) and isinstance(y, Text))
+            or (isinstance(x, Element) and isinstance(y, Element) and x.name == y.name)
+            or (isinstance(x, Comment) and isinstance(y, Comment) and x.raw == y.raw)
+            or (isinstance(x, CData) and isinstance(y, CData) and x.value == y.value)
+            for x, y in zip(a, b)
+        )
+
+    if matches(old, new):
+        return list(zip(old, new))
+    if not any(isinstance(n, Text) and n.value.strip() for n in [*old, *new]):
+        a = [n for n in old if not _blank(n)]
+        b = [n for n in new if not _blank(n)]
+        if matches(a, b):
+            return list(zip(a, b))
+    return None
+
+
 def _split_words(old: str, new: str) -> tuple[str, str, str, str]:
     """Common prefix, removed middle, added middle, common suffix (by word)."""
     a, b = _TOKENS.findall(old), _TOKENS.findall(new)
@@ -142,15 +179,18 @@ class _Editor:
     # Scope
 
     def _scope_elements(self) -> list[tuple[Element, Optional[str]]]:
-        resolved = []
+        """The scope's targets that still exist. Targets someone else changed
+        no longer cover anything; if none is left, the scope can't be used."""
+        resolved, problem = [], None
         for target in self.scope.targets:
             try:
                 resolved.append((self.session.element(target.handle), target.attribute))
             except ContentError as e:
-                raise ScopeError(
-                    f"Scope target {target.describe()} can't be used: {e} Declare a "
-                    "new scope."
-                ) from None
+                problem = problem or f"{target.describe()}: {e}"
+        if not resolved:
+            raise ScopeError(
+                f"The scope can't be used ({problem}). Declare a new scope."
+            )
         return resolved
 
     def _covers(self, element: Element, attribute: Optional[str] = None) -> bool:
@@ -285,6 +325,12 @@ class _Editor:
         if not self.track:
             self._not_inside_others(target)
             self._holds_no_others(target)
+        elif new.name == target.name:
+            # Tracked in place, as the editor would: attribute and content
+            # changes. A second copy of the element could make the document
+            # invalid (two titles, say) until the change is resolved.
+            self._replace_element_tracked(target, new)
+            return {"element": target}
         parent = target.parent
         self.mutator.insert_node(parent, new, target)
         self.mutator.remove_node(target)
@@ -302,14 +348,46 @@ class _Editor:
             for node in nodes:
                 self.plain.insert_node(target, node)
             return {}
-        old = list(target.children)
-        first = old[0] if old else None
-        for node in nodes:
-            self.mutator.insert_node(target, node, first)
-        for child in old:
-            if child.parent is target and not isinstance(child, PI):
-                self.mutator.remove_node(child)
+        self._replace_children_tracked(target, nodes)
         return {}
+
+    def _replace_element_tracked(self, target: Element, new: Element) -> None:
+        """Mark ``target`` changed to look like ``new`` (same name)."""
+        for attr in new.attrs:
+            if attr.name != "class" and target.get(attr.name) != attr.value:
+                self.mutator.set_attribute(target, attr.name, attr.value)
+        names = {a.name for a in new.attrs}
+        for attr in list(target.attrs):
+            if attr.name != "class" and attr.name not in names:
+                self.mutator.remove_attribute(target, attr.name)
+        children = list(new.children)
+        for child in children:
+            new.remove(child)
+        self._replace_children_tracked(target, children)
+
+    def _replace_children_tracked(self, target: Element, nodes: list[Node]) -> None:
+        """Mark the element's content replaced by ``nodes``, as precisely as
+        possible: matching child elements are compared one by one, and text
+        word by word; anything else is marked deleted and inserted whole.
+        Review markup already in the element stays where it is."""
+        old = [n for n in target.children if not isinstance(n, PI)]
+        pairs = _pair(old, nodes)
+        if pairs is None:
+            first = target.children[0] if target.children else None
+            for node in nodes:
+                self.mutator.insert_node(target, node, first)
+            for child in old:
+                if child.parent is target:
+                    self.mutator.remove_node(child)
+            return
+        for before, after in pairs:
+            if before is None:
+                self.mutator.insert_node(target, after)
+            elif isinstance(before, Element):
+                self._replace_element_tracked(before, after)
+            elif isinstance(before, Text) and before.value != after.value:
+                head, removed, added, _ = _split_words(before.value, after.value)
+                self._tracked_replace(before, len(head), removed, added)
 
     def remove_element(self, op: dict) -> dict:
         target = self._element(op)

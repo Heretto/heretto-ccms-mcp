@@ -1,0 +1,256 @@
+"""Reading by handle, scoped atomic edits and tracked changes against a live
+Heretto, which normalizes what it stores and validates the result."""
+
+import pytest
+
+from heretto_ccms_mcp.tracking import change_ids, resolve
+from heretto_ccms_mcp.xmltree import parse, serialize
+
+from .harness import ToolError
+
+TASK = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    '<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">\n'
+    '<task id="calibrate"><title>Calibrating the meter</title>'
+    "<shortdesc>Calibrate the meter after installing it.</shortdesc><taskbody>"
+    "<steps><step><cmd>Press <uicontrol>CAL</uicontrol> for three seconds.</cmd>"
+    '</step><step importance="optional"><cmd>Wait for the display.</cmd></step>'
+    "<step><cmd>Press <uicontrol>CAL</uicontrol> again.</cmd></step></steps>"
+    "</taskbody></task>"
+).encode()
+
+
+async def handle(tools, doc_id, xpath):
+    found = await tools.call("find_in_document", document_id=doc_id, xpath=xpath)
+    (match,) = found["matches"]
+    return match["handle"]
+
+
+async def edit(tools, doc_id, scope_id, operations, track=False, reason="Integration"):
+    return await tools.call(
+        "edit_document",
+        document_id=doc_id,
+        scope_id=scope_id,
+        operations=operations,
+        reason=reason,
+        track_changes=track,
+    )
+
+
+async def test_scoped_edits_round_trip(sandbox, tools):
+    doc_id = await sandbox.client.create_document(sandbox.folder_id, "cal.dita", TASK)
+    await tools.call("begin_work", title="Calibration steps", intent="test")
+    whole = await tools.call("read_document", document_id=doc_id)
+    assert 'mcp:h="e1"' in whole["content"] and "class=" not in whole["content"]
+    steps = await handle(tools, doc_id, "//steps")
+    second = await handle(tools, doc_id, "//step[2]")
+    scope = await tools.call(
+        "declare_scope",
+        document_id=doc_id,
+        targets=[{"handle": steps}],
+        reason="Firmware 2 changed the calibration steps",
+    )
+    first = await edit(
+        tools,
+        doc_id,
+        scope["scope_id"],
+        [
+            {
+                "op": "replace_text",
+                "target": steps,
+                "find": "three",
+                "replace_with": "five",
+            },
+            {
+                "op": "insert_element",
+                "target": second,
+                "position": "after",
+                "xml": "<step><cmd>Note the reading.</cmd></step>",
+            },
+            {
+                "op": "set_attribute",
+                "target": second,
+                "name": "importance",
+                "value": "required",
+            },
+        ],
+    )
+    assert first["status"] == "committed"
+    assert first["validation"]["is_valid"] is True, first["validation"]
+    new_step = first["operations"][1]["handle"]
+    # Heretto normalized the stored content (class attributes); handles still
+    # work, including the new element's.
+    stored = await sandbox.client.get_document_content(doc_id)
+    assert b'class="- topic/li task/step "' in stored
+    second_edit = await edit(
+        tools,
+        doc_id,
+        scope["scope_id"],
+        [
+            {
+                "op": "replace_text",
+                "target": new_step,
+                "find": "Note",
+                "replace_with": "Write down",
+            }
+        ],
+    )
+    assert second_edit["status"] == "committed"
+    part = await tools.call("read_document", document_id=doc_id, handle=new_step)
+    assert ">Write down the reading.</cmd></step>" in part["content"]
+    report = await tools.call("finish_work", summary="Done")
+    assert report["scopes"][0]["reason"] == "Firmware 2 changed the calibration steps"
+    after = (await sandbox.client.get_document_content(doc_id)).decode()
+    assert "for five seconds" in after and 'importance="required"' in after
+    # Untouched parts are as they were (apart from Heretto's own class attributes).
+    assert "<shortdesc" in after and "Calibrate the meter after installing it." in after
+
+
+async def test_tracked_edits_round_trip(sandbox, tools):
+    doc_id = await sandbox.client.create_document(sandbox.folder_id, "track.dita", TASK)
+    await tools.call("begin_work", title="Suggest calibration changes", intent="test")
+    root = await handle(tools, doc_id, "/task")
+    title = await handle(tools, doc_id, "//title")
+    first = await handle(tools, doc_id, "//step[1]")
+    second = await handle(tools, doc_id, "//step[2]")
+    third = await handle(tools, doc_id, "//step[3]")
+    scope = await tools.call(
+        "declare_scope",
+        document_id=doc_id,
+        targets=[{"handle": root}],
+        reason="Suggestions for the SME",
+    )
+    result = await edit(
+        tools,
+        doc_id,
+        scope["scope_id"],
+        [
+            {
+                "op": "replace_text",
+                "target": first,
+                "find": "three",
+                "replace_with": "five",
+            },
+            {"op": "remove_element", "target": third},
+            {
+                "op": "set_attribute",
+                "target": second,
+                "name": "importance",
+                "value": "required",
+            },
+            {
+                "op": "replace_element",
+                "target": title,
+                "xml": "<title>Calibrate the meter</title>",
+            },
+            {"op": "move_element", "target": second, "to": first, "position": "before"},
+        ],
+        track=True,
+        reason="Firmware 2 timings, for review",
+    )
+    assert result["validation"]["is_valid"] is True, result["validation"]
+    ids = [i for r in result["operations"] for i in r["suggestion_ids"]]
+    assert len(ids) == 5
+    listed = await tools.call("list_reviews", document_id=doc_id)
+    kinds = {r["type"] for r in listed["reviews"]}
+    assert {
+        "insertion",
+        "deletion",
+        "attribute changed",
+        "moved from",
+        "moved to",
+    } <= kinds
+    stored = (await sandbox.client.get_document_content(doc_id)).decode()
+
+    # Accepting everything gives the untracked result; rejecting restores the
+    # original.
+    accepted, rejected = parse(stored), parse(stored)
+    for id_ in change_ids(accepted.root):
+        resolve(accepted.root, id_, accept=True)
+    for id_ in change_ids(rejected.root):
+        resolve(rejected.root, id_, accept=False)
+    assert "Press CAL again" not in serialize(accepted)
+    assert serialize(rejected).count("Press <uicontrol") == 2
+
+    # Resolve through the tools: Heretto stores and validates the results.
+    for id_ in ids:
+        resolved = await tools.call(
+            "resolve_suggestion",
+            document_id=doc_id,
+            suggestion_id=id_,
+            action="accept" if id_ != ids[1] else "reject",
+            reason="Reviewed",
+        )
+        assert resolved["validation"]["is_valid"] is True
+    await tools.call("finish_work", summary="Resolved")
+    final = (await sandbox.client.get_document_content(doc_id)).decode()
+    assert "ezd-review" not in final
+    assert "Calibrate the meter</title>" in final and "five seconds" in final
+    assert "Press <uicontrol" in final and "again." in final  # the removal was rejected
+    assert final.index("Wait for the display") < final.index("five seconds")
+
+
+async def test_other_peoples_changes_make_handles_stale(sandbox, tools):
+    doc_id = await sandbox.client.create_document(sandbox.folder_id, "stale.dita", TASK)
+    await tools.call("begin_work", title="Stale handles", intent="test")
+    cmd = await handle(tools, doc_id, "//step[1]/cmd")
+    other = await handle(tools, doc_id, "//step[2]/cmd")
+    scope = await tools.call(
+        "declare_scope",
+        document_id=doc_id,
+        targets=[{"handle": cmd}, {"handle": other}],
+        reason="Reword",
+    )
+    # Someone else changes the first step meanwhile.
+    changed = TASK.replace(b"three seconds", b"four seconds")
+    await sandbox.client.add_lock(doc_id)
+    await sandbox.client.update_document_content(doc_id, changed, "application/xml")
+    await sandbox.client.remove_lock(doc_id)
+    with pytest.raises(ToolError, match="changed by someone else"):
+        await edit(
+            tools,
+            doc_id,
+            scope["scope_id"],
+            [
+                {
+                    "op": "replace_text",
+                    "target": cmd,
+                    "find": "four",
+                    "replace_with": "five",
+                }
+            ],
+        )
+    # The untouched step's handle still works.
+    result = await edit(
+        tools,
+        doc_id,
+        scope["scope_id"],
+        [{"op": "insert_text", "target": other, "text": " It beeps.", "at": "end"}],
+    )
+    assert result["status"] == "committed"
+    await tools.call("finish_work", summary="Done")
+
+
+async def test_large_documents_are_outlined_and_searchable(sandbox, tools):
+    rows = "".join(
+        f"<strow><stentry>E{n:02}</stentry><stentry>Error number {n}</stentry></strow>"
+        for n in range(400)
+    )
+    content = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">\n'
+        f'<reference id="codes"><title>Error codes</title><refbody><simpletable>{rows}'
+        "</simpletable></refbody></reference>"
+    ).encode()
+    doc_id = await sandbox.client.create_document(
+        sandbox.folder_id, "codes.dita", content
+    )
+    outline = await tools.call("read_document", document_id=doc_id, max_characters=5000)
+    assert len(outline["content"]) <= 5000 and "note" in outline
+    found = await tools.call(
+        "find_in_document", document_id=doc_id, text="Error number 237"
+    )
+    (match,) = found["matches"]
+    assert match["element"] == "stentry" and match["path"].endswith(
+        "strow[238]/stentry[2]"
+    )

@@ -158,4 +158,5 @@ def tools(monkeypatch, live_client, live_settings, work_manager) -> Tools:
     monkeypatch.setattr(server_module, "client", live_client)
     monkeypatch.setattr(server_module, "settings", live_settings)
     monkeypatch.setattr(server_module, "manager", work_manager)
+    monkeypatch.setattr(server_module, "documents", work_manager.documents)
     return Tools(server_module)

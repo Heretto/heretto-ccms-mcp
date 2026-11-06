@@ -41,21 +41,41 @@ async def test_reviews_are_listed_and_kept(sandbox, tools):
     ]
 
     await tools.call("begin_work", title="Reword", intent="integration test")
-    stripped = original.decode().split("<p>")[0] + (
-        "<p>Press ZERO for five seconds.</p></body></topic>"
+    p = (await tools.call("find_in_document", document_id=doc_id, xpath="//p"))[
+        "matches"
+    ][0]
+    scope = await tools.call(
+        "declare_scope",
+        document_id=doc_id,
+        targets=[{"handle": p["handle"]}],
+        reason="Reword the step",
     )
-    with pytest.raises(ToolError, match="comment by reviewer@example.com on 'ZERO'"):
+    with pytest.raises(ToolError, match="reviewer@example.com"):
         await tools.call(
-            "update_document_content",
+            "edit_document",
             document_id=doc_id,
-            content=stripped,
+            scope_id=scope["scope_id"],
+            operations=[
+                {
+                    "op": "replace_content",
+                    "target": p["handle"],
+                    "xml": "Press ZERO for five seconds.",
+                }
+            ],
             reason="Simplify",
         )
-    kept = original.decode().replace("Press ", "Hold ")
     result = await tools.call(
-        "update_document_content",
+        "edit_document",
         document_id=doc_id,
-        content=kept,
+        scope_id=scope["scope_id"],
+        operations=[
+            {
+                "op": "replace_text",
+                "target": p["handle"],
+                "find": "Press ",
+                "replace_with": "Hold ",
+            }
+        ],
         reason="Reword the step, keeping the review",
     )
     await tools.call("finish_work", summary="Reworded")

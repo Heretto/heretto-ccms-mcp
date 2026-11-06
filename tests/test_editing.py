@@ -478,10 +478,8 @@ def test_tracked_operations():
     assert "<?ins?><step><cmd>Read it.</cmd></step><?end?>" in s
     assert "<?del?><step><cmd>Press CAL again.</cmd></step><?end?>" in s
     assert "ct-att-update" in out and "prev-value='optional'" in out
-    assert (
-        "<?ins?><title>Calibrate</title><?end?><?del?><title>Calibrating</title><?end?>"
-        in s
-    )
+    # Same element: tracked in place, so the task never has two titles.
+    assert "<title><?ins?>Calibrate<?end?><?del?>Calibrating<?end?></title>" in s
     assert (
         "<shortdesc><?ins?>Calibrate <b>yearly</b>.<?end?><?del?>Calibrate the meter.<?end?></shortdesc>"
         in s
@@ -500,3 +498,105 @@ def test_tracked_rename_is_refused():
             "e3",
             track=True,
         )
+
+
+def test_tracked_replacement_by_a_different_element_inserts_and_deletes():
+    out, _, _ = run(
+        [
+            {
+                "op": "replace_element",
+                "target": "e3",
+                "xml": "<abstract>About it.</abstract>",
+            }
+        ],
+        "e1",
+        track=True,
+    )
+    assert (
+        "<?ins?><abstract>About it.</abstract><?end?><?del?><shortdesc>Calibrate the "
+        "meter.</shortdesc><?end?>" in short(out)
+    )
+
+
+def test_tracked_replacement_changes_attributes_in_place():
+    out, _, _ = run(
+        [
+            {
+                "op": "replace_element",
+                "target": "e9",
+                "xml": '<step audience="admin"><cmd>Wait for the display.</cmd></step>',
+            }
+        ],
+        "e5",
+        track=True,
+    )
+    assert "ct-att-ins" in out and "att-name='audience'" in out
+    assert "ct-att-del" in out and "prev-value='optional'" in out
+    assert "Wait for the display." in out and "<?ins?>" not in short(out)
+
+
+def test_a_stale_scope_target_leaves_the_others_usable():
+    session = DocSession(TASK)
+    session.sync(TASK.replace(b"Wait for the display.", b"Wait."))
+    edited, _ = apply_operations(
+        session,
+        scope("e10", "e12"),
+        [{"op": "insert_text", "target": "e12", "text": "!", "at": "end"}],
+        track=False,
+        account=ME,
+    )
+    assert "Press CAL again.!" in serialize(edited.doc)
+    with pytest.raises(StaleHandle):
+        apply_operations(
+            session,
+            scope("e10", "e12"),
+            [{"op": "insert_text", "target": "e10", "text": "!", "at": "end"}],
+            track=False,
+            account=ME,
+        )
+    with pytest.raises(ScopeError, match="can't be used"):
+        apply_operations(
+            session,
+            scope("e10"),
+            [{"op": "insert_text", "target": "e12", "text": "!", "at": "end"}],
+            track=False,
+            account=ME,
+        )
+
+
+def test_tracked_rewrite_of_an_element_marks_only_what_changed():
+    out, _, _ = run(
+        [
+            {
+                "op": "replace_element",
+                "target": "e6",
+                "xml": "<step><cmd>Press <uicontrol>CAL</uicontrol> for five seconds.</cmd>"
+                "<info>It beeps.</info></step>",
+            }
+        ],
+        "e5",
+        track=True,
+    )
+    # The step gained an <info>, so its content is marked whole: the old cmd
+    # deleted and the new cmd and info inserted.
+    assert (
+        "<step><?ins?><cmd>Press <uicontrol>CAL</uicontrol> for five seconds.</cmd>"
+        in short(out)
+    )
+    assert "<info>It beeps.</info><?end?><?del?><cmd>Press" in short(out)
+
+
+def test_tracked_rewrite_with_the_same_structure_marks_only_words():
+    out, _, _ = run(
+        [
+            {
+                "op": "replace_element",
+                "target": "e6",
+                "xml": "<step><cmd>Press <uicontrol>CAL</uicontrol> for five seconds.</cmd></step>",
+            }
+        ],
+        "e5",
+        track=True,
+    )
+    assert short(out).count("<?") == 4  # one insertion and one deletion
+    assert "for <?ins?>five<?end?><?del?>three<?end?> seconds." in short(out)
