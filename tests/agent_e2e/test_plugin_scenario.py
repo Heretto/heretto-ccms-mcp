@@ -70,13 +70,8 @@ class PluginRun(Run):
         return command
 
     def environment(self, role: str) -> dict[str, str]:
-        # The plugin's server inherits this, and refuses unknown HERETTO_ names
-        # such as the harness's own settings.
-        inherited = {
-            k: v for k, v in os.environ.items() if not k.startswith("HERETTO_")
-        }
         return {
-            **inherited,
+            **super().environment(role),
             "HERETTO_ENV_FILE": str(self.dir / f"{role}.env"),
             "DITA_PLUGIN_PYTHON": sys.executable,
             "PYTHONPATH": str(REPO_ROOT / "src"),

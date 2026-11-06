@@ -206,7 +206,9 @@ class Run:
         return command
 
     def environment(self, role: str) -> dict[str, str]:
-        return dict(os.environ)
+        # The server refuses unknown HERETTO_ names, such as the harness's own
+        # settings, and it inherits this.
+        return {k: v for k, v in os.environ.items() if not k.startswith("HERETTO_")}
 
     def parse_result(self, stdout: str) -> dict:
         try:
