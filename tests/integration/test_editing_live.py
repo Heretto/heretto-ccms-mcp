@@ -46,7 +46,7 @@ async def test_scoped_edits_round_trip(sandbox, tools):
     whole = await tools.call("read_document", document_id=doc_id)
     assert 'mcp:h="e1"' in whole["content"] and "class=" not in whole["content"]
     steps = await handle(tools, doc_id, "//steps")
-    second = await handle(tools, doc_id, "//step[2]/cmd")
+    second = await handle(tools, doc_id, "//step[2]")
     scope = await tools.call(
         "declare_scope",
         document_id=doc_id,
@@ -115,7 +115,7 @@ async def test_tracked_edits_round_trip(sandbox, tools):
     root = await handle(tools, doc_id, "/task")
     title = await handle(tools, doc_id, "//title")
     first = await handle(tools, doc_id, "//step[1]")
-    second = await handle(tools, doc_id, "//step[2]/cmd")
+    second = await handle(tools, doc_id, "//step[2]")
     third = await handle(tools, doc_id, "//step[3]")
     scope = await tools.call(
         "declare_scope",
