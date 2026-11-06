@@ -4,9 +4,9 @@ the style guide."""
 
 EDITING = """\
 To change an existing document, never rewrite it: read_document (or
-find_in_document on large documents) to see the part you need, declare_scope on
-exactly the elements or attributes you'll change with a reason, then
-edit_document with atomic operations. Re-read only the part you changed."""
+find_in_document on large documents) to see the part you need, then
+edit_document with atomic operations on elements by handle and a clear reason.
+Re-read only the part you changed."""
 
 AUTHOR = """\
 You are a technical writer working in Heretto CCMS through the heretto-ccms
