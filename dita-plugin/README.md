@@ -24,7 +24,7 @@ Create an env file with your server settings, as described in the [main README](
 
 ```bash
 export HERETTO_ENV_FILE=/path/to/agent.env
-export HERETTO_MCP_PYTHON=/path/to/python   # if the server isn't on python3's path
+export DITA_PLUGIN_PYTHON=/path/to/python   # if the server isn't on python3's path
 ```
 
 Then start Claude Code with the plugin:
@@ -55,7 +55,7 @@ When an agent calls `finish_work`, the gate checks the unit of work's audit log.
 
 ### Configuration
 
-Put settings in `.claude/heretto-dita.json` in your project, or point `HERETTO_REVIEW_GATE_CONFIG` at a file. Anything you leave out keeps its default.
+Put settings in `.claude/heretto-dita.json` in your project, or point `DITA_REVIEW_GATE_CONFIG` at a file. Anything you leave out keeps its default.
 
 ```json
 {

@@ -160,6 +160,33 @@ class Run:
         mcp = self._server_config(role, account, token, extra)
         workdir = self.dir / f"cwd-{phase}"
         workdir.mkdir()
+        started, started_at = time.time(), now()
+        done = subprocess.run(
+            self.command(prompt, mcp, role),
+            cwd=workdir,
+            capture_output=True,
+            text=True,
+            timeout=PHASE_TIMEOUT,
+            env=self.environment(role),
+        )
+        (self.dir / f"{phase}.json").write_text(done.stdout)
+        (self.dir / f"{phase}.stderr").write_text(done.stderr)
+        result = self.parse_result(done.stdout)
+        self.log.append(
+            {
+                "phase": phase,
+                "role": role,
+                "started": started_at,
+                "ended": now(),
+                "minutes": round((time.time() - started) / 60, 1),
+                "cost_usd": result.get("total_cost_usd"),
+                "turns": result.get("num_turns"),
+                "error": result.get("is_error"),
+            }
+        )
+        return result
+
+    def command(self, prompt: str, mcp: Path, role: str) -> list[str]:
         command = [
             shutil.which("claude"),
             "-p",
@@ -176,29 +203,16 @@ class Run:
         ]
         if os.environ.get("HERETTO_E2E_MODEL"):
             command += ["--model", os.environ["HERETTO_E2E_MODEL"]]
-        started, started_at = time.time(), now()
-        done = subprocess.run(
-            command, cwd=workdir, capture_output=True, text=True, timeout=PHASE_TIMEOUT
-        )
-        (self.dir / f"{phase}.json").write_text(done.stdout)
-        (self.dir / f"{phase}.stderr").write_text(done.stderr)
+        return command
+
+    def environment(self, role: str) -> dict[str, str]:
+        return dict(os.environ)
+
+    def parse_result(self, stdout: str) -> dict:
         try:
-            result = json.loads(done.stdout)
+            return json.loads(stdout)
         except json.JSONDecodeError:
-            result = {"result": done.stdout[-2000:], "is_error": True}
-        self.log.append(
-            {
-                "phase": phase,
-                "role": role,
-                "started": started_at,
-                "ended": now(),
-                "minutes": round((time.time() - started) / 60, 1),
-                "cost_usd": result.get("total_cost_usd"),
-                "turns": result.get("num_turns"),
-                "error": result.get("is_error"),
-            }
-        )
-        return result
+            return {"result": stdout[-2000:], "is_error": True}
 
     def _create_file(self, folder_id: str, name: str, content: bytes, mime: str) -> str:
         response = self.http.post(

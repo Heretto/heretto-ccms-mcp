@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${HERETTO_MCP_PYTHON:-python3}\" \"${CLAUDE_PLUGIN_ROOT}/scripts/validate_dita.py\" --hook"
+            "command": "\"${DITA_PLUGIN_PYTHON:-python3}\" \"${CLAUDE_PLUGIN_ROOT}/scripts/validate_dita.py\" --hook"
           }
         ]
       }

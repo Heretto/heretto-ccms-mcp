@@ -46,7 +46,7 @@ def run(state, command, payload, config=None, env=None):
     if config is not None:
         path = state / "gate.json"
         path.write_text(json.dumps(config))
-        full_env["HERETTO_REVIEW_GATE_CONFIG"] = str(path)
+        full_env["DITA_REVIEW_GATE_CONFIG"] = str(path)
     return subprocess.run(
         [sys.executable, str(GATE), command],
         input=json.dumps(payload),

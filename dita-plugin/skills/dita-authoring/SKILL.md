@@ -19,9 +19,11 @@ guessing. For review work, use `dita-review`.
    edit.
 4. Make the changes (see [Changing existing documents](#changing-existing-documents)).
 5. Check every write's `validation` result, and fix what it reports.
-6. Run the `heretto-dita:dita-reviewer` subagent on what you changed, and wait for
-   its verdict. Tell it what the work was for and which documents changed. If it
-   requests changes, fix them and run it again.
+6. Run the `heretto-dita:dita-reviewer` subagent, and wait for its verdict. It
+   sees only what you give it and what's stored, so give it the ticket or request
+   in full, the documents you changed, and the old text of each change, because
+   it can't see earlier versions. If it requests changes, fix them and run it
+   again. If you think a finding is outside the work, run it again and say why.
 7. `finish_work`, with a summary for a reviewer, listing anything unresolved.
 
 The plugin's gate refuses `finish_work` if content changed after the last

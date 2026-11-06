@@ -40,10 +40,10 @@ VERDICT = re.compile(r"^\W*VERDICT:\s*(APPROVED|CHANGES REQUESTED)\b", re.M | re
 
 
 def config() -> dict:
-    """Settings from HERETTO_REVIEW_GATE_CONFIG, then the working folder's
+    """Settings from DITA_REVIEW_GATE_CONFIG, then the working folder's
     .claude/heretto-dita.json, over the defaults."""
     candidates = [
-        os.environ.get("HERETTO_REVIEW_GATE_CONFIG"),
+        os.environ.get("DITA_REVIEW_GATE_CONFIG"),
         Path.cwd() / ".claude" / "heretto-dita.json",
     ]
     for candidate in candidates:
@@ -185,8 +185,8 @@ def check(payload: dict) -> dict:
         )
     return deny(
         f"The {reviewer} subagent requested changes or gave no verdict. Fix its "
-        "findings, then run it again. Its verdict must end with a line reading "
-        "VERDICT: APPROVED."
+        "findings and run it again, or run it again and explain why a finding is "
+        "outside this work. Its reply must end with the line VERDICT: APPROVED."
     )
 
 

@@ -38,6 +38,17 @@ For every change, compare it with its stated reason:
 Look beyond the diff too. Regressions come from other people and from the
 writer's own later edits.
 
+## Separate the work from what was already there
+
+A verdict is on the work under review. If you're reviewing a change, problems
+that were there before it and that it doesn't touch are real, but they aren't
+the writer's to fix in this work. List them apart, so someone can raise a ticket,
+and leave them out of the verdict. A writer who's told to stay in scope can't
+satisfy a review that demands otherwise.
+
+Reviewing a whole document or guide is different: then everything in it is in
+scope.
+
 ## Report findings
 
 Lead each with the rule ID where one applies, and be specific: the document, the
@@ -94,8 +105,8 @@ After the writer responds:
 
 ## Verdict
 
-End with a verdict for the whole review, and don't approve with caveats. If
-something needs fixing, request changes.
+End with a verdict on the work under review, and don't approve with caveats. If
+the work needs fixing, request changes.
 
 The `dita-reviewer` subagent ends its reply with `VERDICT: APPROVED` or
 `VERDICT: CHANGES REQUESTED` on the last line. The plugin's review gate reads

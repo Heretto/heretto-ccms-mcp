@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from heretto_ccms_mcp.config import Settings
 from heretto_ccms_mcp.server import TOOLS
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -191,6 +192,19 @@ def test_every_hook_command_exists():
     for command in commands:
         for name in re.findall(r"\$\{CLAUDE_PLUGIN_ROOT\}/([\w./-]+\.py)", command):
             assert (PLUGIN / name).exists(), name
+
+
+def test_plugin_settings_stay_out_of_the_servers_namespace():
+    # The server refuses to start on an unknown HERETTO_ variable, and it
+    # inherits the plugin's environment.
+    known = {name.upper() for name in Settings.model_fields}
+    known |= {"HERETTO_ENV_FILE", "HERETTO_STATE_DIR"}
+    used = set()
+    for path in PLUGIN.rglob("*"):
+        if path.suffix in {".py", ".json", ".md"} and "dtd" not in path.parts:
+            used |= set(re.findall(r"HERETTO_[A-Z_]+", path.read_text()))
+    assert used, "expected the plugin to use the server's settings"
+    assert not used - known
 
 
 def test_plugin_is_mentioned_in_the_main_readme():
