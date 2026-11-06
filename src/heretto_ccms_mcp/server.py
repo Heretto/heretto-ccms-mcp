@@ -22,7 +22,8 @@ from . import __version__
 from .client import SORT_OPTIONS, HerettoCCMSClient
 from .client import _check_id as check_id
 from .config import get_settings, policy_config
-from .edits import DISPOSITIONS
+from .documents import READ_LIMIT, Documents
+from .editing import DISPOSITIONS, MAX_OPERATIONS, POSITIONS
 from .files import check_file, image_type, read_upload, text_type
 from .locks import LockKind, classify
 from .policy import OPERATIONS, Access, PolicyDenied, PolicyError, build_policy
@@ -40,6 +41,7 @@ server = Server("heretto-ccms")
 settings = None
 client = None
 manager = None  # WorkManager; None when the policy allows no writes
+documents = None  # Documents: reading with handles (the manager's, if any)
 client_name = None  # "name/version" the MCP client reported when connecting
 
 AGENT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@-]{0,63}")
@@ -58,6 +60,10 @@ TOOL_OPERATIONS = {
     "checkout_document": "add_lock",
     "release_document": "remove_lock",
     "list_reviews": "get_document_content",
+    "read_document": "get_document_content",
+    "find_in_document": "get_document_content",
+    "declare_scope": "update_document_content",
+    "edit_document": "update_document_content",
     "suggest_change": "update_document_content",
     "add_draft_comment": "update_document_content",
     "resolve_draft_comment": "update_document_content",
@@ -85,7 +91,9 @@ LOG_PROBLEM = re.compile(r"\[[A-Z]{4}\d{3}[EF]\]|\bERROR\b|\bFATAL\b|\bSEVERE\b"
 # so the policy doesn't gate them. Listed only when configured.
 LOCAL_TOOLS = {"get_style_rules"}
 
-READ_TOOLS = {name for name, spec in OPERATIONS.items() if spec.level == Access.READ}
+READ_TOOLS = {
+    name for name, spec in OPERATIONS.items() if spec.level == Access.READ
+} | {"read_document", "find_in_document"}
 
 
 def _operation(tool: str) -> str:
@@ -98,7 +106,7 @@ async def initialize():
     Any configuration or policy error is raised; the server must not start
     with a policy it could not fully load.
     """
-    global settings, client, manager
+    global settings, client, manager, documents
     if client is not None:
         return
     loaded = get_settings()
@@ -119,6 +127,7 @@ async def initialize():
         await ccms.aclose()
         raise
     settings, client, manager = loaded, ccms, work
+    documents = work.documents if work else Documents(ccms)
     policy = ccms.policy
     logger.info(
         f"Safety policy: access={policy.access.name.lower()} "
@@ -229,9 +238,9 @@ TOOLS: list[types.Tool] = [
     types.Tool(
         name="checkout_document",
         description=(
-            "Lock a document for editing so no one else can change it, and get its "
-            "current content. Use before editing an existing document, then write "
-            "with update_document_content. Writes check out automatically if needed."
+            "Lock a document so no one else can change it while you work on it, and "
+            "get its current content. Optional: writes take the lock themselves. "
+            "For XML documents, read them with read_document instead"
         ),
         inputSchema={
             "type": "object",
@@ -276,7 +285,11 @@ TOOLS: list[types.Tool] = [
     ),
     types.Tool(
         name="get_document_content",
-        description="Get the content of a document from Heretto CCMS",
+        description=(
+            "Get the raw content of a document: images as images, other files as "
+            "text. To work on an XML document (topics, maps), use read_document, "
+            "which shows each element's handle for edit_document"
+        ),
         inputSchema={
             "type": "object",
             "properties": {
@@ -321,8 +334,10 @@ TOOLS: list[types.Tool] = [
     types.Tool(
         name="update_document_content",
         description=(
-            "Update the content of an existing text document. For images and "
-            "other binary files, use replace_file"
+            "Replace the whole content of an existing non-XML text file (Markdown, "
+            "CSS, plain text). XML documents such as topics and maps are changed "
+            "with edit_document instead; images and other binary files with "
+            "replace_file"
         ),
         inputSchema={
             "type": "object",
@@ -417,12 +432,212 @@ TOOLS: list[types.Tool] = [
         },
     ),
     types.Tool(
+        name="read_document",
+        description=(
+            "Read an XML document, or one element of it, as XML in which every "
+            'element shows its handle (mcp:h="e12"). Handles name elements in '
+            "declare_scope and edit_document, whether or not they have an @id; "
+            "they're assigned by this server and never stored in the document. "
+            "class attributes (added by Heretto) are left out. A large document "
+            "comes back as an outline: read collapsed parts by handle, or use "
+            "find_in_document. After an edit, re-read only the part you changed"
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The UUID of the document",
+                },
+                "handle": {
+                    "type": "string",
+                    "maxLength": 20,
+                    "description": "Read only this element (default: the whole document)",
+                },
+                "max_characters": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 200_000,
+                    "description": (
+                        "Show at most this much (default 40000); larger content is "
+                        "outlined"
+                    ),
+                },
+            },
+            "required": ["document_id"],
+        },
+    ),
+    types.Tool(
+        name="find_in_document",
+        description=(
+            "Find elements in an XML document, by XPath 1.0 (e.g. //step[cmd], "
+            "//*[@id='calibrate'], //section/title) or by text (found across inline "
+            "markup; each match is the innermost element holding it). Returns each "
+            "match's handle, path and XML. Use it on large documents instead of "
+            "reading them whole"
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The UUID of the document",
+                },
+                "xpath": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "description": (
+                        "XPath 1.0 with unprefixed element names (use local-name() "
+                        "for namespaced ones)"
+                    ),
+                },
+                "text": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "description": "Text to find (instead of xpath)",
+                },
+                "match_case": {
+                    "type": "boolean",
+                    "description": "Text search only: match case (default false)",
+                },
+                "max_results": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Most matches to return (default 20)",
+                },
+            },
+            "required": ["document_id"],
+        },
+    ),
+    types.Tool(
+        name="declare_scope",
+        description=(
+            "Before editing an XML document, declare what you're about to change "
+            "and why: elements (each covers everything inside it, and inserting "
+            "next to it) or single attributes, by handle. Returns a scope_id for "
+            "edit_document, which refuses changes outside the scope, and the "
+            "current content of each target with fresh handles. Keep scopes as "
+            "small as the change: the step you're fixing, not the whole topic. "
+            "The reason goes into the work report and the commit. To rewrite a "
+            "whole document, scope its root element and say why"
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The UUID of the document",
+                },
+                "targets": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "handle": {"type": "string", "maxLength": 20},
+                            "attribute": {"type": "string", "maxLength": 100},
+                        },
+                        "required": ["handle"],
+                        "additionalProperties": False,
+                    },
+                    "description": (
+                        'e.g. [{"handle": "e12"}] or [{"handle": "e12", '
+                        '"attribute": "importance"}]'
+                    ),
+                },
+                "reason": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "description": "Why these parts need to change",
+                },
+            },
+            "required": ["document_id", "targets", "reason"],
+        },
+    ),
+    types.Tool(
+        name="edit_document",
+        description=(
+            "Change an XML document with atomic operations on elements named by "
+            "handle, inside a scope from declare_scope. All operations apply "
+            "together, or none do, as one commit. With track_changes, each "
+            "operation becomes a suggestion reviewers accept or reject in Heretto "
+            "(listed by list_reviews); without it, the change is made directly. "
+            "Everything not targeted stays exactly as it was. Operations:\n"
+            "- insert_element {target, position: before|after|first_child|"
+            "last_child, xml}: one new element\n"
+            "- replace_element {target, xml}; replace_content {target, xml}: the "
+            "element's content (text and markup)\n"
+            "- remove_element {target}; move_element {target, to, position}; "
+            "rename_element {target, name}\n"
+            "- insert_text {target, text, and at: start|end, or after/before: "
+            "exact text}; remove_text {target, text}; replace_text {target, find, "
+            "replace_with, all?}: text within one piece of the target's text "
+            "(not across markup); only the words that differ are changed\n"
+            "- set_attribute {target, name, value}; remove_attribute {target, "
+            "name}\n"
+            "xml and text values are plain XML and text: escape nothing extra. The "
+            "result shows each scope target's new content with handles (new "
+            "elements get new handles)"
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The UUID of the document",
+                },
+                "scope_id": {
+                    "type": "string",
+                    "description": "From declare_scope",
+                },
+                "operations": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": MAX_OPERATIONS,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "op": {"type": "string", "maxLength": 40},
+                            "target": {"type": "string", "maxLength": 20},
+                            "to": {"type": "string", "maxLength": 20},
+                            "position": {"type": "string", "enum": list(POSITIONS)},
+                            "xml": {"type": "string", "maxLength": 1_000_000},
+                            "text": {"type": "string", "maxLength": 100_000},
+                            "at": {"type": "string", "enum": ["start", "end"]},
+                            "after": {"type": "string", "maxLength": 2000},
+                            "before": {"type": "string", "maxLength": 2000},
+                            "find": {"type": "string", "maxLength": 2000},
+                            "replace_with": {"type": "string", "maxLength": 100_000},
+                            "all": {"type": "boolean"},
+                            "name": {"type": "string", "maxLength": 200},
+                            "value": {"type": "string", "maxLength": 10_000},
+                        },
+                        "required": ["op"],
+                        "additionalProperties": False,
+                    },
+                },
+                "track_changes": {
+                    "type": "boolean",
+                    "description": (
+                        "Record the operations as tracked changes for review "
+                        "(default false)"
+                    ),
+                },
+                **WRITE_PROPERTIES,
+            },
+            "required": ["document_id", "scope_id", "operations", "reason"],
+        },
+    ),
+    types.Tool(
         name="list_reviews",
         description=(
-            "List the comments and tracked changes (suggested insertions, "
-            "deletions and moves) anchored in a document: who made each, when, "
-            "and the text it covers. Comment text and replies aren't available "
-            "through this server. Content writes must keep these anchors"
+            "List the comments, tracked changes (suggested insertions, deletions, "
+            "moves, splits and attribute changes) and draft comments in a "
+            "document: who made each, when, and what it covers. Comment text and "
+            "replies aren't available through this server. Edits must keep other "
+            "people's"
         ),
         inputSchema={
             "type": "object",
@@ -438,10 +653,11 @@ TOOLS: list[types.Tool] = [
     types.Tool(
         name="suggest_change",
         description=(
-            "Propose a text change as a tracked change (suggestion) that reviewers "
-            "accept or reject in Heretto. Only the words that differ are marked; "
-            "the rest of the document is untouched. Prefer this to rewriting a "
-            "document when a reviewer should approve the change"
+            "Propose a small text change, found by its exact text, as a tracked "
+            "change (suggestion) that reviewers accept or reject in Heretto. Only "
+            "the words that differ are marked. For anything else (elements, "
+            "attributes, several changes at once) use edit_document with "
+            "track_changes"
         ),
         inputSchema={
             "type": "object",
@@ -1282,6 +1498,45 @@ async def _dispatch(
         data = await client.get_publish_output(arguments["map_id"], arguments["job_id"])
         return _json(_unpack_output(data, arguments["job_id"]))
 
+    elif name == "read_document":
+        return _json(
+            await documents.read(
+                arguments["document_id"],
+                arguments.get("handle"),
+                limit=arguments.get("max_characters", READ_LIMIT),
+            )
+        )
+
+    elif name == "find_in_document":
+        return _json(
+            await documents.find(
+                arguments["document_id"],
+                xpath=arguments.get("xpath"),
+                text=arguments.get("text"),
+                match_case=arguments.get("match_case", False),
+                max_results=arguments.get("max_results", 20),
+            )
+        )
+
+    elif name == "declare_scope":
+        return _json(
+            await _require_manager().declare_scope(
+                arguments["document_id"], arguments["targets"], arguments["reason"]
+            )
+        )
+
+    elif name == "edit_document":
+        return _json(
+            await _require_manager().edit_document(
+                arguments["document_id"],
+                arguments["scope_id"],
+                arguments["operations"],
+                arguments["reason"],
+                track_changes=arguments.get("track_changes", False),
+                if_locked=arguments.get("if_locked"),
+            )
+        )
+
     elif name == "list_reviews":
         content = _limit(
             await client.get_document_content(arguments["document_id"]),
@@ -1422,6 +1677,7 @@ async def _dispatch(
                 arguments["content"].encode("utf-8"),
                 arguments["reason"],
                 if_locked=arguments.get("if_locked"),
+                rewrite_xml=False,
             )
         )
 
@@ -1534,24 +1790,33 @@ or reviewing before you start, and cite rule IDs in review comments.
 READING AND RESEARCH:
 - search finds files in one branch or folder by plain keywords (all required,
   prefix-matched), metadata and dates. Use get_branches to find branch names.
-- get_document returns metadata, get_document_content the content.
+- get_document returns metadata. For XML documents (topics, maps), use
+  read_document: every element shows its handle, mcp:h="e12". Large documents
+  come back as an outline; read parts by handle, or find_in_document by XPath
+  or text. Re-read only what you need.
 - get_dependencies and get_inbound_links show what a change would affect.
-- list_reviews shows the comments, suggested changes and draft comments in a
-  document. suggest_change proposes a precise change for reviewers to accept or
-  reject; resolve_suggestion accepts or rejects one; add_draft_comment leaves a
-  review note; resolve_draft_comment marks one completed or rejected once
-  you've handled it.
-  Content may contain <?ezd-review-start ...?> / <?ezd-review-end ...?>
-  processing instructions: these are other people's comments and suggestions.
-  Keep every one exactly as it is when you rewrite content; a write that drops
-  or alters them is refused.
+- list_reviews shows the comments, suggestions and draft comments in a
+  document. Content may contain <?ezd-review-...?> processing instructions:
+  these are other people's comments and suggestions. They must stay as they
+  are; edits that would drop or change them are refused.
 Check for existing content before creating new documents.
 
 MAKING CHANGES (when writes are allowed):
 1. begin_work first. A unit of work is like a pull request: everything you
    change is attributed to it. Read the rules it returns.
-2. For each existing document: checkout_document to lock it and get the current
-   content, then update_document_content or update_metadata.
+2. New documents: create_document. Existing XML documents are never rewritten
+   whole. Instead:
+   a. read_document or find_in_document to see the part you'll change;
+   b. declare_scope with the handles of exactly what you'll change (an element
+      covers everything in it; an attribute target covers just that attribute)
+      and why;
+   c. edit_document with atomic operations inside that scope (insert, replace,
+      remove, move or rename an element; insert, remove or replace text; set
+      or remove an attribute). Set track_changes to make them suggestions for
+      review instead of direct changes;
+   d. check the updated content it returns; re-read only that part.
+   To rewrite a document completely, scope its root element and say why.
+   Other text files: update_document_content. Metadata: update_metadata.
 3. Every write needs a reason: why you made this change, for the reviewer. It
    becomes the commit message in the document's history. Be specific.
 4. Each write is committed on its own by default. Only use begin_change /
@@ -1561,7 +1826,11 @@ MAKING CHANGES (when writes are allowed):
    Content must be well-formed XML. Write special characters as numeric
    references (&#160; for a non-breaking space, &#8212; for an em dash):
    named entities like &nbsp; are refused.
-6. finish_work when done. It releases your locks and returns the report the
+6. Reviewing: suggest_change proposes a small text change; edit_document with
+   track_changes proposes anything else. resolve_suggestion accepts or rejects
+   one suggestion; add_draft_comment leaves a review note and
+   resolve_draft_comment marks one completed or rejected once handled.
+7. finish_work when done. It releases your locks and returns the report the
    reviewer will see. Always call it, even if you stop early.
 
 LOCKED DOCUMENTS:

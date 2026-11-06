@@ -149,3 +149,16 @@ def test_large_documents_render_as_an_outline():
     shown = s.render(s.element("e1"), limit=4000)
     assert len(shown) <= 4000
     assert 'mcp:collapsed="' in shown
+
+
+def test_sessions_keep_handles_between_calls():
+    from heretto_ccms_mcp.docmodel import Sessions
+
+    sessions = Sessions(limit=2)
+    first = sessions.get("a", TASK)
+    assert sessions.get("a", TASK) is first
+    changed = TASK.replace(b"Wait for the display.", b"Wait.")
+    assert sessions.get("a", changed).element("e5").name == "step"
+    sessions.get("b", TASK)
+    sessions.get("c", TASK)
+    assert sessions.get("a", TASK) is not first  # dropped, so read afresh

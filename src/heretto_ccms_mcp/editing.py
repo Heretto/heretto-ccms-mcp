@@ -18,20 +18,22 @@ from .docmodel import DocSession
 from .tracking import (
     PlainMutator,
     TrackingMutator,
+    as_range,
     change_ids,
     changes_inside,
     points_inside,
     wrapping_change,
-    as_range,
 )
 from .xmltree import (
     PI,
+    Attr,
     Element,
     Node,
     Text,
     iter_tree,
     merge_text,
     parse_fragment,
+    split_text,
     text_content,
 )
 
@@ -538,3 +540,128 @@ def apply_operations(
             ]
         results.append(result)
     return edited, results
+
+
+# Precise edits named by text: suggestions and draft comments
+
+DISPOSITIONS = ("open", "accepted", "rejected", "completed", "deferred", "duplicate")
+
+
+def _locate_once(root: Element, find: Any) -> tuple[Text, int]:
+    """The one place ``find`` occurs in the document's text, within a single
+    text node and outside tracked changes."""
+    if not isinstance(find, str) or not find.strip():
+        raise ContentError("The text to find must not be empty")
+    hits, in_changes = [], 0
+    for node in iter_tree(root):
+        if not isinstance(node, Text):
+            continue
+        at = node.value.find(find)
+        while at >= 0:
+            if wrapping_change(node) is not None:
+                in_changes += 1
+            else:
+                hits.append((node, at))
+            at = node.value.find(find, at + 1)
+    if len(hits) == 1:
+        return hits[0]
+    if hits:
+        raise ContentError(
+            f"{find!r} was found {len(hits)} times; include more surrounding text "
+            "so it matches exactly once"
+        )
+    if in_changes:
+        raise ContentError(
+            f"{find!r} is inside an existing tracked change (review anchor); it "
+            "can't be changed again until that one is accepted or rejected"
+        )
+    raise ContentError(
+        f"{find!r} isn't in the document's text. Match the text exactly, within "
+        "one element and without markup"
+    )
+
+
+def suggest(
+    session: DocSession,
+    find: str,
+    replace_with: str,
+    account: str,
+    clock: Optional[Callable[[], int]] = None,
+) -> tuple[DocSession, dict]:
+    """Mark replacing ``find`` with ``replace_with`` as a tracked change,
+    covering only the words that differ."""
+    if not isinstance(replace_with, str):
+        raise ContentError("replace_with must be a string")
+    if find == replace_with:
+        raise ContentError("The replacement is the same as the original text")
+    edited = session.copy()
+    node, at = _locate_once(edited.doc.root, find)
+    root = edited.doc.root
+    editor = _Editor(
+        edited, Scope("suggestion", "", "", [Target(root.handle)]), True, account
+    )
+    if clock is not None:
+        editor.mutator.clock = clock
+    before = set(change_ids(root))
+    head, removed, added, _ = _split_words(find, replace_with)
+    editor._tracked_replace(node, at + len(head), removed, added)
+    for element in iter_tree(edited.doc.root):
+        if isinstance(element, Element):
+            merge_text(element)
+    edited._assign()
+    ids = [i for i in change_ids(edited.doc.root) if i not in before]
+    return edited, {
+        "suggestion_id": ids[0] if ids else None,
+        "deleted": removed,
+        "inserted": added,
+    }
+
+
+def add_draft_comment(
+    session: DocSession,
+    find: str,
+    comment: str,
+    author: str,
+    when: str,
+    comment_id: str,
+) -> DocSession:
+    """Insert a DITA draft comment right after ``find``."""
+    if not isinstance(comment, str) or not comment.strip():
+        raise ContentError("The comment must not be empty")
+    edited = session.copy()
+    node, at = _locate_once(edited.doc.root, find)
+    after = split_text(node, at + len(find))
+    element = Element(
+        "draft-comment",
+        [
+            Attr("id", comment_id),
+            Attr("author", author),
+            Attr("time", when),
+            Attr("disposition", "open"),
+        ],
+        [Text(comment)],
+    )
+    node.parent.insert(after.index, element)
+    merge_text(node.parent)
+    edited._assign()
+    return edited
+
+
+def set_disposition(
+    session: DocSession, comment_id: str, disposition: str
+) -> DocSession:
+    """Set a draft comment's disposition, changing nothing else."""
+    if disposition not in DISPOSITIONS:
+        raise ContentError(f"disposition must be one of {', '.join(DISPOSITIONS)}")
+    edited = session.copy()
+    matches = [
+        e
+        for e in iter_tree(edited.doc.root)
+        if isinstance(e, Element)
+        and e.name == "draft-comment"
+        and e.get("id") == comment_id
+    ]
+    if len(matches) != 1:
+        raise ContentError(f"No draft comment with id {comment_id!r}")
+    matches[0].set("disposition", disposition)
+    return edited

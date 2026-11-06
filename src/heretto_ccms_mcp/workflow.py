@@ -30,12 +30,23 @@ from .content import (
     is_xml,
     single_line,
 )
-from .edits import add_draft_comment, resolve_suggestion, set_disposition, suggest
+from .docmodel import DocSession, Sessions, describe
+from .documents import MAX_CONTENT_BYTES, Documents
+from .editing import (
+    Scope,
+    Target,
+    add_draft_comment,
+    apply_operations,
+    set_disposition,
+    suggest,
+)
 from .files import is_text, stored_type
 from .locks import Lock, LockKind, classify
 from .policy import PolicyConfig, PolicyDenied, PolicyError
 from .reviews import check_anchors, check_draft_comments
 from .state import AgentState, now
+from .tracking import resolve
+from .xmltree import serialize
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +59,6 @@ WAIT_POLL_SECONDS = 10
 LOCK_CONFLICT_STATUSES = (400, 405, 409, 423)
 LOCK_CONFIRM_ATTEMPTS = 3
 LOCK_CONFIRM_DELAY = 0.5  # seconds between confirmation reads
-MAX_CONTENT_BYTES = 5 * 1024 * 1024  # largest content returned by checkout
 # Answers to finalizing a journaled commit at startup. Missing: drop it now.
 # Uncertain (may mean the commit is unknown, or may be transient): drop it
 # after this many startups. Anything else is retried.
@@ -56,6 +66,11 @@ MISSING_COMMIT_STATUSES = {404, 410}
 UNCERTAIN_COMMIT_STATUSES = {400, 409, 500}
 RECOVERY_ATTEMPTS = 3
 METADATA_FIELD = re.compile(r"[A-Za-z_][\w.:-]*")
+ATTRIBUTE_NAME = re.compile(r"^[A-Za-z_][\w.-]*(:[A-Za-z_][\w.-]*)?$")
+# Characters of content returned to the agent at once.
+SCOPE_LIMIT = 30_000
+MAX_SCOPE_TARGETS = 20
+MAX_SCOPE_REASON = 1000
 
 
 def _serialized(method):
@@ -184,6 +199,7 @@ class WorkManager:
         client_info: Callable[[], Optional[str]] = lambda: None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
+        sessions: Optional[Sessions] = None,
     ):
         self.client = client
         self.settings = settings
@@ -194,10 +210,16 @@ class WorkManager:
         self.clock = clock
         self._work: Optional[dict] = None
         self._change: Optional[dict] = None
-        self._operation_lock = asyncio.Lock()
         # Commits with no writes whose finalize failed: they don't protect any
         # change, so they don't hold locks back.
         self._empty_commits: set[str] = set()
+        # Documents being read and edited, with their handles, and the scopes
+        # declared in the active unit of work.
+        self.documents = Documents(client, sessions)
+        self.sessions = self.documents.sessions
+        # Reads and writes take turns, so handles never change mid-call.
+        self._operation_lock = self.documents.lock
+        self._scopes: dict[str, Scope] = {}
 
     @property
     def account(self) -> str:
@@ -239,7 +261,9 @@ class WorkManager:
             "folders_created": [],
             "skipped": [],
             "validation_issues": [],
+            "scopes": [],
         }
+        self._scopes = {}
         self._save_work()
         self._audit(
             "begin_work",
@@ -317,9 +341,11 @@ class WorkManager:
             "folders_created": work["folders_created"],
             "skipped": work["skipped"],
             "validation_issues": work["validation_issues"],
+            "scopes": work.get("scopes", []),
             **({"warning": warning} if warning else {}),
         }
         self._audit("finish_work", summary=summary, report=report)
+        self._scopes = {}
         self._work = None
         self.state.set_work(None)
         return report
@@ -506,14 +532,27 @@ class WorkManager:
         reason: str,
         if_locked: Optional[str] = None,
         file_mime: Optional[str] = None,
+        rewrite_xml: bool = True,
     ) -> dict:
         """Replace a document's content: text from the agent, or with
-        ``file_mime``, an uploaded file of that type."""
+        ``file_mime``, an uploaded file of that type. With ``rewrite_xml``
+        false, XML documents are refused: agents edit those with
+        edit_document."""
         self._require_work()
 
         def check(info):
             # Judged by name: Heretto stores only XML or binary as the type.
             name = info["name"] or document_id
+            if (
+                not rewrite_xml
+                and file_mime is None
+                and is_xml(info["mime_type"], info["name"])
+            ):
+                raise ContentError(
+                    f"{name} is an XML document: change it with edit_document "
+                    "(declare_scope first). To rewrite it completely, declare a "
+                    "scope on its root element and use replace_element."
+                )
             if file_mime is None and not is_text(info["mime_type"], info["name"]):
                 raise ContentError(
                     f"{name} is a binary file; replace it with replace_file"
@@ -553,16 +592,147 @@ class WorkManager:
             verify=keeps_reviews,
         )
 
-    async def _edit(
+    # Documents as trees: reading by handle, scoped edits, reviews
+
+    @_serialized
+    async def declare_scope(self, document_id: str, targets: list, reason: str) -> dict:
+        """Record which parts of a document the agent is about to change, and
+        why. Edits must stay inside a declared scope."""
+        self._require_work()
+        reason = _require_reason(reason)
+        if len(reason) > MAX_SCOPE_REASON:
+            raise ContentError(
+                f"The scope's reason is too long (over {MAX_SCOPE_REASON} characters)"
+            )
+        if not isinstance(targets, list) or not 1 <= len(targets) <= MAX_SCOPE_TARGETS:
+            raise ContentError(
+                f"targets must list 1 to {MAX_SCOPE_TARGETS} elements or attributes"
+            )
+        info = await self._document(document_id)
+        await self.client.authorize("update_document_content", document_id)
+        session = await self.documents.session(document_id)
+        scope_targets, shown = [], []
+        each = max(1000, SCOPE_LIMIT // len(targets))
+        for target in targets:
+            if not isinstance(target, dict) or set(target) - {"handle", "attribute"}:
+                raise ContentError(
+                    'Each target is {"handle": "e12"} or {"handle": "e12", '
+                    '"attribute": "name"}'
+                )
+            element = session.element(target.get("handle"))
+            attribute = target.get("attribute")
+            if attribute is not None and not ATTRIBUTE_NAME.match(str(attribute)):
+                raise ContentError(f"{attribute!r} isn't a valid attribute name")
+            scope_targets.append(Target(element.handle, attribute))
+            entry = describe(element)
+            if attribute is not None:
+                entry.update(attribute=attribute, value=element.get(attribute))
+            else:
+                entry["xml"] = session.render(element, each)
+            shown.append(entry)
+        scope = Scope(
+            f"scope-{uuid.uuid4().hex[:8]}", document_id, reason, scope_targets
+        )
+        self._scopes[scope.id] = scope
+        record = {
+            "scope_id": scope.id,
+            "document_id": document_id,
+            "path": info["path"],
+            "reason": reason,
+            "targets": [
+                {
+                    k: v
+                    for k, v in t.items()
+                    if k in ("handle", "element", "path", "attribute")
+                }
+                for t in shown
+            ],
+        }
+        self._work.setdefault("scopes", []).append(record)
+        self._save_work()
+        self._audit("declare_scope", **record)
+        return {"scope_id": scope.id, "document_id": document_id, "targets": shown}
+
+    @_serialized
+    async def edit_document(
+        self,
+        document_id: str,
+        scope_id: str,
+        operations: list,
+        reason: str,
+        track_changes: bool = False,
+        if_locked: Optional[str] = None,
+    ) -> dict:
+        """Apply atomic operations inside a declared scope, as one commit."""
+        self._require_work()
+        scope = self._scopes.get(scope_id)
+        if scope is None:
+            raise ContentError(
+                f"Unknown scope {scope_id!r}; declare_scope first (scopes end with the "
+                "unit of work)"
+            )
+        if scope.document_id != document_id:
+            raise ContentError(f"Scope {scope_id} is for document {scope.document_id}")
+        reason = _require_reason(reason)
+        message = f"{reason}\n\nScope: {scope.reason}"
+        if len(message) > 4000:
+            message = message[:3999] + "…"
+
+        def make(session):
+            edited, results = apply_operations(
+                session, scope, operations, track_changes, self.account
+            )
+            return edited, {"operations": results}
+
+        result = await self._edit_tree(document_id, message, if_locked, "edit", make)
+        if result.get("status") not in ("committed", "staged"):
+            return result
+        session = self.sessions.current(document_id)
+        if session is None:
+            return {**result, "track_changes": track_changes}
+        updated = []
+        each = max(1000, SCOPE_LIMIT // len(scope.targets))
+        for target in scope.targets:
+            try:
+                element = session.element(target.handle)
+            except ContentError:
+                updated.append({"handle": target.handle, "removed": True})
+                continue
+            entry = describe(element)
+            if target.attribute is not None:
+                entry.update(
+                    attribute=target.attribute, value=element.get(target.attribute)
+                )
+            else:
+                entry["xml"] = session.render(element, each)
+            updated.append(entry)
+        self._audit(
+            "edit",
+            document_id=document_id,
+            scope_id=scope_id,
+            track_changes=track_changes,
+            operations=[
+                {
+                    k: v
+                    for k, v in r.items()
+                    if k in ("op", "target", "handle", "suggestion_ids")
+                }
+                for r in result.get("operations", [])
+            ],
+        )
+        return {**result, "track_changes": track_changes, "updated": updated}
+
+    async def _edit_tree(
         self,
         document_id: str,
         reason: str,
         if_locked: Optional[str],
         kind: str,
-        make: Callable[[str], tuple[str, dict]],
+        make: Callable[[DocSession], tuple[DocSession, dict]],
         removable: frozenset = frozenset(),
     ) -> dict:
-        """Apply a precise edit to the document's content as it is once locked."""
+        """Edit the document as it is once locked, write it, and keep its
+        session (and handles) in step with what Heretto stored."""
         self._require_work()
         edited: dict = {}
 
@@ -570,17 +740,16 @@ class WorkManager:
             name = info["name"] or document_id
             if not is_xml(info["mime_type"], info["name"]):
                 raise ContentError(f"{name} isn't an XML document")
-            current = await self.client.get_document_content(document_id)
-            try:
-                text = current.decode("utf-8")
-            except UnicodeDecodeError:
-                raise ContentError(f"{name} isn't UTF-8 text") from None
-            new_text, detail = make(text)
-            new = new_text.encode("utf-8")
+            session = await self.documents.session(document_id)
+            changed, detail = make(session)
+            new = serialize(changed.doc).encode("utf-8")
+            if new == session.stored:
+                raise ContentError("These changes leave the document as it was")
             check_well_formed(new)
-            check_anchors(current, new, self.account, removable)
-            check_draft_comments(current, new, self.account)
-            edited.update(content=new, detail=detail)
+            check_anchors(session.stored, new, self.account, removable)
+            check_draft_comments(session.stored, new, self.account)
+            changed.stored = new
+            edited.update(content=new, session=changed, detail=detail)
 
         async def write(commit_id, info):
             await self.client.update_document_content(
@@ -589,6 +758,14 @@ class WorkManager:
                 info["mime_type"] or "application/xml",
                 commit_id=commit_id,
             )
+            # Heretto normalizes what it stores; follow it so handles stay valid.
+            try:
+                stored = await self.client.get_document_content(document_id)
+                edited["session"].sync(stored, ours=True)
+                self.sessions.put(document_id, edited["session"])
+            except Exception:
+                logger.warning(f"Could not re-read {document_id} after writing")
+                self.sessions.drop(document_id)
 
         result = await self._write(
             document_id, reason, if_locked, write, kind, verify=prepare
@@ -605,16 +782,12 @@ class WorkManager:
         if_locked: Optional[str] = None,
     ) -> dict:
         """Propose replacing exact text as a tracked change for review."""
-        millis = int(time.time() * 1000)
-        change_id = str(uuid.uuid4())
-        return await self._edit(
+        return await self._edit_tree(
             document_id,
             reason,
             if_locked,
             "suggestion",
-            lambda text: suggest(
-                text, find, replace_with, self.account, millis, change_id
-            ),
+            lambda session: suggest(session, find, replace_with, self.account),
         )
 
     @_serialized
@@ -626,13 +799,20 @@ class WorkManager:
         reason: str,
         if_locked: Optional[str] = None,
     ) -> dict:
-        """Accept or reject one tracked change, removing only its anchors."""
-        return await self._edit(
+        """Accept or reject one tracked change, removing only its markup."""
+
+        def make(session):
+            edited = session.copy()
+            detail = resolve(edited.doc.root, suggestion_id, accept)
+            edited._assign()
+            return edited, detail
+
+        return await self._edit_tree(
             document_id,
             reason,
             if_locked,
             "suggestion",
-            lambda text: resolve_suggestion(text, suggestion_id, accept),
+            make,
             removable=frozenset({suggestion_id}),
         )
 
@@ -647,13 +827,15 @@ class WorkManager:
     ) -> dict:
         """Add a DITA draft comment right after exact text."""
         comment_id = f"dc-{uuid.uuid4().hex[:12]}"
-        return await self._edit(
+        return await self._edit_tree(
             document_id,
             reason,
             if_locked,
             "draft_comment",
-            lambda text: (
-                add_draft_comment(text, find, comment, self.account, now(), comment_id),
+            lambda session: (
+                add_draft_comment(
+                    session, find, comment, self.account, now(), comment_id
+                ),
                 {"comment_id": comment_id},
             ),
         )
@@ -668,13 +850,13 @@ class WorkManager:
         if_locked: Optional[str] = None,
     ) -> dict:
         """Set a draft comment's disposition, e.g. completed or rejected."""
-        return await self._edit(
+        return await self._edit_tree(
             document_id,
             reason,
             if_locked,
             "draft_comment",
-            lambda text: (
-                set_disposition(text, comment_id, disposition),
+            lambda session: (
+                set_disposition(session, comment_id, disposition),
                 {"comment_id": comment_id, "disposition": disposition},
             ),
         )

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import copy as copying
 import hashlib
+from collections import OrderedDict
 from typing import Optional
 
 from lxml import etree
@@ -271,3 +272,36 @@ def describe(element: Element) -> dict:
         "element": element.name,
         "path": element_path(element),
     }
+
+
+class Sessions:
+    """The documents agents are working on, kept so handles stay stable from
+    one call to the next. The least recently used are dropped beyond
+    ``limit``; their handles then have to be read again."""
+
+    def __init__(self, limit: int = 32):
+        self.limit = limit
+        self._items: "OrderedDict[str, DocSession]" = OrderedDict()
+
+    def get(self, document_id: str, content: bytes) -> DocSession:
+        """The session for a document, brought up to date with ``content``."""
+        session = self._items.get(document_id)
+        if session is None:
+            session = DocSession(content)
+        else:
+            session.sync(content)
+        self.put(document_id, session)
+        return session
+
+    def put(self, document_id: str, session: DocSession) -> None:
+        self._items[document_id] = session
+        self._items.move_to_end(document_id)
+        while len(self._items) > self.limit:
+            self._items.popitem(last=False)
+
+    def current(self, document_id: str) -> Optional[DocSession]:
+        """The session as last seen, without reading the document again."""
+        return self._items.get(document_id)
+
+    def drop(self, document_id: str) -> None:
+        self._items.pop(document_id, None)

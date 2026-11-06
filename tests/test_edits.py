@@ -1,13 +1,17 @@
-"""Precise edits: tracked suggestions and draft comments placed at an exact,
-unique piece of text, leaving everything else byte-for-byte unchanged."""
+"""Precise edits named by text: tracked suggestions and draft comments placed
+at an exact, unique piece of text, leaving everything else as it was."""
+
+import re
 
 import pytest
 
 from heretto_ccms_mcp.content import ContentError
-from heretto_ccms_mcp.edits import add_draft_comment, set_disposition, suggest
+from heretto_ccms_mcp.docmodel import DocSession
+from heretto_ccms_mcp.editing import add_draft_comment, set_disposition, suggest
 from heretto_ccms_mcp.reviews import draft_comments, reviews
+from heretto_ccms_mcp.tracking import resolve
+from heretto_ccms_mcp.xmltree import serialize
 
-ID = "33333333-3333-4333-8333-333333333333"
 ME = "agent@example.com"
 MS = 1793808077060
 
@@ -19,76 +23,88 @@ DOC = (
 )
 
 
+def run_suggest(doc, find, replace_with):
+    edited, summary = suggest(
+        DocSession(doc.encode()), find, replace_with, ME, lambda: MS
+    )
+    return serialize(edited.doc), summary
+
+
 def test_suggest_marks_only_the_changed_words():
-    new, summary = suggest(
-        DOC, "Press CAL for three seconds", "Press CAL for five seconds", ME, MS, ID
+    new, summary = run_suggest(
+        DOC, "Press CAL for three seconds", "Press CAL for five seconds"
     )
+    id_ = summary["suggestion_id"]
     assert (
-        f"Press CAL for <?ezd-review-start {ID}:ct-ins:{ME}:{MS}?>five"
-        f"<?ezd-review-end {ID}?><?ezd-review-start {ID}:ct-del:{ME}:{MS}?>three"
-        f"<?ezd-review-end {ID}?> seconds." in new
+        f"Press CAL for <?ezd-review-start {id_}:ct-ins:{ME}:{MS}?>five"
+        f"<?ezd-review-end {id_}?><?ezd-review-start {id_}:ct-del:{ME}:{MS}?>three"
+        f"<?ezd-review-end {id_}?> seconds." in new
     )
-    assert summary == {"id": ID, "deleted": "three", "inserted": "five"}
+    assert (summary["deleted"], summary["inserted"]) == ("three", "five")
     # Nothing else changed.
-    assert new.replace(new[new.index("<?ezd") : new.index(" seconds.")], "three") == DOC
+    assert re.sub(r"<\?ezd-review-[^?]*\?>|five", "", new) == DOC
 
 
 def test_suggest_deletion_and_insertion_only():
-    deleted, summary = suggest(DOC, "for three seconds", "for seconds", ME, MS, ID)
-    assert summary == {"id": ID, "deleted": "three ", "inserted": ""}
+    deleted, summary = run_suggest(DOC, "for three seconds", "for seconds")
+    assert (summary["deleted"], summary["inserted"]) == ("three ", "")
     assert ":ct-ins:" not in deleted
-    inserted, summary = suggest(DOC, "Press CAL", "Press and hold CAL", ME, MS, ID)
-    assert summary == {"id": ID, "deleted": "", "inserted": "and hold "}
+    inserted, summary = run_suggest(DOC, "Press CAL", "Press and hold CAL")
+    assert (summary["deleted"], summary["inserted"]) == ("", "and hold ")
     assert ":ct-del:" not in inserted
     assert [r["type"] for r in reviews(inserted.encode())] == ["insertion"]
 
 
 def test_suggest_escapes_text_both_ways():
-    new, summary = suggest(DOC, "R&D mode", "R&D <service> mode", ME, MS, ID)
+    new, summary = run_suggest(DOC, "R&D mode", "R&D <service> mode")
     assert "&lt;service&gt; " in new
+    assert "R&amp;D " in new
     assert summary["inserted"] == "<service> "
 
 
-def test_suggest_needs_the_text_to_exist():
-    with pytest.raises(ContentError, match="isn't in the document"):
-        suggest(DOC, "minutes", "x", ME, MS, ID)
-
-
-def test_suggest_needs_a_unique_match():
-    doc = DOC.replace("Wait for", "Press for")
-    with pytest.raises(ContentError, match="found 2 times"):
-        suggest(doc, "Press", "x", ME, MS, ID)
-
-
 @pytest.mark.parametrize(
-    "find",
+    "find, message",
     [
-        "seconds.</cmd>",  # crosses markup
-        "id=",  # inside a tag
-        "Calibrating</title><taskbody>",
-        "",
+        ("minutes", "isn't in the document"),
+        ("seconds.</cmd>", "isn't in the document"),
+        ("Calibrating</title><taskbody>", "isn't in the document"),
+        ("", "empty"),
+        ("Press", "found 2 times"),
     ],
 )
-def test_suggest_only_matches_plain_text(find):
-    with pytest.raises(ContentError):
-        suggest(DOC, find, "x", ME, MS, ID)
+def test_suggest_needs_one_plain_text_match(find, message):
+    doc = DOC.replace("Wait for", "Press for")
+    with pytest.raises(ContentError, match=message):
+        run_suggest(doc, find, "x")
 
 
 def test_suggest_refuses_text_inside_an_existing_suggestion():
-    once, _ = suggest(DOC, "three", "five", ME, MS, ID)
-    with pytest.raises(ContentError, match="review anchor|isn't in the document"):
-        suggest(once, "five", "six", ME, MS, "44444444-4444-4444-8444-444444444444")
+    once, _ = run_suggest(DOC, "three", "five")
+    with pytest.raises(ContentError, match="existing tracked change"):
+        run_suggest(once, "five", "six")
 
 
 def test_suggest_refuses_no_change():
     with pytest.raises(ContentError, match="same"):
-        suggest(DOC, "three", "three", ME, MS, ID)
+        run_suggest(DOC, "three", "three")
+
+
+def test_suggestions_resolve_both_ways():
+    suggested, summary = run_suggest(DOC, "for three seconds", "for five seconds")
+    for accept, expected in ((True, DOC.replace("three", "five")), (False, DOC)):
+        session = DocSession(suggested.encode())
+        detail = resolve(session.doc.root, summary["suggestion_id"], accept)
+        assert serialize(session.doc) == expected
+        assert detail["changes"] == 2
+
+
+def comment(doc, find, text, author=ME, when="2026-11-04T16:01:17Z", id_="dc1"):
+    session = add_draft_comment(DocSession(doc.encode()), find, text, author, when, id_)
+    return serialize(session.doc)
 
 
 def test_draft_comment_is_placed_after_the_text():
-    new = add_draft_comment(
-        DOC, "three seconds", "Is it 3 or 5?", ME, "2026-11-04T16:01:17Z", "dc1"
-    )
+    new = comment(DOC, "three seconds", "Is it 3 or 5?")
     assert (
         'three seconds<draft-comment id="dc1" author="agent@example.com" '
         'time="2026-11-04T16:01:17Z" disposition="open">Is it 3 or 5?</draft-comment>.'
@@ -107,54 +123,16 @@ def test_draft_comment_is_placed_after_the_text():
 
 
 def test_draft_comment_text_is_escaped():
-    new = add_draft_comment(DOC, "three", 'Use <b> & "quotes"', ME, "t", "dc1")
+    new = comment(DOC, "three", 'Use <b> & "quotes"')
     assert '>Use &lt;b&gt; &amp; "quotes"</draft-comment>' in new
     assert draft_comments(new.encode())[0]["text"] == 'Use <b> & "quotes"'
 
 
 def test_set_disposition_changes_only_that_attribute():
-    new = add_draft_comment(DOC, "three", "Check", "pat@example.com", "t", "dc1")
-    done = set_disposition(new, "dc1", "completed")
+    new = comment(DOC, "three", "Check", author="pat@example.com")
+    done = serialize(set_disposition(DocSession(new.encode()), "dc1", "completed").doc)
     assert done == new.replace('disposition="open"', 'disposition="completed"')
     with pytest.raises(ContentError, match="No draft comment"):
-        set_disposition(new, "dc9", "completed")
+        set_disposition(DocSession(new.encode()), "dc9", "completed")
     with pytest.raises(ContentError, match="disposition"):
-        set_disposition(new, "dc1", "whatever")
-
-
-# Accepting and rejecting tracked suggestions
-
-from heretto_ccms_mcp.edits import resolve_suggestion  # noqa: E402
-
-
-def test_accepting_keeps_insertions_and_drops_deletions():
-    suggested, _ = suggest(DOC, "for three seconds", "for five seconds", ME, MS, ID)
-    accepted, detail = resolve_suggestion(suggested, ID, accept=True)
-    assert accepted == DOC.replace("three", "five")
-    assert detail == {"suggestion_id": ID, "action": "accepted", "changes": 2}
-
-
-def test_rejecting_restores_the_original():
-    suggested, _ = suggest(DOC, "for three seconds", "for five seconds", ME, MS, ID)
-    rejected, detail = resolve_suggestion(suggested, ID, accept=False)
-    assert rejected == DOC
-    assert detail["action"] == "rejected"
-
-
-def test_moves_resolve_both_ends():
-    moved = (
-        f"<p><?ezd-review-start {ID}:ct-move-from:{ME}:{MS}?>A<?ezd-review-end {ID}?>B"
-        f"<?ezd-review-start {ID}:ct-move-to:{ME}:{MS}?>A<?ezd-review-end {ID}?></p>"
-    )
-    assert resolve_suggestion(moved, ID, accept=True)[0] == "<p>BA</p>"
-    assert resolve_suggestion(moved, ID, accept=False)[0] == "<p>AB</p>"
-
-
-def test_only_suggestions_can_be_resolved():
-    comment = (
-        f"<p><?ezd-review-start {ID}:comment:{ME}:{MS}?>A<?ezd-review-end {ID}?></p>"
-    )
-    with pytest.raises(ContentError, match="No tracked change"):
-        resolve_suggestion(comment, ID, accept=True)
-    with pytest.raises(ContentError, match="No tracked change"):
-        resolve_suggestion(DOC, ID, accept=True)
+        set_disposition(DocSession(new.encode()), "dc1", "whatever")

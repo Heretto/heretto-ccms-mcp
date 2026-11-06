@@ -39,6 +39,7 @@ async def tools(monkeypatch, settings, fake, tmp_path):
     monkeypatch.setattr(server_module, "client", ccms)
     monkeypatch.setattr(server_module, "settings", settings)
     monkeypatch.setattr(server_module, "manager", work)
+    monkeypatch.setattr(server_module, "documents", work.documents)
 
     async def call(tool, /, **arguments):
         handler = server_module.server.request_handlers[types.CallToolRequest]
@@ -58,7 +59,11 @@ async def tools(monkeypatch, settings, fake, tmp_path):
 
 async def test_agent_workflow(tools, fake):
     folder = fake.add_folder()
-    doc = fake.add_doc(folder, "install.dita", content=b"<topic>v1</topic>")
+    doc = fake.add_doc(
+        folder,
+        "install.dita",
+        content=b"<topic><title>Install</title><p>v1</p></topic>",
+    )
 
     work = await tools(
         "begin_work",
@@ -66,16 +71,29 @@ async def test_agent_workflow(tools, fake):
         intent="v4.2 needs Java 21",
         ticket="DOC-1432",
     )
-    checked_out = await tools("checkout_document", document_id=doc)
-    assert checked_out["content"] == "<topic>v1</topic>"
-
-    updated = await tools(
-        "update_document_content",
+    read = await tools("read_document", document_id=doc)
+    assert read["content"] == (
+        '<topic mcp:h="e1"><title mcp:h="e2">Install</title><p mcp:h="e3">v1</p></topic>'
+    )
+    scope = await tools(
+        "declare_scope",
         document_id=doc,
-        content="<topic>v2</topic>",
+        targets=[{"handle": "e3"}],
+        reason="The prerequisites paragraph names the old Java version",
+    )
+    assert scope["targets"][0]["xml"] == '<p mcp:h="e3">v1</p>'
+    updated = await tools(
+        "edit_document",
+        document_id=doc,
+        scope_id=scope["scope_id"],
+        operations=[
+            {"op": "replace_text", "target": "e3", "find": "v1", "replace_with": "v2"}
+        ],
         reason="Java 21 is now required (DOC-1432)",
     )
     assert updated["status"] == "committed"
+    assert updated["updated"][0]["xml"] == '<p mcp:h="e3">v2</p>'
+    assert fake.docs[doc].content == b"<topic><title>Install</title><p>v2</p></topic>"
 
     created = await tools(
         "create_document",
@@ -87,9 +105,11 @@ async def test_agent_workflow(tools, fake):
     report = await tools("finish_work", summary="Prerequisites and upgrade notes")
 
     assert report["work_id"] == work["work_id"]
+    assert report["scopes"][0]["reason"].startswith("The prerequisites paragraph")
     assert report["documents_changed"] == [doc, created["document_id"]]
     messages = [r["message"] for r in fake.revisions]
     assert messages[0].startswith("Java 21 is now required (DOC-1432)")
+    assert "Scope: The prerequisites paragraph" in messages[0]
     assert "Client: claude-code/2.1" in messages[0]
     assert all(f"Work-Id: {work['work_id']}" in m for m in messages)
     assert fake.docs[doc].lock is None
@@ -107,8 +127,17 @@ async def test_blocked_document_is_a_result_not_an_error(tools, fake):
     doc = fake.add_doc(fake.add_folder(), "a.dita")
     fake.lock(doc, "collaborative", "SYSTEM")
     await tools("begin_work", title="t", intent="i")
+    scope = await tools(
+        "declare_scope", document_id=doc, targets=[{"handle": "e1"}], reason="r"
+    )
     result = await tools(
-        "update_document_content", document_id=doc, content="<topic/>", reason="r"
+        "edit_document",
+        document_id=doc,
+        scope_id=scope["scope_id"],
+        operations=[
+            {"op": "set_attribute", "target": "e1", "name": "id", "value": "x"}
+        ],
+        reason="r",
     )
     assert result["status"] == "blocked"
     assert result["reason"] == "being_edited"
@@ -140,15 +169,39 @@ async def test_reads_during_work_are_audited(tools, fake, tmp_path):
 async def test_change_group_through_tools(tools, fake):
     folder = fake.add_folder()
     a = fake.add_doc(folder, "a.dita")
-    b = fake.add_doc(folder, "b.ditamap")
+    b = fake.add_doc(folder, "b.ditamap", content=b"<map/>")
     await tools("begin_work", title="t", intent="i")
     await tools("begin_change", reason="Add topic to map")
-    await tools(
-        "update_document_content", document_id=a, content="<topic/>", reason="body"
-    )
-    await tools(
-        "update_document_content", document_id=b, content="<map/>", reason="ref"
-    )
+    for doc, op in (
+        (
+            a,
+            {
+                "op": "insert_element",
+                "target": "e1",
+                "position": "last_child",
+                "xml": "<title>A</title>",
+            },
+        ),
+        (
+            b,
+            {
+                "op": "insert_element",
+                "target": "e1",
+                "position": "last_child",
+                "xml": '<topicref href="a.dita"/>',
+            },
+        ),
+    ):
+        scope = await tools(
+            "declare_scope", document_id=doc, targets=[{"handle": "e1"}], reason="r"
+        )
+        await tools(
+            "edit_document",
+            document_id=doc,
+            scope_id=scope["scope_id"],
+            operations=[op],
+            reason="part of the group",
+        )
     assert (await tools("current_work"))["open_change"]["documents"] == [a, b]
     committed = await tools("commit_change")
     assert committed["documents"] == [a, b]
@@ -160,7 +213,7 @@ async def test_denied_calls_are_audited(tools, fake, tmp_path):
     from heretto_ccms_mcp.policy import Access, Policy, Scope
 
     folder = fake.add_folder()
-    doc = fake.add_doc(folder, "a.dita")
+    doc = fake.add_doc(folder, "a.txt", content=b"x", mime_type="text/plain")
     work = await tools("begin_work", title="t", intent="i")
     server_module.client.policy = Policy(
         Access.WRITE,
@@ -168,7 +221,7 @@ async def test_denied_calls_are_audited(tools, fake, tmp_path):
         scopes=(Scope(("dev", "docs", "documents", "elsewhere"), Access.WRITE),),
     )
     result = await tools(
-        "update_document_content", document_id=doc, content="<t/>", reason="r"
+        "update_document_content", document_id=doc, content="y", reason="r"
     )
     assert "error" in result
     log = (tmp_path / "work" / f"{work['work_id']}.jsonl").read_text()
@@ -510,14 +563,14 @@ async def test_suggestions_are_accepted_and_rejected(tools, fake):
     await tools(
         "resolve_suggestion",
         document_id=doc,
-        suggestion_id=first["id"],
+        suggestion_id=first["suggestion_id"],
         action="accept",
         reason="Confirmed",
     )
     await tools(
         "resolve_suggestion",
         document_id=doc,
-        suggestion_id=second["id"],
+        suggestion_id=second["suggestion_id"],
         action="reject",
         reason="Once is right",
     )
@@ -525,3 +578,325 @@ async def test_suggestions_are_accepted_and_rejected(tools, fake):
         b"<topic><title>t</title><body><p>Hold CAL for five seconds.</p>"
         b"<p>Press MODE once.</p></body></topic>"
     )
+
+
+# Reading with handles, scopes and atomic edits
+
+TOPIC = (
+    b'<task id="cal"><title>Calibrating</title><taskbody><steps>'
+    b"<step><cmd>Press CAL for three seconds.</cmd></step>"
+    b"<step><cmd>Wait for the display.</cmd></step></steps></taskbody></task>"
+)
+# task e1, title e2, taskbody e3, steps e4, step e5, cmd e6, step e7, cmd e8
+
+
+async def scoped(tools, doc, *handles, reason="Fix the steps"):
+    scope = await tools(
+        "declare_scope",
+        document_id=doc,
+        targets=[{"handle": h} for h in handles],
+        reason=reason,
+    )
+    return scope["scope_id"]
+
+
+async def test_read_and_find_with_handles(tools, fake):
+    doc = fake.add_doc(fake.add_folder(), "t.dita", content=TOPIC)
+    part = await tools("read_document", document_id=doc, handle="e7")
+    assert (
+        part["content"]
+        == '<step mcp:h="e7"><cmd mcp:h="e8">Wait for the display.</cmd></step>'
+    )
+    assert part["path"] == "/task/taskbody/steps/step[2]"
+    found = await tools("find_in_document", document_id=doc, xpath="//step[2]/cmd")
+    assert [m["handle"] for m in found["matches"]] == ["e8"]
+    found = await tools("find_in_document", document_id=doc, text="three seconds")
+    assert found["matches"][0]["handle"] == "e6" and found["matches"][0]["matches"] == 1
+    found = await tools("find_in_document", document_id=doc, xpath="//task/@id")
+    assert found["matches"] == [
+        {
+            "handle": "e1",
+            "element": "task",
+            "path": "/task",
+            "attribute": "id",
+            "value": "cal",
+        }
+    ]
+    assert (await tools("find_in_document", document_id=doc, xpath="count(//step)"))[
+        "value"
+    ] == 2
+    both = await tools("find_in_document", document_id=doc, xpath="//step", text="x")
+    assert "exactly one" in both["error"]
+
+
+async def test_reading_works_without_write_access(tools, fake, monkeypatch):
+    from heretto_ccms_mcp.documents import Documents
+
+    doc = fake.add_doc(fake.add_folder(), "t.dita", content=TOPIC)
+    monkeypatch.setattr(server_module, "manager", None)
+    monkeypatch.setattr(server_module, "documents", Documents(server_module.client))
+    read = await tools("read_document", document_id=doc, handle="e2")
+    assert read["content"] == '<title mcp:h="e2">Calibrating</title>'
+    assert (
+        "writes"
+        in (
+            await tools(
+                "declare_scope", document_id=doc, targets=[{"handle": "e2"}], reason="r"
+            )
+        )["error"]
+    )
+
+
+async def test_read_document_needs_xml(tools, fake):
+    doc = fake.add_doc(
+        fake.add_folder(), "n.txt", content=b"notes", mime_type="text/plain"
+    )
+    result = await tools("read_document", document_id=doc)
+    assert (
+        "XML documents" in result["error"] and "get_document_content" in result["error"]
+    )
+
+
+async def test_xml_documents_are_not_rewritten_whole(tools, fake):
+    doc = fake.add_doc(fake.add_folder(), "t.dita", content=TOPIC)
+    await tools("begin_work", title="t", intent="i")
+    result = await tools(
+        "update_document_content", document_id=doc, content="<task/>", reason="r"
+    )
+    assert "edit_document" in result["error"]
+    assert fake.docs[doc].content == TOPIC
+    text = fake.add_doc(
+        fake.add_folder(), "n.txt", content=b"a", mime_type="text/plain"
+    )
+    assert (
+        await tools(
+            "update_document_content", document_id=text, content="b", reason="r"
+        )
+    )["status"] == "committed"
+
+
+async def test_handles_survive_heretto_normalizing_what_it_stores(tools, fake):
+    doc = fake.add_doc(fake.add_folder(), "t.dita", content=TOPIC)
+    original = fake.handler
+
+    def normalizing(request):
+        response = original(request)
+        if request.method == "PUT" and request.url.path.endswith("/content"):
+            stored = fake.docs[doc].content
+            fake.docs[doc].content = stored.replace(
+                b"<step>", b'<step class="- topic/li task/step ">'
+            )
+        return response
+
+    fake.handler = normalizing
+    server_module.client._http._transport = httpx.MockTransport(normalizing)
+    await tools("begin_work", title="t", intent="i")
+    scope = await scoped(tools, doc, "e4")
+    first = await tools(
+        "edit_document",
+        document_id=doc,
+        scope_id=scope,
+        operations=[
+            {
+                "op": "insert_element",
+                "target": "e7",
+                "position": "after",
+                "xml": "<step><cmd>Read it.</cmd></step>",
+            }
+        ],
+        reason="Add the reading step",
+    )
+    assert first["operations"][0]["handle"] == "e9"
+    assert b'class="- topic/li task/step "' in fake.docs[doc].content
+    # The same handles still work, including the new element's.
+    second = await tools(
+        "edit_document",
+        document_id=doc,
+        scope_id=scope,
+        operations=[
+            {
+                "op": "replace_text",
+                "target": "e10",
+                "find": "Read it.",
+                "replace_with": "Read the value.",
+            }
+        ],
+        reason="Clearer",
+    )
+    assert second["status"] == "committed"
+    assert b"<cmd>Read the value.</cmd>" in fake.docs[doc].content
+
+
+async def test_edits_after_someone_else_changed_the_element_are_refused(tools, fake):
+    doc = fake.add_doc(fake.add_folder(), "t.dita", content=TOPIC)
+    await tools("begin_work", title="t", intent="i")
+    scope = await scoped(tools, doc, "e5")
+    fake.docs[doc].content = TOPIC.replace(b"three seconds", b"four seconds")
+    result = await tools(
+        "edit_document",
+        document_id=doc,
+        scope_id=scope,
+        operations=[
+            {
+                "op": "replace_text",
+                "target": "e6",
+                "find": "four",
+                "replace_with": "five",
+            }
+        ],
+        reason="r",
+    )
+    assert "changed by someone else" in result["error"]
+    assert fake.docs[doc].content == TOPIC.replace(b"three seconds", b"four seconds")
+    assert fake.docs[doc].lock is None
+    # Elements nobody touched keep their handles.
+    assert (await tools("read_document", document_id=doc, handle="e7"))[
+        "element"
+    ] == "step"
+
+
+async def test_edits_outside_the_scope_write_nothing(tools, fake):
+    doc = fake.add_doc(fake.add_folder(), "t.dita", content=TOPIC)
+    await tools("begin_work", title="t", intent="i")
+    scope = await scoped(tools, doc, "e5")
+    result = await tools(
+        "edit_document",
+        document_id=doc,
+        scope_id=scope,
+        operations=[
+            {
+                "op": "replace_text",
+                "target": "e6",
+                "find": "three",
+                "replace_with": "five",
+            },
+            {"op": "remove_element", "target": "e7"},
+        ],
+        reason="r",
+    )
+    assert "outside the declared scope" in result["error"]
+    assert "Operation 2" in result["error"]
+    assert fake.docs[doc].content == TOPIC
+    assert not [w for w in fake.writes() if "/content" in w.url.path]
+
+
+async def test_scopes_belong_to_their_document_and_work(tools, fake):
+    folder = fake.add_folder()
+    a = fake.add_doc(folder, "a.dita", content=TOPIC)
+    b = fake.add_doc(folder, "b.dita", content=TOPIC)
+    assert (
+        "begin_work"
+        in (
+            await tools(
+                "declare_scope", document_id=a, targets=[{"handle": "e1"}], reason="r"
+            )
+        )["error"]
+    )
+    await tools("begin_work", title="t", intent="i")
+    scope = await scoped(tools, a, "e2")
+    op = [
+        {
+            "op": "replace_text",
+            "target": "e2",
+            "find": "Calibrating",
+            "replace_with": "Calibrate",
+        }
+    ]
+    wrong = await tools(
+        "edit_document", document_id=b, scope_id=scope, operations=op, reason="r"
+    )
+    assert "is for document" in wrong["error"]
+    report = await tools("finish_work", summary="s")
+    assert report["scopes"][0]["targets"] == [
+        {"handle": "e2", "element": "title", "path": "/task/title"}
+    ]
+    await tools("begin_work", title="t2", intent="i")
+    stale = await tools(
+        "edit_document", document_id=a, scope_id=scope, operations=op, reason="r"
+    )
+    assert "Unknown scope" in stale["error"]
+
+
+async def test_unknown_handles_and_no_op_edits(tools, fake):
+    doc = fake.add_doc(fake.add_folder(), "t.dita", content=TOPIC)
+    await tools("begin_work", title="t", intent="i")
+    bad = await tools(
+        "declare_scope", document_id=doc, targets=[{"handle": "e99"}], reason="r"
+    )
+    assert "isn't a handle" in bad["error"]
+    scope = await scoped(tools, doc, "e1")
+    same = await tools(
+        "edit_document",
+        document_id=doc,
+        scope_id=scope,
+        operations=[
+            {"op": "set_attribute", "target": "e1", "name": "id", "value": "cal"}
+        ],
+        reason="r",
+    )
+    assert "as it was" in same["error"]
+
+
+async def test_tracked_edits_become_suggestions(tools, fake):
+    doc = fake.add_doc(fake.add_folder(), "t.dita", content=TOPIC)
+    await tools("begin_work", title="t", intent="i")
+    scope = await scoped(tools, doc, "e4")
+    result = await tools(
+        "edit_document",
+        document_id=doc,
+        scope_id=scope,
+        operations=[
+            {
+                "op": "replace_text",
+                "target": "e6",
+                "find": "three",
+                "replace_with": "five",
+            },
+            {"op": "remove_element", "target": "e7"},
+        ],
+        reason="Firmware 2 timings",
+        track_changes=True,
+    )
+    assert result["track_changes"] is True
+    ids = [r["suggestion_ids"][0] for r in result["operations"]]
+    listed = await tools("list_reviews", document_id=doc)
+    assert [(r["id"], r["type"], r["text"]) for r in listed["reviews"]] == [
+        (ids[0], "insertion", "five"),
+        (ids[0], "deletion", "three"),
+        (ids[1], "deletion", "Wait for the display."),
+    ]
+    await tools(
+        "resolve_suggestion",
+        document_id=doc,
+        suggestion_id=ids[0],
+        action="accept",
+        reason="ok",
+    )
+    await tools(
+        "resolve_suggestion",
+        document_id=doc,
+        suggestion_id=ids[1],
+        action="reject",
+        reason="keep it",
+    )
+    assert fake.docs[doc].content == TOPIC.replace(b"three", b"five")
+
+
+async def test_other_peoples_review_markup_is_protected(tools, fake):
+    reviewed = TOPIC.replace(
+        b"Wait for",
+        b"<?ezd-review-change 11111111-1111-4111-8111-111111111111:ct-att-ins:"
+        b"pat@example.com:1:[att-name='audience']?>Wait for",
+    )
+    doc = fake.add_doc(fake.add_folder(), "t.dita", content=reviewed)
+    await tools("begin_work", title="t", intent="i")
+    scope = await scoped(tools, doc, "e4")
+    result = await tools(
+        "edit_document",
+        document_id=doc,
+        scope_id=scope,
+        operations=[{"op": "replace_content", "target": "e8", "xml": "Wait."}],
+        reason="r",
+    )
+    assert "pat@example.com" in result["error"]
+    assert fake.docs[doc].content == reviewed
