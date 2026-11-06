@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "heretto-ccms": {
+      "command": "${HERETTO_MCP_PYTHON:-python3}",
+      "args": ["-m", "heretto_ccms_mcp"],
+      "env": {
+        "HERETTO_ENV_FILE": "${HERETTO_ENV_FILE:-}"
+      }
+    }
+  }
+}

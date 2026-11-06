@@ -1,0 +1,12 @@
+{
+  "name": "heretto-dita",
+  "version": "0.1.0",
+  "description": "Makes Claude a strong DITA author and reviewer in Heretto CCMS: authoring and review skills, a DTD-generated language reference, a read-only reviewer subagent, and a review gate before work can finish.",
+  "author": {
+    "name": "Heretto",
+    "url": "https://heretto.com"
+  },
+  "repository": "https://github.com/Heretto/heretto-ccms-mcp",
+  "license": "Apache-2.0",
+  "keywords": ["dita", "heretto", "ccms", "technical-writing", "structured-content"]
+}

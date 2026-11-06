@@ -265,6 +265,14 @@ The server keeps local state in `HERETTO_STATE_DIR` (default `~/.heretto-ccms-mc
 - **A journal of open commits and held locks.** After a crash, the next start finalizes the commits (Heretto has no way to abandon one) and then releases the locks. A commit Heretto reports missing, or still refuses after three starts, is abandoned and reported; its changes may be live without a history entry.
 - **An audit log per unit of work,** in `work/<work-id>.jsonl`. It records every write, block and successful read made during the work, with reasons and commit ids. Long values are shortened.
 
+## DITA Plugin for Claude Code
+
+[`dita-plugin/`](dita-plugin/README.md) is a Claude Code plugin that builds on this server. It adds DITA authoring and review skills, a language reference generated from the DITA DTDs, a read-only reviewer subagent, a gate that requires the reviewer's approval before `finish_work`, and DTD validation of new topics before they're written.
+
+```bash
+claude --plugin-dir dita-plugin
+```
+
 ## Usage with Claude Desktop
 
 Add this to your Claude Desktop configuration:

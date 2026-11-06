@@ -1,0 +1,46 @@
+{
+  "description": "Validate new DITA before it's written, flag whole-document rewrites, and require a reviewer's approval before work can finish.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__plugin_heretto-dita_heretto-ccms__finish_work",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/review_gate.py\" check"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__plugin_heretto-dita_heretto-ccms__create_document",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${HERETTO_MCP_PYTHON:-python3}\" \"${CLAUDE_PLUGIN_ROOT}/scripts/validate_dita.py\" --hook"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "mcp__plugin_heretto-dita_heretto-ccms__edit_document",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/review_gate.py\" flag-rewrite"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/review_gate.py\" record"
+          }
+        ]
+      }
+    ]
+  }
+}

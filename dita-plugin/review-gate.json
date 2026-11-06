@@ -1,0 +1,7 @@
+{
+  "enabled": true,
+  "reviewer": "heretto-dita:dita-reviewer",
+  "require_approval": true,
+  "max_rounds": 3,
+  "ignore_kinds": ["draft_comment", "metadata"]
+}
