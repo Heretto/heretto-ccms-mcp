@@ -1,0 +1,273 @@
+"""A document as an agent works on it: parsed once, with a handle on every
+element.
+
+Handles (``e1``, ``e2``, ...) are assigned by this server and never written
+into the content, so every element can be addressed whether or not it has a
+DITA ``@id``. They stay valid across the agent's own edits. When someone else
+changes the document, each handle is found again by what its element holds
+(name, attributes other than ``class``, and content) and where it was; a
+handle whose element was changed is refused as out of date, so an edit never
+lands on content the agent hasn't seen.
+"""
+
+from __future__ import annotations
+
+import copy as copying
+import hashlib
+from typing import Optional
+
+from lxml import etree
+
+from .content import ContentError
+from .xmltree import (
+    CData,
+    Comment,
+    Document,
+    Element,
+    Node,
+    Text,
+    element_path,
+    elements,
+    parse,
+    render,
+    text_content,
+)
+
+MAX_XPATH_LENGTH = 2000
+IGNORED_ATTRIBUTES = ("class",)
+
+
+class HandleError(ContentError):
+    """A handle that doesn't name an element of the document."""
+
+
+class StaleHandle(HandleError):
+    """A handle whose element someone else has changed."""
+
+
+def _fingerprints(root: Element) -> dict[int, str]:
+    """A hash of each element's name, attributes (except class) and content,
+    keyed by id(element). Formatting Heretto changes on save doesn't count."""
+    prints: dict[int, str] = {}
+
+    def visit(element: Element) -> str:
+        parts = [element.name]
+        for attr in sorted(element.attrs, key=lambda a: a.name):
+            if attr.name not in IGNORED_ATTRIBUTES:
+                parts.append(f"@{attr.name}={attr.value}")
+        for child in element.children:
+            if isinstance(child, Element):
+                parts.append("E" + visit(child))
+            elif isinstance(child, (Text, CData)):
+                parts.append("T" + child.value)
+            elif isinstance(child, Comment):
+                parts.append("C" + child.raw)
+            else:
+                parts.append(f"P{child.target} {child.data}")
+        digest = hashlib.sha1("\x00".join(parts).encode()).hexdigest()
+        prints[id(element)] = digest
+        return digest
+
+    visit(root)
+    return prints
+
+
+def _paths(root: Element) -> dict[int, tuple]:
+    paths: dict[int, tuple] = {id(root): ()}
+    for element in elements(root):
+        children = [c for c in element.children if isinstance(c, Element)]
+        for i, child in enumerate(children):
+            paths[id(child)] = paths[id(element)] + (i,)
+    return paths
+
+
+class DocSession:
+    def __init__(self, content: bytes):
+        self.stored = content
+        self.doc: Document = self._parse(content)
+        self._next = 1
+        self.stale: set[str] = set()
+        self._assign()
+
+    @staticmethod
+    def _parse(content: bytes) -> Document:
+        try:
+            text = content.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ContentError("The document isn't UTF-8 text") from None
+        return parse(text)
+
+    def _assign(self) -> None:
+        for element in elements(self.doc.root):
+            if element.handle is None:
+                element.handle = f"e{self._next}"
+                self._next += 1
+
+    # Handles
+
+    def element(self, handle: str) -> Element:
+        for element in elements(self.doc.root):
+            if element.handle == handle:
+                return element
+        if handle in self.stale:
+            raise StaleHandle(
+                f"{handle} is out of date: that element was changed by someone else "
+                "since you read it. Read it again (read_document or "
+                "find_in_document) to get current handles."
+            )
+        raise HandleError(
+            f"{handle!r} isn't a handle in this document. Handles look like e12 and "
+            "come from read_document, find_in_document or declare_scope for this "
+            "document."
+        )
+
+    def copy(self) -> "DocSession":
+        """An independent copy to edit; the original stays as it was."""
+        duplicate = copying.copy(self)
+        duplicate.doc = copying.deepcopy(self.doc)
+        duplicate.stale = set(self.stale)
+        return duplicate
+
+    def sync(self, content: bytes, ours: bool = False) -> None:
+        """Bring the session up to date with the document's current content.
+
+        ``ours`` means the content is what this session just wrote, as Heretto
+        stored it: elements then correspond one to one, in order."""
+        if content == self.stored:
+            return
+        new = self._parse(content)
+        old_elements = list(elements(self.doc.root))
+        new_elements = list(elements(new.root))
+        if ours and [e.name for e in old_elements] == [e.name for e in new_elements]:
+            for old, fresh in zip(old_elements, new_elements):
+                fresh.handle = old.handle
+        else:
+            self._remap(old_elements, new)
+        self.doc = new
+        self.stored = content
+        self._assign()
+
+    def _remap(self, old_elements: list[Element], new: Document) -> None:
+        old_prints = _fingerprints(self.doc.root)
+        old_paths = _paths(self.doc.root)
+        new_prints = _fingerprints(new.root)
+        new_paths = _paths(new.root)
+        candidates: dict[str, list[Element]] = {}
+        for element in elements(new.root):
+            candidates.setdefault(new_prints[id(element)], []).append(element)
+        for old in old_elements:
+            if old.handle is None:
+                continue
+            free = [
+                e for e in candidates.get(old_prints[id(old)], []) if e.handle is None
+            ]
+            same_place = [e for e in free if new_paths[id(e)] == old_paths[id(old)]]
+            match = (
+                same_place[0] if same_place else (free[0] if len(free) == 1 else None)
+            )
+            if match is None:
+                self.stale.add(old.handle)
+            else:
+                match.handle = old.handle
+
+    # Showing and finding
+
+    def render(self, node: Node, limit: Optional[int] = None) -> str:
+        return render(node, limit)
+
+    def find_xpath(self, expression: str) -> dict:
+        """Evaluate XPath 1.0 against the document. Returns the matching
+        elements, (element, attribute name) pairs, or a plain value. Text,
+        comments and processing instructions are reported as the element
+        that contains them."""
+        if len(expression) > MAX_XPATH_LENGTH:
+            raise ContentError(
+                f"The XPath is too long (over {MAX_XPATH_LENGTH} characters)"
+            )
+        parser = etree.XMLParser(
+            resolve_entities=False, no_network=True, load_dtd=False, huge_tree=False
+        )
+        try:
+            tree = etree.fromstring(self.stored, parser).getroottree()
+        except etree.XMLSyntaxError as e:
+            raise ContentError(
+                f"The document can't be searched with XPath ({e})"
+            ) from None
+        ours = list(elements(self.doc.root))
+        theirs = list(tree.getroot().iter(etree.Element))
+        if len(ours) != len(theirs):
+            raise ContentError("The document can't be searched with XPath")
+        position = {element: i for i, element in enumerate(theirs)}
+        try:
+            result = tree.xpath(expression)
+        except (etree.XPathError, TypeError) as e:
+            raise ContentError(
+                f"Invalid XPath ({e}). Use XPath 1.0 with unprefixed element names "
+                "(or local-name() for namespaced ones)."
+            ) from None
+        if not isinstance(result, list):
+            return {"value": result}
+        found: list[Element] = []
+        attributes: list[tuple[Element, str]] = []
+        values: list[str] = []
+
+        def owner(item) -> Optional[Element]:
+            index = position.get(item)
+            return ours[index] if index is not None else None
+
+        for item in result:
+            if isinstance(item, etree._Element):
+                target = item if isinstance(item.tag, str) else item.getparent()
+                element = owner(target) if target is not None else None
+                if element is not None and element not in found:
+                    found.append(element)
+            elif getattr(item, "is_attribute", False):
+                element = owner(item.getparent())
+                if element is not None:
+                    attributes.append((element, item.attrname))
+            elif getattr(item, "is_text", False) or getattr(item, "is_tail", False):
+                parent = item.getparent()
+                if getattr(item, "is_tail", False):
+                    parent = parent.getparent()
+                element = owner(parent) if parent is not None else None
+                if element is not None and element not in found:
+                    found.append(element)
+            else:
+                values.append(str(item))
+        return {"elements": found, "attributes": attributes, "values": values}
+
+    def find_text(
+        self, needle: str, match_case: bool = False
+    ) -> list[tuple[Element, int]]:
+        """Elements whose text contains ``needle`` (also across inline markup),
+        each reported only where the match isn't wholly inside a child
+        element, with the number of matches it adds."""
+        if not needle:
+            raise ContentError("The text to find must not be empty")
+        wanted = needle if match_case else needle.casefold()
+        found = []
+
+        def count(element: Element) -> int:
+            text = text_content(element)
+            return (text if match_case else text.casefold()).count(wanted)
+
+        def visit(element: Element) -> int:
+            total = count(element)
+            if total == 0:
+                return 0
+            inner = sum(visit(c) for c in element.children if isinstance(c, Element))
+            if total > inner:
+                found.append((element, total - inner))
+            return total
+
+        visit(self.doc.root)
+        order = {id(e): i for i, e in enumerate(elements(self.doc.root))}
+        return sorted(found, key=lambda item: order[id(item[0])])
+
+
+def describe(element: Element) -> dict:
+    return {
+        "handle": element.handle,
+        "element": element.name,
+        "path": element_path(element),
+    }

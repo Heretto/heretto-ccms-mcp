@@ -1,0 +1,540 @@
+"""Agent edits: atomic operations on elements named by handle.
+
+Each operation names its target element by handle and must fall inside a
+scope the agent declared beforehand (an element and everything in it, or one
+attribute). Operations are applied in order to a copy of the document, either
+directly or as tracked changes, using the same operations Heretto's editor
+uses; if any operation fails, none is applied.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any, Callable, Optional
+
+from .content import ContentError
+from .docmodel import DocSession
+from .tracking import (
+    PlainMutator,
+    TrackingMutator,
+    change_ids,
+    changes_inside,
+    points_inside,
+    wrapping_change,
+    as_range,
+)
+from .xmltree import (
+    PI,
+    Element,
+    Node,
+    Text,
+    iter_tree,
+    merge_text,
+    parse_fragment,
+    text_content,
+)
+
+POSITIONS = ("before", "after", "first_child", "last_child")
+# An XML name, possibly prefixed (no colon at either end).
+_NAME = re.compile(r"^[A-Za-z_][\w.-]*(:[A-Za-z_][\w.-]*)?$")
+_TOKENS = re.compile(r"\s+|\S+")
+
+# Each operation's fields: required, then optional.
+OPERATIONS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "insert_element": (("target", "position", "xml"), ()),
+    "replace_element": (("target", "xml"), ()),
+    "replace_content": (("target", "xml"), ()),
+    "remove_element": (("target",), ()),
+    "move_element": (("target", "to", "position"), ()),
+    "rename_element": (("target", "name"), ()),
+    "insert_text": (("target", "text"), ("at", "after", "before")),
+    "remove_text": (("target", "text"), ()),
+    "replace_text": (("target", "find", "replace_with"), ("all",)),
+    "set_attribute": (("target", "name", "value"), ()),
+    "remove_attribute": (("target", "name"), ()),
+}
+
+
+class ScopeError(ContentError):
+    """An operation outside the declared scope."""
+
+
+@dataclass
+class Target:
+    handle: str
+    attribute: Optional[str] = None
+
+    def describe(self) -> str:
+        return f"{self.handle}/@{self.attribute}" if self.attribute else self.handle
+
+
+@dataclass
+class Scope:
+    id: str
+    document_id: str
+    reason: str
+    targets: list[Target] = field(default_factory=list)
+
+
+def _check_name(name: Any, what: str) -> str:
+    if not isinstance(name, str) or not _NAME.match(name):
+        raise ContentError(f"{name!r} isn't a valid {what} name")
+    return name
+
+
+def _fragment(xml: Any) -> list[Node]:
+    if not isinstance(xml, str):
+        raise ContentError("xml must be a string of XML")
+    nodes = parse_fragment(xml)
+    for node in nodes:
+        for inner in iter_tree(node):
+            if isinstance(inner, PI) and inner.target.startswith("ezd-review"):
+                raise ContentError(
+                    "New content can't contain review markup; to make a tracked "
+                    "change, set track_changes"
+                )
+            if isinstance(inner, Element):
+                for attr in [a for a in inner.attrs if a.name.startswith("mcp:")]:
+                    inner.remove_attr(attr.name)
+    return nodes
+
+
+def _one_element(xml: Any) -> Element:
+    nodes = [
+        n for n in _fragment(xml) if not (isinstance(n, Text) and not n.value.strip())
+    ]
+    if len(nodes) != 1 or not isinstance(nodes[0], Element):
+        raise ContentError(
+            "xml must be exactly one element (use one operation per element)"
+        )
+    return nodes[0]
+
+
+def _split_words(old: str, new: str) -> tuple[str, str, str, str]:
+    """Common prefix, removed middle, added middle, common suffix (by word)."""
+    a, b = _TOKENS.findall(old), _TOKENS.findall(new)
+    head = 0
+    while head < min(len(a), len(b)) and a[head] == b[head]:
+        head += 1
+    tail = 0
+    while tail < min(len(a), len(b)) - head and a[-1 - tail] == b[-1 - tail]:
+        tail += 1
+    return (
+        "".join(a[:head]),
+        "".join(a[head : len(a) - tail]),
+        "".join(b[head : len(b) - tail]),
+        "".join(a[len(a) - tail :]),
+    )
+
+
+class _Editor:
+    def __init__(self, session: DocSession, scope: Scope, track: bool, account: str):
+        self.session = session
+        self.scope = scope
+        self.track = track
+        self.account = account
+        self.plain = PlainMutator()
+        self.mutator = TrackingMutator(account) if track else self.plain
+
+    # Scope
+
+    def _scope_elements(self) -> list[tuple[Element, Optional[str]]]:
+        resolved = []
+        for target in self.scope.targets:
+            try:
+                resolved.append((self.session.element(target.handle), target.attribute))
+            except ContentError as e:
+                raise ScopeError(
+                    f"Scope target {target.describe()} can't be used: {e} Declare a "
+                    "new scope."
+                ) from None
+        return resolved
+
+    def _covers(self, element: Element, attribute: Optional[str] = None) -> bool:
+        for scoped, scoped_attribute in self._scope_elements():
+            if scoped_attribute is None:
+                node: Optional[Node] = element
+                while node is not None:
+                    if node is scoped:
+                        return True
+                    node = node.parent
+            elif scoped is element and scoped_attribute == attribute:
+                return True
+        return False
+
+    def _require(
+        self, element: Element, attribute: Optional[str] = None, what: str = ""
+    ) -> None:
+        if not self._covers(element, attribute):
+            place = f"@{attribute} on {element.handle}" if attribute else element.handle
+            declared = ", ".join(t.describe() for t in self.scope.targets)
+            raise ScopeError(
+                f"{what or 'This change'} at {place} (<{element.name}>) is outside the "
+                f"declared scope ({declared}). Declare a scope that covers it, with a "
+                "reason."
+            )
+
+    # Guards for untracked edits (the tracking mutator has its own)
+
+    def _not_inside_others(self, node: Node) -> None:
+        rng = wrapping_change(node)
+        if rng is not None and rng.user.casefold() != self.account.casefold():
+            raise ContentError(
+                f"That's inside {rng.describe()}. Ask them to resolve it, or accept or "
+                "reject it first."
+            )
+
+    def _holds_no_others(self, element: Element) -> None:
+        mine = self.account.casefold()
+        for item in [*changes_inside(element), *points_inside(element)]:
+            if item.user.casefold() != mine:
+                raise ContentError(
+                    f"<{element.name}> {element.handle} holds {item.user}'s tracked change "
+                    f"({item.id}); resolve it first."
+                )
+        for node in iter_tree(element):
+            rng = as_range(node)
+            if (
+                rng is not None
+                and rng.kind == "comment"
+                and rng.user.casefold() != mine
+            ):
+                raise ContentError(
+                    f"<{element.name}> {element.handle} holds {rng.user}'s comment "
+                    f"({rng.id}); it would be lost. Leave that part in place."
+                )
+
+    # Locating
+
+    def _element(self, op: dict, key: str = "target") -> Element:
+        handle = op[key]
+        if not isinstance(handle, str):
+            raise ContentError(f"{key} must be an element handle such as e12")
+        return self.session.element(handle)
+
+    def _place(self, target: Element, position: Any) -> tuple[Element, Optional[Node]]:
+        if position not in POSITIONS:
+            raise ContentError(f"position must be one of {', '.join(POSITIONS)}")
+        if position in ("before", "after"):
+            if target.parent is None:
+                raise ContentError(
+                    "Nothing can be placed before or after the root element"
+                )
+            return target.parent, target if position == "before" else target.next
+        if position == "first_child":
+            return target, target.children[0] if target.children else None
+        return target, None
+
+    def _text_nodes(self, element: Element) -> list[Text]:
+        return [n for n in iter_tree(element) if isinstance(n, Text)]
+
+    def _find(
+        self, element: Element, needle: Any, every: bool = False
+    ) -> list[tuple[Text, int]]:
+        if not isinstance(needle, str) or not needle:
+            raise ContentError("The text to find must be a non-empty string")
+        hits = []
+        for node in self._text_nodes(element):
+            at = node.value.find(needle)
+            while at >= 0:
+                hits.append((node, at))
+                at = node.value.find(needle, at + len(needle))
+        if not hits:
+            if needle in text_content(element):
+                raise ContentError(
+                    f"{needle!r} isn't in the text of {element.handle} as one piece: it "
+                    "crosses markup (an inline element or a review marker). Find text "
+                    "within one element, or use replace_content."
+                )
+            raise ContentError(f"{needle!r} isn't in the text of {element.handle}")
+        if len(hits) > 1 and not every:
+            raise ContentError(
+                f"{needle!r} was found {len(hits)} times in {element.handle}; include more "
+                "of the surrounding text, target a smaller element, or set all"
+            )
+        return hits
+
+    # Operations
+
+    def insert_element(self, op: dict) -> dict:
+        target = self._element(op)
+        self._require(target, what="Inserting")
+        parent, before = self._place(target, op["position"])
+        new = _one_element(op["xml"])
+        self.mutator.insert_node(parent, new, before)
+        if not self.track:
+            self._not_inside_others(new)
+        return {"element": new}
+
+    def replace_element(self, op: dict) -> dict:
+        target = self._element(op)
+        self._require(target, what="Replacing")
+        new = _one_element(op["xml"])
+        if target.parent is None:
+            if self.track:
+                raise ContentError(
+                    "Replacing the whole document can't be tracked; replace its content "
+                    "instead, or set track_changes off"
+                )
+            self._holds_no_others(target)
+            self.session.doc.root = new
+            return {"element": new}
+        if not self.track:
+            self._not_inside_others(target)
+            self._holds_no_others(target)
+        parent = target.parent
+        self.mutator.insert_node(parent, new, target)
+        self.mutator.remove_node(target)
+        return {"element": new}
+
+    def replace_content(self, op: dict) -> dict:
+        target = self._element(op)
+        self._require(target, what="Replacing the content")
+        nodes = _fragment(op["xml"])
+        if not self.track:
+            self._not_inside_others(target)
+            self._holds_no_others(target)
+            for child in list(target.children):
+                self.plain.remove_node(child)
+            for node in nodes:
+                self.plain.insert_node(target, node)
+            return {}
+        old = list(target.children)
+        first = old[0] if old else None
+        for node in nodes:
+            self.mutator.insert_node(target, node, first)
+        for child in old:
+            if child.parent is target and not isinstance(child, PI):
+                self.mutator.remove_node(child)
+        return {}
+
+    def remove_element(self, op: dict) -> dict:
+        target = self._element(op)
+        if target.parent is None:
+            raise ContentError("The root element can't be removed")
+        self._require(target, what="Removing")
+        if not self.track:
+            self._not_inside_others(target)
+            self._holds_no_others(target)
+        self.mutator.remove_node(target)
+        return {}
+
+    def move_element(self, op: dict) -> dict:
+        target = self._element(op)
+        destination = self._element(op, "to")
+        if target.parent is None:
+            raise ContentError("The root element can't be moved")
+        self._require(target, what="Moving")
+        self._require(destination, what="Moving to")
+        node: Optional[Node] = destination
+        while node is not None:
+            if node is target:
+                raise ContentError("An element can't be moved inside itself")
+            node = node.parent
+        parent, before = self._place(destination, op["position"])
+        if not self.track:
+            self._not_inside_others(target)
+        self.mutator.move_node(target, parent, before)
+        if not self.track:
+            self._not_inside_others(target)
+        return {}
+
+    def rename_element(self, op: dict) -> dict:
+        target = self._element(op)
+        self._require(target, what="Renaming")
+        name = _check_name(op["name"], "element")
+        if not self.track:
+            self._not_inside_others(target)
+        self.mutator.rename_element(target, name)
+        return {}
+
+    def _insert_text_at(self, node: Text, offset: int, text: str) -> None:
+        if not self.track:
+            self._not_inside_others(node)
+        self.mutator.insert_text(node, offset, text)
+
+    def insert_text(self, op: dict) -> dict:
+        target = self._element(op)
+        self._require(target, what="Inserting text")
+        text = op["text"]
+        if not isinstance(text, str) or not text:
+            raise ContentError("text must be a non-empty string")
+        places = [k for k in ("at", "after", "before") if k in op]
+        if len(places) != 1:
+            raise ContentError(
+                "insert_text needs exactly one of at (start or end), after or before"
+            )
+        if "at" in op:
+            if op["at"] not in ("start", "end"):
+                raise ContentError("at must be start or end")
+            children = target.children
+            edge = (
+                (children[0] if op["at"] == "start" else children[-1])
+                if children
+                else None
+            )
+            if isinstance(edge, Text):
+                self._insert_text_at(
+                    edge, 0 if op["at"] == "start" else len(edge.value), text
+                )
+            else:
+                new = Text(text)
+                self.mutator.insert_node(
+                    target, new, edge if op["at"] == "start" else None
+                )
+                if not self.track:
+                    self._not_inside_others(new)
+            return {}
+        quote = op.get("after", op.get("before"))
+        ((node, at),) = self._find(target, quote)
+        self._insert_text_at(node, at + len(quote) if "after" in op else at, text)
+        return {}
+
+    def remove_text(self, op: dict) -> dict:
+        target = self._element(op)
+        self._require(target, what="Removing text")
+        ((node, at),) = self._find(target, op["text"])
+        if not self.track:
+            self._not_inside_others(node)
+        self.mutator.remove_text(node, at, len(op["text"]))
+        return {}
+
+    def replace_text(self, op: dict) -> dict:
+        target = self._element(op)
+        self._require(target, what="Replacing text")
+        find, replacement = op["find"], op["replace_with"]
+        if not isinstance(replacement, str):
+            raise ContentError("replace_with must be a string")
+        every = op.get("all", False)
+        if not isinstance(every, bool):
+            raise ContentError("all must be true or false")
+        if find == replacement:
+            raise ContentError("The replacement is the same as the original text")
+        hits = self._find(target, find, every)
+        head, removed, added, _ = _split_words(find, replacement)
+        for node, at in reversed(hits):
+            if not self.track:
+                self._not_inside_others(node)
+                self.plain.remove_text(node, at + len(head), len(removed))
+                self.plain.insert_text(node, at + len(head), added)
+                continue
+            self._tracked_replace(node, at + len(head), removed, added)
+        return {"replaced": len(hits)}
+
+    def _tracked_replace(
+        self, node: Text, offset: int, removed: str, added: str
+    ) -> None:
+        """Mark a replacement the way the editor does when typing over a
+        selection: the deletion, then the insertion just before it."""
+        if not removed:
+            self.mutator.insert_text(node, offset, added)
+            return
+        if offset > 0:
+            node = self.plain.split_text(node, offset)
+        self.mutator.remove_text(node, 0, len(removed))
+        if not added:
+            return
+        rng = wrapping_change(node)
+        anchor = rng.start if rng is not None else node.next
+        self.mutator.insert_node(anchor.parent, Text(added), anchor)
+
+    def set_attribute(self, op: dict) -> dict:
+        target = self._element(op)
+        name = _check_name(op["name"], "attribute")
+        if name == "class" or name.startswith(("xmlns", "mcp:")):
+            raise ContentError(f"@{name} is managed by Heretto and can't be set")
+        self._require(target, name, what=f"Setting @{name}")
+        value = op["value"]
+        if not isinstance(value, str):
+            raise ContentError("value must be a string")
+        if not self.track:
+            self._not_inside_others(target)
+        self.mutator.set_attribute(target, name, value)
+        return {}
+
+    def remove_attribute(self, op: dict) -> dict:
+        target = self._element(op)
+        name = _check_name(op["name"], "attribute")
+        if name == "class" or name.startswith("xmlns"):
+            raise ContentError(f"@{name} is managed by Heretto and can't be removed")
+        self._require(target, name, what=f"Removing @{name}")
+        if not self.track:
+            self._not_inside_others(target)
+        self.mutator.remove_attribute(target, name)
+        return {}
+
+
+def _validate(op: Any, number: int) -> dict:
+    if not isinstance(op, dict):
+        raise ContentError(f"Operation {number} must be an object")
+    name = op.get("op")
+    if name not in OPERATIONS:
+        raise ContentError(
+            f"Unknown operation {name!r} (operation {number}); use one of "
+            f"{', '.join(OPERATIONS)}"
+        )
+    required, optional = OPERATIONS[name]
+    missing = [k for k in required if k not in op]
+    if missing:
+        raise ContentError(f"{name} (operation {number}) needs {', '.join(missing)}")
+    extra = sorted(set(op) - {"op", *required, *optional})
+    if extra:
+        raise ContentError(
+            f"{name} (operation {number}) doesn't take {', '.join(extra)}"
+        )
+    return op
+
+
+MAX_OPERATIONS = 50
+
+
+def apply_operations(
+    session: DocSession,
+    scope: Scope,
+    operations: list,
+    track: bool,
+    account: str,
+    clock: Optional[Callable[[], int]] = None,
+) -> tuple[DocSession, list[dict]]:
+    """Apply ``operations`` to a copy of ``session``; returns the edited copy
+    and a result per operation. Raises (applying nothing) on any problem."""
+    if not isinstance(operations, list) or not operations:
+        raise ContentError("operations must be a non-empty list")
+    if len(operations) > MAX_OPERATIONS:
+        raise ContentError(f"At most {MAX_OPERATIONS} operations per call")
+    ops = [_validate(op, n) for n, op in enumerate(operations, 1)]
+    edited = session.copy()
+    editor = _Editor(edited, scope, track, account)
+    if clock is not None and track:
+        editor.mutator.clock = clock
+    results = []
+    for number, op in enumerate(ops, 1):
+        before = set(change_ids(edited.doc.root))
+        if track:
+            editor.mutator.new_transaction()
+        try:
+            detail = getattr(editor, op["op"])(op)
+        except ContentError as e:
+            prefix = f"Operation {number} ({op['op']}"
+            prefix += (
+                f" on {op['target']})" if isinstance(op.get("target"), str) else ")"
+            )
+            raise type(e)(f"{prefix}: {e}") from None
+        for element in iter_tree(edited.doc.root):
+            if isinstance(element, Element):
+                merge_text(element)
+        edited._assign()
+        result = {"op": op["op"]}
+        if isinstance(op.get("target"), str):
+            result["target"] = op["target"]
+        new_element = detail.pop("element", None)
+        if new_element is not None:
+            result["handle"] = new_element.handle
+        result.update(detail)
+        if track:
+            result["suggestion_ids"] = [
+                i for i in change_ids(edited.doc.root) if i not in before
+            ]
+        results.append(result)
+    return edited, results

@@ -1,0 +1,502 @@
+"""Agent edits: atomic operations on elements named by handle, limited to a
+declared scope, applied tracked or untracked."""
+
+import re
+
+import pytest
+
+from heretto_ccms_mcp.content import ContentError
+from heretto_ccms_mcp.docmodel import DocSession, StaleHandle
+from heretto_ccms_mcp.editing import Scope, ScopeError, Target, apply_operations
+from heretto_ccms_mcp.xmltree import serialize
+
+ME = "agent@example.com"
+PAT = "pat@example.com"
+OTHER = "b1b133ad-3647-4b1c-a270-35a470e3e65b"
+
+TASK = (
+    '<task id="cal"><title>Calibrating</title><shortdesc>Calibrate the meter.'
+    "</shortdesc><taskbody><steps>"
+    "<step><cmd>Press <uicontrol>CAL</uicontrol> for three seconds.</cmd></step>"
+    '<step importance="optional"><cmd>Wait for the display.</cmd></step>'
+    "<step><cmd>Press CAL again.</cmd></step>"
+    "</steps></taskbody></task>"
+).encode()
+# task e1, title e2, shortdesc e3, taskbody e4, steps e5, step e6, cmd e7,
+# uicontrol e8, step e9, cmd e10, step e11, cmd e12
+
+
+def scope(*targets, reason="Fix the steps"):
+    return Scope(
+        id="s1",
+        document_id="doc",
+        reason=reason,
+        targets=[
+            Target(t.split("@")[0], t.split("@")[1] if "@" in t else None)
+            for t in targets
+        ],
+    )
+
+
+def run(ops, *targets, track=False, doc=TASK):
+    session = DocSession(doc)
+    edited, results = apply_operations(
+        session, scope(*targets), ops, track=track, account=ME
+    )
+    return serialize(edited.doc), results, edited
+
+
+def short(xml):
+    xml = re.sub(r"<\?ezd-review-start [^:]+:ct-([\w-]+):[^?]*\?>", r"<?\1?>", xml)
+    return re.sub(r"<\?ezd-review-end [^?]*\?>", "<?end?>", xml)
+
+
+# Untracked
+
+
+def test_insert_element_after():
+    out, results, edited = run(
+        [
+            {
+                "op": "insert_element",
+                "target": "e9",
+                "position": "after",
+                "xml": "<step><cmd>Read the value.</cmd></step>",
+            }
+        ],
+        "e5",
+    )
+    assert (
+        "</step><step><cmd>Read the value.</cmd></step><step><cmd>Press CAL again"
+        in out
+    )
+    assert results[0]["handle"] == "e13"
+    assert edited.element("e13").name == "step"
+    # Everything else is untouched.
+    assert out.replace("<step><cmd>Read the value.</cmd></step>", "") == TASK.decode()
+
+
+@pytest.mark.parametrize(
+    "position, expected",
+    [
+        ("before", "<steps><step><cmd>X</cmd></step><step><cmd>Press <ui"),
+        ("first_child", "<cmd><x/>Press <ui"),
+        ("last_child", "seconds.<x/></cmd>"),
+    ],
+)
+def test_insert_positions(position, expected):
+    target = "e6" if position == "before" else "e7"
+    xml = "<step><cmd>X</cmd></step>" if position == "before" else "<x/>"
+    out, _, _ = run(
+        [{"op": "insert_element", "target": target, "position": position, "xml": xml}],
+        "e5",
+    )
+    assert expected in out
+
+
+def test_replace_remove_rename_and_content():
+    out, _, _ = run(
+        [
+            {
+                "op": "replace_element",
+                "target": "e2",
+                "xml": "<title>Calibrating the meter</title>",
+            },
+            {"op": "remove_element", "target": "e11"},
+            {"op": "rename_element", "target": "e3", "name": "abstract"},
+            {"op": "replace_content", "target": "e10", "xml": "Wait for <b>READY</b>."},
+        ],
+        "e1",
+    )
+    assert "<title>Calibrating the meter</title>" in out
+    assert "Press CAL again" not in out
+    assert "<abstract>Calibrate the meter.</abstract>" in out
+    assert "<cmd>Wait for <b>READY</b>.</cmd>" in out
+
+
+def test_text_operations():
+    out, _, _ = run(
+        [
+            {
+                "op": "replace_text",
+                "target": "e7",
+                "find": "three",
+                "replace_with": "five",
+            },
+            {"op": "insert_text", "target": "e10", "text": "Then w", "at": "start"},
+            {"op": "remove_text", "target": "e10", "text": "W"},
+            {
+                "op": "insert_text",
+                "target": "e12",
+                "text": " firmly",
+                "after": "Press CAL",
+            },
+            {"op": "insert_text", "target": "e3", "text": " (yearly)", "at": "end"},
+        ],
+        "e1",
+    )
+    assert "for five seconds." in out
+    assert "<cmd>Then wait for the display.</cmd>" in out
+    assert "Press CAL firmly again." in out
+    assert "Calibrate the meter. (yearly)</shortdesc>" in out
+
+
+def test_replace_all_occurrences():
+    out, results, _ = run(
+        [
+            {
+                "op": "replace_text",
+                "target": "e5",
+                "find": "Press",
+                "replace_with": "Hold",
+                "all": True,
+            }
+        ],
+        "e5",
+    )
+    assert out.count("Hold") == 2 and "Press" not in out
+    assert results[0]["replaced"] == 2
+
+
+def test_attributes_and_move():
+    out, _, _ = run(
+        [
+            {
+                "op": "set_attribute",
+                "target": "e6",
+                "name": "importance",
+                "value": "required",
+            },
+            {"op": "remove_attribute", "target": "e9", "name": "importance"},
+            {"op": "move_element", "target": "e11", "to": "e6", "position": "before"},
+        ],
+        "e5",
+    )
+    assert (
+        '<steps><step><cmd>Press CAL again.</cmd></step><step importance="required">'
+        in out
+    )
+    assert "<step><cmd>Wait" in out
+
+
+def test_escaping_and_special_characters():
+    out, _, _ = run(
+        [{"op": "insert_text", "target": "e2", "text": " & <tuning>", "at": "end"}],
+        "e2",
+    )
+    assert "<title>Calibrating &amp; &lt;tuning&gt;</title>" in out
+
+
+def test_handles_in_fragments_are_ignored():
+    out, _, _ = run(
+        [
+            {
+                "op": "replace_element",
+                "target": "e2",
+                "xml": '<title mcp:h="e2">New</title>',
+            }
+        ],
+        "e2",
+    )
+    assert "<title>New</title>" in out
+
+
+# Scope
+
+
+@pytest.mark.parametrize(
+    "op, targets",
+    [
+        ({"op": "remove_element", "target": "e11"}, ["e6"]),
+        (
+            {
+                "op": "insert_element",
+                "target": "e6",
+                "position": "after",
+                "xml": "<step/>",
+            },
+            ["e7"],
+        ),
+        (
+            {
+                "op": "replace_text",
+                "target": "e12",
+                "find": "again",
+                "replace_with": "x",
+            },
+            ["e7"],
+        ),
+        (
+            {"op": "set_attribute", "target": "e6", "name": "importance", "value": "x"},
+            ["e6@id"],
+        ),
+        (
+            {"op": "move_element", "target": "e11", "to": "e2", "position": "after"},
+            ["e5"],
+        ),
+    ],
+)
+def test_operations_outside_the_scope_are_refused(op, targets):
+    with pytest.raises(ScopeError, match="outside the declared scope"):
+        run([op], *targets)
+
+
+def test_attribute_scope_allows_only_that_attribute():
+    out, _, _ = run(
+        [
+            {
+                "op": "set_attribute",
+                "target": "e6",
+                "name": "importance",
+                "value": "high",
+            }
+        ],
+        "e6@importance",
+    )
+    assert 'importance="high"' in out
+    with pytest.raises(ScopeError):
+        run([{"op": "remove_element", "target": "e6"}], "e6@importance")
+
+
+def test_a_scope_on_an_element_covers_inserting_next_to_it():
+    out, _, _ = run(
+        [
+            {
+                "op": "insert_element",
+                "target": "e6",
+                "position": "after",
+                "xml": "<step/>",
+            }
+        ],
+        "e6",
+    )
+    assert "</step><step/><step importance" in out
+
+
+def test_rewriting_the_whole_document_needs_the_root_in_scope():
+    new = "<task id='cal'><title>New</title></task>"
+    out, _, _ = run([{"op": "replace_element", "target": "e1", "xml": new}], "e1")
+    assert out == new
+    with pytest.raises(ScopeError):
+        run([{"op": "replace_element", "target": "e1", "xml": new}], "e2")
+
+
+# Problems are reported clearly, and nothing is applied
+
+
+@pytest.mark.parametrize(
+    "op, message",
+    [
+        ({"op": "frobnicate", "target": "e2"}, "Unknown operation"),
+        ({"op": "remove_element"}, "needs target"),
+        ({"op": "remove_element", "target": "e2", "extra": 1}, "doesn't take extra"),
+        (
+            {
+                "op": "insert_element",
+                "target": "e2",
+                "position": "beside",
+                "xml": "<x/>",
+            },
+            "position",
+        ),
+        (
+            {
+                "op": "insert_element",
+                "target": "e2",
+                "position": "after",
+                "xml": "<x/><y/>",
+            },
+            "one element",
+        ),
+        (
+            {"op": "insert_element", "target": "e2", "position": "after", "xml": "<x>"},
+            "fragment",
+        ),
+        (
+            {
+                "op": "replace_text",
+                "target": "e7",
+                "find": "Press CAL",
+                "replace_with": "x",
+            },
+            "one piece",
+        ),
+        (
+            {
+                "op": "replace_text",
+                "target": "e5",
+                "find": "Press",
+                "replace_with": "x",
+            },
+            "2 times",
+        ),
+        ({"op": "remove_text", "target": "e2", "text": "nope"}, "isn't in the text"),
+        ({"op": "remove_element", "target": "e1"}, "root"),
+        (
+            {"op": "move_element", "target": "e5", "to": "e7", "position": "after"},
+            "inside itself",
+        ),
+        (
+            {"op": "set_attribute", "target": "e2", "name": "class", "value": "x"},
+            "class",
+        ),
+        (
+            {"op": "set_attribute", "target": "e2", "name": "bad name", "value": "x"},
+            "name",
+        ),
+        ({"op": "rename_element", "target": "e2", "name": "1bad"}, "name"),
+        (
+            {
+                "op": "insert_element",
+                "target": "e2",
+                "position": "after",
+                "xml": f"<?ezd-review-start {OTHER}:ct-ins:{ME}:1?><x/>",
+            },
+            "review markup",
+        ),
+    ],
+)
+def test_bad_operations_are_refused(op, message):
+    with pytest.raises(ContentError, match=message):
+        run([op], "e1")
+
+
+def test_stale_handles_are_refused():
+    session = DocSession(TASK)
+    session.sync(TASK.replace(b"Wait for the display.", b"Wait."))
+    with pytest.raises(StaleHandle):
+        apply_operations(
+            session,
+            scope("e5"),
+            [{"op": "remove_element", "target": "e9"}],
+            track=False,
+            account=ME,
+        )
+
+
+def test_failed_batches_leave_the_session_unchanged():
+    session = DocSession(TASK)
+    with pytest.raises(ContentError):
+        apply_operations(
+            session,
+            scope("e1"),
+            [
+                {"op": "remove_element", "target": "e11"},
+                {"op": "remove_text", "target": "e2", "text": "nope"},
+            ],
+            track=False,
+            account=ME,
+        )
+    assert serialize(session.doc).encode() == TASK
+
+
+# Other people's review markup
+
+REVIEWED = TASK.replace(
+    b"for three seconds",
+    f"for <?ezd-review-start {OTHER}:ct-ins:{PAT}:1?>five<?ezd-review-end {OTHER}?>"
+    f" seconds".encode(),
+)
+
+
+@pytest.mark.parametrize("track", [False, True])
+def test_edits_inside_another_users_change_are_refused(track):
+    with pytest.raises(ContentError, match=PAT):
+        run(
+            [
+                {
+                    "op": "replace_text",
+                    "target": "e7",
+                    "find": "five",
+                    "replace_with": "six",
+                }
+            ],
+            "e7",
+            track=track,
+            doc=REVIEWED,
+        )
+
+
+@pytest.mark.parametrize("track", [False, True])
+def test_removing_an_element_holding_another_users_change_is_refused(track):
+    with pytest.raises(ContentError, match=PAT):
+        run([{"op": "remove_element", "target": "e6"}], "e5", track=track, doc=REVIEWED)
+
+
+# Tracked
+
+
+def test_tracked_replace_text_marks_only_the_changed_words():
+    out, results, _ = run(
+        [
+            {
+                "op": "replace_text",
+                "target": "e7",
+                "find": "for three seconds",
+                "replace_with": "for five seconds",
+            }
+        ],
+        "e7",
+        track=True,
+    )
+    assert short(out).count("<?ins?>five<?end?><?del?>three<?end?>") == 1
+    assert len(results[0]["suggestion_ids"]) == 1
+
+
+def test_tracked_operations():
+    out, results, _ = run(
+        [
+            {
+                "op": "insert_element",
+                "target": "e9",
+                "position": "after",
+                "xml": "<step><cmd>Read it.</cmd></step>",
+            },
+            {"op": "remove_element", "target": "e11"},
+            {
+                "op": "set_attribute",
+                "target": "e9",
+                "name": "importance",
+                "value": "required",
+            },
+            {
+                "op": "replace_element",
+                "target": "e2",
+                "xml": "<title>Calibrate</title>",
+            },
+            {
+                "op": "replace_content",
+                "target": "e3",
+                "xml": "Calibrate <b>yearly</b>.",
+            },
+            {"op": "move_element", "target": "e6", "to": "e9", "position": "after"},
+        ],
+        "e1",
+        track=True,
+    )
+    s = short(out)
+    assert "<?ins?><step><cmd>Read it.</cmd></step><?end?>" in s
+    assert "<?del?><step><cmd>Press CAL again.</cmd></step><?end?>" in s
+    assert "ct-att-update" in out and "prev-value='optional'" in out
+    assert (
+        "<?ins?><title>Calibrate</title><?end?><?del?><title>Calibrating</title><?end?>"
+        in s
+    )
+    assert (
+        "<shortdesc><?ins?>Calibrate <b>yearly</b>.<?end?><?del?>Calibrate the meter.<?end?></shortdesc>"
+        in s
+    )
+    assert "<?move-from?><step><cmd>Press <uicontrol>CAL</uicontrol>" in s
+    assert "<?move-to?><step><cmd>Press <uicontrol>CAL" in s
+    # One suggestion per operation (an attribute change has its own ID).
+    ids = [i for r in results for i in r["suggestion_ids"]]
+    assert len(ids) == len(set(ids)) == 6
+
+
+def test_tracked_rename_is_refused():
+    with pytest.raises(ContentError, match="replace_element"):
+        run(
+            [{"op": "rename_element", "target": "e3", "name": "abstract"}],
+            "e3",
+            track=True,
+        )
