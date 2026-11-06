@@ -170,3 +170,98 @@ def test_resolved_anchors_may_go_but_no_others():
     check(DOC, without_a, ME, removable={A})
     with pytest.raises(ContentError, match="review anchors"):
         check(DOC, without_a, ME, removable={B})
+
+
+# Attribute suggestions and splits
+
+C = "44444444-4444-4444-8444-444444444444"
+
+
+def point(id_, kind, params, who=COLLEAGUE, ms=1793808077060):
+    return f"<?ezd-review-change {id_}:{kind}:{who}:{ms}:[{params}]?>"
+
+
+ATTR_NAME = "att-name='audience'"
+UPDATE = "att-name='importance',prev-value='optional'"
+ATTRS = (
+    f"<ol><li>One</li>{point(C, 'ct-att-update', UPDATE)}"
+    f'<li importance="required">Two</li>'
+    f"{point(A, 'ct-att-ins', ATTR_NAME)}<li audience=\"admin\">Three</li>"
+    f"<li><p>Four{start(B, 'ct-split')}</p><p>{end(B)}five</p></li></ol>"
+).encode()
+
+
+def test_reviews_lists_attribute_changes_and_splits():
+    listed = reviews(ATTRS)
+    assert [(r["id"], r["type"]) for r in listed] == [
+        (C, "attribute changed"),
+        (A, "attribute added"),
+        (B, "split"),
+    ]
+    assert listed[0]["attribute"] == "importance"
+    assert listed[0]["previous_value"] == "optional"
+    assert listed[0]["element"] == "li"
+    assert listed[0]["author"] == COLLEAGUE
+    assert "previous_value" not in listed[1]
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda d: d.replace(point(C, "ct-att-update", UPDATE).encode(), b""),
+        lambda d: d.replace(b"prev-value='optional'", b"prev-value='required'"),
+        lambda d: d.replace(start(B, "ct-split").encode(), b""),
+    ],
+    ids=[
+        "attribute suggestion removed",
+        "attribute suggestion changed",
+        "split removed",
+    ],
+)
+def test_attribute_suggestions_and_splits_are_protected(edit):
+    with pytest.raises(ContentError, match="review anchors"):
+        check_anchors(ATTRS, edit(ATTRS), ME)
+
+
+def test_new_attribute_suggestions_by_this_account_are_allowed():
+    mine = point(
+        "55555555-5555-4555-8555-555555555555",
+        "ct-att-del",
+        "att-name='audience',prev-value='admin'",
+        ME,
+    )
+    check_anchors(ATTRS, ATTRS.replace(b"<li>One", f"{mine}<li>One".encode()), ME)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        point(
+            "55555555-5555-4555-8555-555555555555",
+            "ct-att-del",
+            "att-name='a',prev-value='x'",
+            COLLEAGUE,
+        ),
+        point(
+            "55555555-5555-4555-8555-555555555555", "ct-att-nope", "att-name='a'", ME
+        ),
+        point("55555555-5555-4555-8555-555555555555", "ct-att-ins", "nonsense", ME),
+        "<?ezd-review-change bad:ct-att-ins:agent@example.com:1:[att-name='a']?>",
+    ],
+    ids=["other author", "unknown type", "bad params", "bad id"],
+)
+def test_new_attribute_suggestions_must_be_well_formed(bad):
+    with pytest.raises(ContentError, match="review anchor"):
+        check_anchors(ATTRS, ATTRS.replace(b"<li>One", f"{bad}<li>One".encode()), ME)
+
+
+def test_own_anchors_may_be_withdrawn_or_retimed():
+    mine = DOC.replace(f":{COLLEAGUE}:".encode(), f":{ME}:".encode())
+    retimed = mine.replace(b":1793808077060?>", b":1793808099999?>")
+    check_anchors(mine, retimed, ME)
+    withdrawn = (
+        mine.replace(start(A, "ct-ins", ME).encode(), b"")
+        .replace(start(A, "ct-del", ME).encode(), b"")
+        .replace(end(A).encode(), b"")
+    )
+    check_anchors(mine, withdrawn, ME)
