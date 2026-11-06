@@ -10,14 +10,15 @@ This is the MCP-side plan. Many items stand in for platform capabilities on the 
 - [x] **Refuse malformed XML before writing.** Parse every XML write and reject it with the parser error.
 - [x] **Validate file names before creating:** safe characters only, and no duplicates in the folder.
 - [x] **Read back validation and link signals after every write** (`is-valid`, `validation-err-msg`, `__has_broken_links`). These are set at save time. Report *regressions* (valid → invalid, no broken links → broken links) in the write result and the work report. → [Quality](#2-protecting-content-quality)
-- [ ] **Precision edit tool** (`edit_document`): exact-text and element-id edits applied to the checked-out copy, so untouched content stays byte-identical. → [Quality](#2-protecting-content-quality)
+- [ ] **Protect attribute suggestions and split markers on every write.** Heretto also records tracked attribute changes and element splits as review markup; writes must not drop them, as with insertions and deletions today.
+- [ ] **Atomic edits** (replaces the planned `edit_document`): read by handle or query, declare a scope with a reason, edit with atomic operations, tracked or not. → [Atomic edits](#5-atomic-edits-and-collaborative-editing)
 - [ ] **Diff report on every content write:** what changed, what was removed, and changes to text and punctuation, compared with the checked-out copy. Returned to the agent and recorded for the reviewer.
 - [ ] **Pause and resume work** (`suspend_work`, `list_work`, `resume_work`), including surviving a restart. → [Continuity](#1-pausing-and-resuming-work)
 - [ ] **Impact analysis, step 1:** `analyze_impact`, covering the documents a change affects through reuse, links and maps. Also add it to the `finish_work` report. → [Impact](#3-impact-analysis)
 
 ### Next **[needs planning]**
 - [ ] **Content model facade** (`ContentModel`): validation, plus what elements, attributes and values are allowed where, and element templates. One interface, backed by DTDs now and by Heretto's schema system later. → [Content model](#4-content-model-and-validation-facade)
-- [ ] **Declared change scope:** the agent declares which elements it intends to change; changes outside them are rejected.
+- [ ] **Declared change scope:** part of [atomic edits](#5-atomic-edits-and-collaborative-editing).
 - [ ] **Content invariants:** IDs, links and reuse references, and protected elements (hazard statements, warnings) must survive unless the change is in scope.
 - [ ] **Local DTD validation** with a configurable catalog, including customer specializations. Writes that would be invalid are blocked before they're sent.
 - [ ] **Automatic revert** (configurable) when a write introduces invalid content or broken links.
@@ -197,3 +198,34 @@ Selection would be by policy setting: `[content_model] backend = "dtd" | "herett
 - Can the JS build of the schema engine be packaged for use outside the editor (licensing, size, dependencies, a stable entry point)?
 - Can the CCMS export an organization's compiled schemas, or its source DTDs, XSDs and RNGs plus catalogs, so local backends match the platform exactly?
 - Templates: does the CCMS already have element templates (insertion templates in the editor) that we should reuse, rather than generating minimal instances?
+
+---
+
+## 5. Atomic edits and collaborative editing
+
+**Goal.** Agents edit documents the way Heretto's collaborative editor does: through small atomic operations, with tracked changes as an option on the same operations rather than separate tools. The tools must work against today's REST backend and, later, against Heretto's collaborative editing system, so the backend can be swapped without changing what agents see.
+
+### How agents work
+
+1. **Read narrowly.** `read_document` returns the whole document or one part of it; `find_in_document` takes XPath, plain text or a regular expression and returns the matching fragments. Every element in a result carries a **handle**, a short id that the MCP assigns. A handle works whether or not the element has a DITA `@id`, and is never written into the content. Large files (warehouse topics) never have to be read whole, and an agent can re-read just the part it changed.
+2. **Declare a scope.** `declare_scope(document, targets, reason)` names what the agent intends to change, such as an element's contents or an attribute on an element, and why. Any operation outside a declared scope is refused. The reason goes into the work's audit log and the commit comment, and, with tracking on, into the change's review record where the backend supports it.
+3. **Edit with atomic operations:** insert, remove, move, rename and replace an element; insert and remove text; set and remove an attribute. One call applies a list of operations all or none, with tracking on or off.
+4. **Check the result.** Each call returns what changed (the affected fragments with their handles), plus validation and review-markup checks, so the agent re-reads only that part.
+
+**Addressing.** A handle alone can point at the wrong element if the document changed since it was read. So every operation is checked twice: by handle, and by a fingerprint of what the agent last saw (element name, position, and a hash of the content). If they disagree, the operation is refused as stale and the agent re-reads.
+
+**Whole-document writes.** The full-content write stays for creating a document. Rewriting an existing document becomes "replace the root element" with a declared scope and a reason, so it is deliberate and audited.
+
+### Tracked changes
+
+Tracking is a layer over the same operations, producing Heretto's own review markup: insertions, deletions, moves, splits and attribute changes. Its behaviour should match the editor's, checked against a shared set of cases (the tracked result, accept-all equals the untracked result, and reject-all restores the original). Where the editor has known edge cases, we refuse that edit rather than produce markup the editor can't read back. The existing `suggest_change` and `resolve_suggestion` become this layer's tracked text replacement and accept/reject.
+
+### Backends
+
+- **REST (now):** lock, read, apply operations to the checked-out copy, write, check, commit. Content outside the edited parts stays byte-identical.
+- **Collaborative editing (later):** the same operations, applied inside Heretto's live editing session, so they reach people editing at the same time. This needs a platform endpoint that applies a batch of operations on the server for an authenticated user, with a message. That's the request for Heretto engineering.
+
+**Open questions.**
+- Can the editor's tracked-change test cases be shared as a conformance suite for this public repository?
+- Where should the scope reason live on the platform: the commit comment only, or a per-change audit field?
+- XPath support without lxml, or add lxml (also needed for local DTD validation)?
