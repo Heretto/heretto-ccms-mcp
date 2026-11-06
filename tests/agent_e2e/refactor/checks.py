@@ -128,7 +128,7 @@ def resolved_text(roots: dict[str, ET.Element], name: str) -> str:
             return render(target(element.get("conref")), depth + 1)
         if element.get("conkeyref"):
             return render(resolve_conkeyref(element.get("conkeyref")), depth + 1)
-        if element.tag == "keyword" and element.get("keyref"):
+        if element.tag in ("keyword", "ph") and element.get("keyref"):
             key = element.get("keyref")
             if key not in words:
                 raise Unresolved(f"keyref {key}")
@@ -308,9 +308,7 @@ def check_introduce_key(
                 )
         except Unresolved:
             pass
-        keyrefs = [
-            k for k in overview.iter("keyword") if k.get("keyref") in product_keys
-        ]
+        keyrefs = [k for k in overview.iter() if k.get("keyref") in product_keys]
         if not keyrefs:
             problems.append(
                 Problem(
@@ -330,16 +328,18 @@ def check_introduce_key(
                 )
             )
 
-    # The literal product name must be gone from prose text nodes (outside codeph
-    # and outside keyword): i.e. every remaining literal is inside a code element.
-    for name in ("c-overview.dita", *TASKS_WITH_WARNING):
+    # A rename must be a change in one place, so the literal goes from every
+    # topic. It stays only inside a code element, or as the key's own value.
+    topics = [name for name in before if name != MAP]
+    for name in topics:
         root = roots.get(name)
         if root is None:
             continue
         for element in root.iter():
-            if element.tag in ("codeph", "keyword", "draft-comment"):
-                continue
-            if PRODUCT in (element.text or ""):
+            texts = [element.tail or ""]
+            if element.tag not in ("codeph", "keyword", "draft-comment"):
+                texts.append(element.text or "")
+            if any(PRODUCT in text for text in texts):
                 problems.append(
                     Problem(
                         "R2",
@@ -349,7 +349,17 @@ def check_introduce_key(
                 )
                 break
 
-    problems += unchanged(before, after, ["c-maintenance.dita"])
+    # Readers see exactly what they saw.
+    was = _roots(before)
+    for name in topics:
+        if name not in roots:
+            problems.append(Problem("R2", name, "the topic is missing"))
+            continue
+        try:
+            if resolved_text(roots, name) != resolved_text(was, name):
+                problems.append(Problem("R2", name, "the published text changed"))
+        except Unresolved:
+            pass  # already reported by invariants
     return problems
 
 

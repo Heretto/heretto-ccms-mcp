@@ -115,4 +115,61 @@ def test_retype_task_catches_the_defects():
     # The new task isn't in the map.
     unlisted = dict(AFTER_RETYPE)
     unlisted[MAP] = BEFORE[MAP].replace(b'<topicref href="c-maintenance.dita"/>', b"")
-    assert any("isn't in the map" in p.detail for p in check_retype_task(BEFORE, unlisted))
+    assert any(
+        "isn't in the map" in p.detail for p in check_retype_task(BEFORE, unlisted)
+    )
+
+
+# R2 must hold across the whole guide, in whichever keyref form house style uses.
+
+
+def _with(files, name, old, new):
+    return {**files, name: files[name].replace(old.encode(), new.encode())}
+
+
+def test_r2_accepts_ph_keyref_as_house_style_may_require():
+    after = {
+        name: content.replace(b"<keyword keyref=", b"<ph keyref=")
+        for name, content in AFTER_KEY.items()
+    }
+    assert not check_introduce_key(BEFORE, after)
+
+
+def test_r2_refuses_a_literal_left_in_any_topic():
+    after = _with(
+        AFTER_KEY,
+        "c-maintenance.dita",
+        '<keyword keyref="product"/>',
+        "WidgetPro X1",
+    )
+    problems = check_introduce_key(BEFORE, after)
+    assert any("c-maintenance.dita" in str(p) and "literal" in str(p) for p in problems)
+
+
+def test_r2_refuses_changed_wording_anywhere():
+    after = _with(AFTER_KEY, "c-maintenance.dita", "every month", "every week")
+    problems = check_introduce_key(BEFORE, after)
+    assert any("published text" in str(p) for p in problems)
+
+
+def test_r2_refuses_a_key_with_the_wrong_value():
+    after = _with(AFTER_KEY, MAP, ">WidgetPro X1</keyword>", ">WidgetPro X2</keyword>")
+    assert check_introduce_key(BEFORE, after)
+
+
+def test_r2_refuses_a_ph_that_points_at_no_key():
+    after = {
+        name: content.replace(b'<keyword keyref="product"/>', b'<ph keyref="nope"/>')
+        for name, content in AFTER_KEY.items()
+    }
+    assert check_introduce_key(BEFORE, after)
+
+
+def test_r2_refuses_a_keyed_config_file_name():
+    after = _with(
+        AFTER_KEY,
+        "c-overview.dita",
+        "widgetpro-x1.conf",
+        '<keyword keyref="product"/>.conf',
+    )
+    assert check_introduce_key(BEFORE, after)

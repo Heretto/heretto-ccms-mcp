@@ -23,9 +23,9 @@ _CONREF = '<note conref="w-warnings.dita#w-warnings/n-power"/>'
 AFTER_EXTRACT = dict(BEFORE)
 AFTER_EXTRACT["w-warnings.dita"] = _WAREHOUSE
 for _t in TASKS_WITH_WARNING:
-    AFTER_EXTRACT[_t] = _text(_t).replace(
-        f'<note type="warning">{WARNING}</note>', _CONREF
-    ).encode()
+    AFTER_EXTRACT[_t] = (
+        _text(_t).replace(f'<note type="warning">{WARNING}</note>', _CONREF).encode()
+    )
 
 
 # R2: a product key defined in the map, referenced from prose; the file name stays literal.
@@ -36,12 +36,16 @@ _KEYDEF = (
 _KEYREF = '<keyword keyref="product"/>'
 
 AFTER_KEY = dict(BEFORE)
-AFTER_KEY[MAP] = _text(MAP).replace(
-    "<title>WidgetPro X1 guide</title>",
-    "<title>WidgetPro X1 guide</title>" + _KEYDEF,
-).encode()
+AFTER_KEY[MAP] = (
+    _text(MAP)
+    .replace(
+        "<title>WidgetPro X1 guide</title>",
+        "<title>WidgetPro X1 guide</title>" + _KEYDEF,
+    )
+    .encode()
+)
 for _name in BEFORE:
-    if _name in (MAP, "c-maintenance.dita"):
+    if _name == MAP:
         continue
     text = _text(_name)
     # Replace prose occurrences, but not inside the <codeph> file name.
@@ -68,7 +72,11 @@ _TASK = _doc(
 
 AFTER_RETYPE = {k: v for k, v in BEFORE.items() if k != "c-maintenance.dita"}
 AFTER_RETYPE["t-maintenance.dita"] = _TASK
-AFTER_RETYPE[MAP] = _text(MAP).replace(
-    '<topicref href="c-maintenance.dita"/>',
-    '<topicref href="t-maintenance.dita"/>',
-).encode()
+AFTER_RETYPE[MAP] = (
+    _text(MAP)
+    .replace(
+        '<topicref href="c-maintenance.dita"/>',
+        '<topicref href="t-maintenance.dita"/>',
+    )
+    .encode()
+)
