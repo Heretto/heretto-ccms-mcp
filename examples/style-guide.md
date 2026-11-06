@@ -92,4 +92,4 @@ Applies to: map, reltable, topicref, keydef
 Applies to: all, review
 
 - **[REVIEW-COMMENTS]** Reviewers leave issues as draft comments (`add_draft_comment`) naming the rule ID, for example "[TASK-CMD] Two actions in one step". Concrete wording fixes may be proposed with `suggest_change`.
-- **[REVIEW-RESOLVE]** Authors resolve every draft comment: fix the issue and mark it `completed`, or mark it `rejected` with the reason in the commit. No comment is left `open` when work is finished.
+- **[REVIEW-RESOLVE]** Authors resolve every draft comment raised on their work: fix the issue and mark it `completed`, or mark it `rejected` with the reason in the commit. None of these is left `open` when work is finished. Comments that other people left for someone else stay as they are.

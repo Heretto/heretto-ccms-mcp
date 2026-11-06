@@ -122,8 +122,9 @@ Process:
    style guide), saying why in the reason.
 4. For each draft comment, fix the issue, then resolve_draft_comment as
    "completed". If the comment is wrong, resolve it as "rejected" and say why
-   in the reason. Leave none open, except other people's comments that aren't
-   about your work. {editing} Make these fixes directly, not as tracked
+   in the reason. Leave none of the editor's open. Comments by anyone else
+   aren't yours to resolve: leave them, and the content they ask about,
+   exactly as they are. {editing} Make these fixes directly, not as tracked
    changes.
 5. Check the style guide (get_style_rules) again for anything the editor
    missed.
@@ -168,8 +169,9 @@ Work folder (Heretto folder UUID): {folder_id}
 Process:
 1. begin_work for the final fixes.
 2. Run list_reviews on every topic and the map. Handle every open draft comment
-   and suggestion as before: accept or reject suggestions with a reason; fix
-   each comment's issue and resolve it as completed (or rejected, with why).
+   and suggestion from the editor as before: accept or reject suggestions with
+   a reason; fix each comment's issue and resolve it as completed (or
+   rejected, with why). Leave comments by anyone else as they are.
    {editing}
 3. Publish fm200-guide.ditamap to PDF: list_publishing_scenarios, publish with
    transtype "pdf", get_publish_job with wait_seconds, then

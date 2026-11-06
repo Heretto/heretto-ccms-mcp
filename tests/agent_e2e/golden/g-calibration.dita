@@ -1,3 +1,3 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE glossentry PUBLIC "-//OASIS//DTD DITA Glossary Entry//EN" "glossentry.dtd">
-<glossentry id="g-calibration"><glossterm>Calibration</glossterm><glossdef>Setting the meter's zero point so that it reads accurately.</glossdef></glossentry>
+<glossentry id="g-calibration"><glossterm>Calibration</glossterm><glossdef>Setting the meter's <term keyref="zero-point">zero point</term> so that it reads accurately.</glossdef></glossentry>

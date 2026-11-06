@@ -472,6 +472,55 @@ def _check_facts(roots: dict[str, ET.Element]) -> list[Problem]:
             "topics",
             f"only {len(used_terms)} glossary terms are marked with <term keyref>",
         )
+    problems += _unmarked_terms(roots)
+    return problems
+
+
+_NOT_PROSE = {"title", "glossterm", "navtitle", "term", "draft-comment"}
+
+
+def _prose(element: ET.Element) -> str:
+    """Running text, leaving out titles and terms already marked."""
+    parts = [] if element.tag in _NOT_PROSE else [element.text or ""]
+    for child in element:
+        if element.tag not in _NOT_PROSE:
+            parts.append(_prose(child))
+        parts.append(child.tail or "")
+    return "".join(parts)
+
+
+def _unmarked_terms(roots: dict[str, ET.Element]) -> list[Problem]:
+    """GLOSS-TERMS: a topic that uses a glossary term marks it with <term
+    keyref>, at least once."""
+    terms = {
+        " ".join(_text_of(root, "glossterm").lower().split()): name
+        for name, root in roots.items()
+        if root.tag == "glossentry"
+    }
+    problems = []
+    for name, root in roots.items():
+        if root.tag == "map":
+            continue
+        marked = {
+            " ".join(text(t).lower().split())
+            for t in root.iter("term")
+            if t.get("keyref")
+        }
+        prose = " ".join(_prose(root).lower().split())
+        for term, entry in terms.items():
+            if (
+                term
+                and entry != name
+                and term not in marked
+                and re.search(rf"\b{re.escape(term)}\b", prose)
+            ):
+                problems.append(
+                    Problem(
+                        "GLOSS-TERMS",
+                        name,
+                        f"uses {term!r} without marking it with <term keyref>",
+                    )
+                )
     return problems
 
 

@@ -227,7 +227,7 @@ from .checks import check_update, seeded_files  # noqa: E402
 ALARM_TASK = b"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
 <task id="t-setting-the-flow-alarm"><title>Setting the flow alarm</title>
-<shortdesc>Set the flow rate above which the meter raises an alarm.</shortdesc>
+<shortdesc>Set the <term keyref="flow-rate">flow rate</term> above which the meter raises an alarm.</shortdesc>
 <taskbody><context><p>The <term keyref="alarm-threshold">alarm threshold</term> is 150 L/min by default.</p></context>
 <steps><step><cmd>Hold <uicontrol>MODE</uicontrol> for three seconds until the display shows <uicontrol>ALM</uicontrol>.</cmd></step>
 <step><cmd>Press <uicontrol>CAL</uicontrol> to raise the threshold by 5 L/min.</cmd></step>
@@ -236,7 +236,7 @@ ALARM_TASK = b"""<?xml version="1.0" encoding="UTF-8"?>
 """
 ALARM_GLOSS = b"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE glossentry PUBLIC "-//OASIS//DTD DITA Glossary Entry//EN" "glossentry.dtd">
-<glossentry id="g-alarm-threshold"><glossterm>Alarm threshold</glossterm><glossdef>The flow rate above which the meter raises an alarm.</glossdef></glossentry>
+<glossentry id="g-alarm-threshold"><glossterm>Alarm threshold</glossterm><glossdef>The <term keyref="flow-rate">flow rate</term> above which the meter raises an alarm.</glossdef></glossentry>
 """
 
 
@@ -265,7 +265,7 @@ def updated() -> dict[str, bytes]:
     )
     files["r-error-codes.dita"] = files["r-error-codes.dita"].replace(
         b"</simpletable>",
-        b"<strow><stentry>E09</stentry><stentry>High flow</stentry><stentry>Reduce the flow or raise the alarm threshold.</stentry></strow></simpletable>",
+        b'<strow><stentry>E09</stentry><stentry>High flow</stentry><stentry>Reduce the flow or raise the <term keyref="alarm-threshold">alarm threshold</term>.</stentry></strow></simpletable>',
     )
     return files
 
@@ -421,3 +421,13 @@ def test_edit_metrics_count_how_content_was_changed():
         "draft_comment_writes": 1,
         "documents_created": 1,
     }
+
+
+def test_unmarked_glossary_terms_are_caught():
+    files = golden()
+    files["g-calibration.dita"] = files["g-calibration.dita"].replace(
+        b'<term keyref="zero-point">zero point</term>', b"zero point"
+    )
+    assert [str(p) for p in check(files, IMAGES) if p.rule == "GLOSS-TERMS"] == [
+        "[GLOSS-TERMS] g-calibration.dita: uses 'zero point' without marking it with <term keyref>"
+    ]
