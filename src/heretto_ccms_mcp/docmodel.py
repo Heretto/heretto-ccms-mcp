@@ -125,7 +125,10 @@ class DocSession:
     def copy(self) -> "DocSession":
         """An independent copy to edit; the original stays as it was."""
         duplicate = copying.copy(self)
-        duplicate.doc = copying.deepcopy(self.doc)
+        try:
+            duplicate.doc = copying.deepcopy(self.doc)
+        except RecursionError:
+            raise ContentError("The document is nested too deeply to edit") from None
         duplicate.stale = set(self.stale)
         return duplicate
 
@@ -149,27 +152,24 @@ class DocSession:
         self._assign()
 
     def _remap(self, old_elements: list[Element], new: Document) -> None:
+        """Find each handle's element again by what it holds. When identical
+        elements were added or removed, which one is which can't be known, so
+        all of them become stale rather than risk a wrong match."""
         old_prints = _fingerprints(self.doc.root)
-        old_paths = _paths(self.doc.root)
         new_prints = _fingerprints(new.root)
-        new_paths = _paths(new.root)
-        candidates: dict[str, list[Element]] = {}
+        before: dict[str, list[Element]] = {}
+        for element in old_elements:
+            before.setdefault(old_prints[id(element)], []).append(element)
+        after: dict[str, list[Element]] = {}
         for element in elements(new.root):
-            candidates.setdefault(new_prints[id(element)], []).append(element)
-        for old in old_elements:
-            if old.handle is None:
-                continue
-            free = [
-                e for e in candidates.get(old_prints[id(old)], []) if e.handle is None
-            ]
-            same_place = [e for e in free if new_paths[id(e)] == old_paths[id(old)]]
-            match = (
-                same_place[0] if same_place else (free[0] if len(free) == 1 else None)
-            )
-            if match is None:
-                self.stale.add(old.handle)
+            after.setdefault(new_prints[id(element)], []).append(element)
+        for fingerprint, olds in before.items():
+            news = after.get(fingerprint, [])
+            if len(news) == len(olds):
+                for old, fresh in zip(olds, news):
+                    fresh.handle = old.handle
             else:
-                match.handle = old.handle
+                self.stale.update(o.handle for o in olds if o.handle)
 
     # Showing and finding
 

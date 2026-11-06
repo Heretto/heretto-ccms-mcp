@@ -1669,6 +1669,7 @@ async def _dispatch(
                 arguments["reason"],
                 if_locked=arguments.get("if_locked"),
                 file_mime=check_file(file_name, data),
+                rewrite_xml=False,
             )
         )
 

@@ -196,6 +196,38 @@ def points_inside(node: Node) -> list[Point]:
     return [p for n in iter_tree(node) if (p := as_point(n)) is not None]
 
 
+def attached_points(element: Element) -> list[Point]:
+    """Attribute changes recorded for ``element``: the markers right before
+    it (an attribute change applies to the element that follows it)."""
+    points = []
+    node = element.previous
+    while isinstance(node, PI):
+        point = as_point(node)
+        if point is not None:
+            points.append(point)
+        node = node.previous
+    return points
+
+
+def split_markup(element: Element) -> list[Range]:
+    """Comments and tracked changes with one end inside ``element`` and the
+    other outside it."""
+    starts = {r.id: r for n in iter_tree(element) if (r := as_range(n)) is not None}
+    ends = {n.data.strip() for n in iter_tree(element) if is_end(n)}
+    found = [r for id_, r in starts.items() if id_ not in ends]
+    missing = ends - starts.keys()
+    if missing:
+        root = element
+        while root.parent is not None:
+            root = root.parent
+        found += [
+            r
+            for n in iter_tree(root)
+            if (r := as_range(n)) is not None and r.id in missing
+        ]
+    return found
+
+
 def wrapped_nodes(rng: Range) -> list[Node]:
     """Nodes between a change's start and end, except empty text."""
     end = rng.end
@@ -289,11 +321,11 @@ def _point_pi(kind: str, user: str, millis: int, params: list[tuple[str, str]]) 
 
 def _storable(name: str, value: str) -> None:
     """Heretto's attribute-change markup can't escape these characters."""
-    if any(bad in value for bad in (",", "=", "?>")) or "'" in name:
+    if any(bad in value for bad in (",", "=", "'", "?>")) or "'" in name:
         raise TrackingError(
             f"The change to @{name} can't be tracked: Heretto's review markup can't "
-            "hold a value containing ',', '=' or '?>'. Make it with track_changes "
-            "off, and explain it in the reason."
+            "hold a value containing ', = or ?>. Make it with track_changes off, and "
+            "explain it in the reason."
         )
 
 
@@ -423,7 +455,19 @@ class TrackingMutator:
         self._inserted(node, "ct-ins")
         return node
 
+    def _no_attached_points(self, element: Element, action: str) -> None:
+        for point in attached_points(element):
+            raise TrackingError(
+                f"This element has {point.user}'s pending change to "
+                f"@{point.params.get('att-name')} ({point.id}); accept or reject it "
+                f"before {action} the element"
+            )
+
     def remove_node(self, node: Node) -> None:
+        if isinstance(node, Element) and node.parent is not None:
+            rng = wrapping_change(node)
+            if rng is None or not (rng.is_insert and self._mine(rng.user)):
+                self._no_attached_points(node, "deleting")
         if isinstance(node, Text) and not node.value:
             self.plain.remove_node(node)
             return
@@ -479,6 +523,13 @@ class TrackingMutator:
                 "This element holds tracked changes; accept or reject them before "
                 "moving it"
             )
+        if any(is_start(n) or is_end(n) for n in iter_tree(node)):
+            raise TrackingError(
+                "This element holds a comment's markers; a tracked move would lose "
+                "them if rejected. Move it with track_changes off."
+            )
+        if isinstance(node, Element):
+            self._no_attached_points(node, "moving")
         if node.parent is parent and (before is node or before is node.next):
             return node
         rng = wrapping_change(node)
@@ -529,7 +580,7 @@ class TrackingMutator:
         if length < 1:
             return node
         rng = wrapping_change(node)
-        if rng is not None and not self._mine(rng.user):
+        if rng is not None and (rng.is_delete or not self._mine(rng.user)):
             self._refuse_inside(rng, "delete text")
         following = node.next
         joined = as_range(following) if following is not None else None
@@ -586,8 +637,11 @@ class TrackingMutator:
             point = as_point(node)
             if (
                 point is not None
-                and point.kind in ("ct-att-ins", "ct-att-update")
                 and point.params.get("att-name") == name
+                and (
+                    point.kind in ("ct-att-ins", "ct-att-update")
+                    or not self._mine(point.user)
+                )
             ):
                 return point
             node = node.previous
@@ -595,6 +649,12 @@ class TrackingMutator:
 
     def _attribute_change_allowed(self, element: Element, name: str) -> bool:
         """False when the element is our own new content (changed untracked)."""
+        if element.parent is None:
+            raise TrackingError(
+                "Attribute changes on the root element can't be tracked (Heretto "
+                "records them just before the element). Make them with "
+                "track_changes off."
+            )
         rng = wrapping_change(element)
         if rng is None:
             return True
@@ -608,6 +668,12 @@ class TrackingMutator:
         if not self._attribute_change_allowed(element, name):
             self.plain.set_attribute(element, name, value)
             return
+        pending = self._pending(element, name)
+        if pending is not None and not self._mine(pending.user):
+            raise TrackingError(
+                f"{pending.user} already has a pending change to @{name} "
+                f"({pending.id}); it must be resolved first"
+            )
         if not current:
             self.plain.insert_node(
                 element.parent,

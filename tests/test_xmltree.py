@@ -185,3 +185,32 @@ def test_render_collapses_to_fit():
     assert len(short) <= 5000
     assert '<title mcp:h="e2">T</title>' in short
     assert 'mcp:collapsed="' in short
+
+
+# Fixes from review
+
+
+def test_edits_never_create_a_cdata_end_or_merge_line_breaks():
+    from heretto_ccms_mcp.xmltree import delete_text, merge_text
+
+    doc = parse("<p>]]x></p>")
+    delete_text(doc.root.children[0], 2, 1)
+    assert serialize(doc) == "<p>]]&gt;</p>"
+    doc = parse("<p>a]]<b/>></p>")
+    doc.root.remove(doc.root.children[1])
+    merge_text(doc.root)
+    assert serialize(doc) == "<p>a]]&gt;</p>"
+    doc = parse("<p>a\r<b/>\nb</p>")
+    doc.root.remove(doc.root.children[1])
+    merge_text(doc.root)
+    assert parse(serialize(doc)).root.children[0].value == "a\n\nb"
+
+
+def test_a_byte_order_mark_is_kept():
+    doc = parse("﻿<p>x</p>")
+    assert serialize(doc) == "﻿<p>x</p>"
+
+
+def test_very_deep_nesting_is_refused_clearly():
+    with pytest.raises(ContentError, match="nested"):
+        parse("<a>" * 300 + "</a>" * 300)

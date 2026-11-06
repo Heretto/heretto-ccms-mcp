@@ -941,3 +941,14 @@ async def test_edits_are_audited_with_whole_document_rewrites_flagged(
     assert scopes[0]["targets"] == [
         {"handle": "e1", "element": "task", "path": "/task"}
     ]
+
+
+async def test_replace_file_doesnt_rewrite_xml_documents(tools, fake, uploads):
+    doc = fake.add_doc(fake.add_folder(), "t.dita", content=TOPIC)
+    (uploads / "t.dita").write_bytes(b"<task id='cal'><title>Other</title></task>")
+    await tools("begin_work", title="t", intent="i")
+    result = await tools(
+        "replace_file", document_id=doc, path=str(uploads / "t.dita"), reason="r"
+    )
+    assert "edit_document" in result["error"]
+    assert fake.docs[doc].content == TOPIC

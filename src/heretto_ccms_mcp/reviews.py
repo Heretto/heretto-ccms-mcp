@@ -26,6 +26,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 from html import unescape
+from xml.parsers import expat
 
 from .content import ContentError
 
@@ -43,12 +44,17 @@ POINT_TYPES = {
     "ct-att-update": "attribute changed",
 }
 
-_START = re.compile(r"<\?ezd-review-start\s+([^?]*?)\s*\?>")
-_END = re.compile(r"<\?ezd-review-end\s+([^?]*?)\s*\?>")
-_POINT = re.compile(r"<\?ezd-review-change\s+([^?]*?)\s*\?>")
+_START = re.compile(r"<\?ezd-review-start\s+(.*?)\s*\?>", re.S)
+_END = re.compile(r"<\?ezd-review-end\s+(.*?)\s*\?>", re.S)
+_POINT = re.compile(r"<\?ezd-review-change\s+(.*?)\s*\?>", re.S)
+_PATTERNS = {
+    "ezd-review-start": _START,
+    "ezd-review-end": _END,
+    "ezd-review-change": _POINT,
+}
 _PARAMS = re.compile(r"\[([\w-]+='[^',=]*'(?:,[\w-]+='[^',=]*')*)\]")
 _PARAM = re.compile(r"([\w-]+)='([^']*)'")
-_NEXT_ELEMENT = re.compile(r"(?:\s|<\?[^?]*\?>)*<([^\s/>!?]+)")
+_NEXT_ELEMENT = re.compile(rb"(?:\s|<\?.*?\?>)*<([^\s/>!?]+)", re.S)
 _ID = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 )
@@ -56,37 +62,77 @@ _TAG = re.compile(r"<[^>]*>")
 TEXT_LIMIT = 200
 
 
-def _starts(text: str):
-    """Each start anchor as (position after it, id, type, author, millis)."""
-    for m in _START.finditer(text):
-        parts = m.group(1).split(":")
-        id_, kind = (parts + ["", ""])[:2]
-        author, _, millis = ":".join(parts[2:]).rpartition(":")
-        yield m.end(), id_, kind, author, millis
+def _markup(content: bytes) -> list[tuple[str, str, int, int]]:
+    """Review markup as (target, data, start, end) byte offsets, read by an XML
+    parser, so text in comments or CDATA that looks like markup doesn't count.
+    Content that doesn't parse is scanned by pattern instead."""
+    found: list[tuple[str, str, int, int]] = []
+    parser = expat.ParserCreate()
+    parser.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
+
+    def instruction(target: str, data: str) -> None:
+        if target in _PATTERNS:
+            start = parser.CurrentByteIndex
+            found.append((target, data.strip(), start, content.index(b"?>", start) + 2))
+
+    parser.ProcessingInstructionHandler = instruction
+    try:
+        parser.Parse(content, True)
+    except (expat.ExpatError, ValueError):
+        text = content.decode("utf-8", errors="replace")
+        found = sorted(
+            (
+                (
+                    target,
+                    m.group(1),
+                    len(text[: m.start()].encode()),
+                    len(text[: m.end()].encode()),
+                )
+                for target, pattern in _PATTERNS.items()
+                for m in pattern.finditer(text)
+            ),
+            key=lambda item: item[2],
+        )
+    return found
 
 
-def _points(text: str):
-    """Each attribute change as (position after it, id, type, author, millis,
+def _starts(markup):
+    """Each start anchor as (end position, id, type, author, millis, start position)."""
+    for target, data, start, end in markup:
+        if target == "ezd-review-start":
+            parts = data.split(":")
+            id_, kind = (parts + ["", ""])[:2]
+            author, _, millis = ":".join(parts[2:]).rpartition(":")
+            yield end, id_, kind, author, millis, start
+
+
+def _points(markup):
+    """Each attribute change as (end position, id, type, author, millis,
     params text, data)."""
-    for m in _POINT.finditer(text):
-        parts = m.group(1).split(":", 4)
-        id_, kind, author, millis, params = (parts + [""] * 5)[:5]
-        yield m.end(), id_, kind, author, millis, params, m.group(1)
+    for target, data, start, end in markup:
+        if target == "ezd-review-change":
+            parts = data.split(":", 4)
+            id_, kind, author, millis, params = (parts + [""] * 5)[:5]
+            yield end, id_, kind, author, millis, params, data
 
 
-def _anchors(text: str) -> dict[tuple[str, str], tuple[str, str]]:
+def _anchors(markup) -> dict[tuple[str, str], tuple[str, str]]:
     """(id, type) -> (author, millis) for every start anchor."""
-    return {(i, k): (a, ms) for _, i, k, a, ms in _starts(text)}
+    return {(i, k): (a, ms) for _, i, k, a, ms, _ in _starts(markup)}
 
 
-def _ends(text: str) -> list[str]:
-    return [m.group(1) for m in _END.finditer(text)]
+def _ends(markup) -> list[tuple[str, int]]:
+    return [
+        (data, start) for target, data, start, _ in markup if target == "ezd-review-end"
+    ]
 
 
-def _covered(text: str, after_start: int, id_: str) -> str:
-    end = text.find(f"<?ezd-review-end {id_}", after_start)
-    inner = text[after_start:end] if end >= 0 else ""
-    words = " ".join(unescape(_TAG.sub("", _START.sub("", inner))).split())
+def _covered(content: bytes, markup, after_start: int, id_: str) -> str:
+    end = next(
+        (pos for i, pos in _ends(markup) if i == id_ and pos >= after_start), None
+    )
+    inner = content[after_start:end].decode("utf-8", errors="replace") if end else ""
+    words = " ".join(unescape(_TAG.sub("", inner)).split())
     return words if len(words) <= TEXT_LIMIT else words[:TEXT_LIMIT] + "…"
 
 
@@ -104,7 +150,7 @@ def _params(params: str) -> dict[str, str]:
 def reviews(content: bytes) -> list[dict]:
     """The comments, tracked changes and attribute changes in ``content``, in
     document order."""
-    text = content.decode("utf-8", errors="replace")
+    markup = _markup(content)
     found = [
         (
             pos,
@@ -113,14 +159,14 @@ def reviews(content: bytes) -> list[dict]:
                 "type": TYPES.get(kind, kind),
                 "author": author,
                 "created": _when(millis),
-                "text": _covered(text, pos, id_),
+                "text": _covered(content, markup, pos, id_),
             },
         )
-        for pos, id_, kind, author, millis in _starts(text)
+        for pos, id_, kind, author, millis, _ in _starts(markup)
     ]
-    for pos, id_, kind, author, millis, params, _ in _points(text):
+    for pos, id_, kind, author, millis, params, _ in _points(markup):
         values = _params(params)
-        element = _NEXT_ELEMENT.match(text, pos)
+        element = _NEXT_ELEMENT.match(content, pos)
         entry = {
             "id": id_,
             "type": POINT_TYPES.get(kind, kind),
@@ -128,7 +174,7 @@ def reviews(content: bytes) -> list[dict]:
             "created": _when(millis),
             "text": "",
             "attribute": values.get("att-name"),
-            "element": element.group(1) if element else None,
+            "element": element.group(1).decode() if element else None,
         }
         if "prev-value" in values:
             entry["previous_value"] = values["prev-value"]
@@ -170,16 +216,18 @@ def _point_problem(kind: str, author: str, millis: str, params: str, account: st
 def check_anchors(
     before: bytes, after: bytes, account: str, removable: frozenset | set = frozenset()
 ) -> None:
-    """Refuse a write that drops or changes other people's review markup, or
-    adds markup that is malformed or not by ``account``. The agent's own
-    markup may be withdrawn or retimed, and markup whose IDs are in
+    """Refuse a write that drops, changes or reorders other people's review
+    markup, or adds markup that is malformed or not by ``account``. The agent's
+    own markup may be withdrawn or retimed, and markup whose IDs are in
     ``removable`` (a suggestion being accepted or rejected) may go."""
-    old_text = before.decode("utf-8", errors="replace")
-    new_text = after.decode("utf-8", errors="replace")
-    old, new = _anchors(old_text), _anchors(new_text)
-    old_ends, new_ends = _ends(old_text), _ends(new_text)
-    old_points = {p[1]: p for p in _points(old_text)}
-    new_points = {p[1]: p for p in _points(new_text)}
+    old_markup, new_markup = _markup(before), _markup(after)
+    old, new = _anchors(old_markup), _anchors(new_markup)
+    old_ends = [i for i, _ in _ends(old_markup)]
+    new_end_positions = _ends(new_markup)
+    new_ends = [i for i, _ in new_end_positions]
+    new_starts = {(i, k): pos for _, i, k, _, _, pos in _starts(new_markup)}
+    old_points = {p[1]: p for p in _points(old_markup)}
+    new_points = {p[1]: p for p in _points(new_markup)}
 
     def mine(author: str) -> bool:
         return author.casefold() == account.casefold()
@@ -187,8 +235,11 @@ def check_anchors(
     def kept(key) -> bool:
         if key[0] in removable or mine(old[key][0]):
             return True
-        return new.get(key) == old[key] and new_ends.count(key[0]) >= old_ends.count(
-            key[0]
+        if new.get(key) != old[key] or new_ends.count(key[0]) < old_ends.count(key[0]):
+            return False
+        # Still a range: it must end after it starts.
+        return any(
+            i == key[0] and pos > new_starts[key] for i, pos in new_end_positions
         )
 
     lost = [_describe(key, old[key][0], before) for key in old if not kept(key)]
@@ -201,9 +252,9 @@ def check_anchors(
             lost.append(f"{label} ({name}) by {author or 'unknown'}")
     if lost:
         raise ContentError(
-            "This change would remove or alter review anchors (other people's "
-            f"comments or suggestions): {'; '.join(sorted(set(lost)))}. Keep each "
-            "<?ezd-review-start ...?>, <?ezd-review-end ...?> and "
+            "This change would remove, alter or reorder review anchors (other "
+            f"people's comments or suggestions): {'; '.join(sorted(set(lost)))}. "
+            "Keep each <?ezd-review-start ...?>, <?ezd-review-end ...?> and "
             "<?ezd-review-change ...?> exactly as it was."
         )
 
@@ -235,6 +286,7 @@ def check_anchors(
             raise ContentError(f"New review anchor {id_}:{kind} is invalid: {problem}")
 
 
+_HIDDEN = re.compile(r"<!--.*?-->|<!\[CDATA\[.*?\]\]>", re.S)
 _DRAFT = re.compile(r"<draft-comment\b([^>]*)>(.*?)</draft-comment>", re.DOTALL)
 _ATTR = re.compile(r'([\w:-]+)="([^"]*)"')
 _ELEMENT_TAG = re.compile(r"<(?![?!])[^>]*>")
@@ -244,6 +296,8 @@ CONTEXT_LIMIT = 100
 def draft_comments(content: bytes) -> list[dict]:
     """The DITA draft comments in ``content``, with the text just before each."""
     text = content.decode("utf-8", errors="replace")
+    # Blank out XML comments and CDATA, so look-alikes inside them don't count.
+    text = _HIDDEN.sub(lambda m: " " * len(m.group(0)), text)
     found = []
     for m in _DRAFT.finditer(text):
         attrs = {k: unescape(v) for k, v in _ATTR.findall(m.group(1))}
@@ -289,4 +343,10 @@ def check_draft_comments(before: bytes, after: bytes, account: str) -> None:
             "This change would remove or reword other people's draft comments "
             f"({'; '.join(lost)}). Keep them; to resolve one, change its "
             "disposition."
+        )
+    if remaining:
+        names = sorted({author or "unknown" for author, _ in remaining})
+        raise ContentError(
+            f"New draft comments must be by this agent's account ({account}), not "
+            f"{', '.join(names)}"
         )

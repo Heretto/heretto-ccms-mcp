@@ -129,7 +129,7 @@ def test_new_anchors_must_be_well_formed_and_this_accounts(anchor):
 
 # Draft comments: other people's survive writes; resolving them is allowed
 
-from heretto_ccms_mcp.reviews import check_draft_comments  # noqa: E402
+from heretto_ccms_mcp.reviews import check_draft_comments, draft_comments  # noqa: E402
 
 DRAFT = (
     b'<p>Press CAL<draft-comment id="dc1" author="pat@example.com" '
@@ -265,3 +265,55 @@ def test_own_anchors_may_be_withdrawn_or_retimed():
         .replace(end(A).encode(), b"")
     )
     check_anchors(mine, withdrawn, ME)
+
+
+# Fixes from review: markup is read as XML, not by pattern
+
+
+def test_markup_inside_comments_or_cdata_does_not_count():
+    fake_end = DOC.replace(end(B).encode(), b"").replace(
+        b"</steps>", f"<step><cmd><!--{end(B)}--></cmd></step></steps>".encode()
+    )
+    with pytest.raises(ContentError, match="review anchors"):
+        check_anchors(DOC, fake_end, ME)
+    assert [
+        r["id"]
+        for r in reviews(
+            DOC.replace(b"<title>", f"<title><![CDATA[{start(C, 'ct-ins')}]]>".encode())
+        )
+    ] == [A, A, B]
+
+
+def test_another_users_range_must_still_start_before_it_ends():
+    doc = f"<body><p>a{start(B, 'comment')}b</p><p>c{end(B)}d</p></body>".encode()
+    swapped = f"<body><p>c{end(B)}d</p><p>a{start(B, 'comment')}b</p></body>".encode()
+    with pytest.raises(ContentError, match="review anchors"):
+        check_anchors(doc, swapped, ME)
+
+
+def test_attribute_values_with_question_marks_are_seen():
+    q = point(C, "ct-att-update", "att-name='title',prev-value='What?'")
+    doc = f"<ol>{q}<li title='Now'>x</li></ol>".encode()
+    assert reviews(doc)[0]["previous_value"] == "What?"
+    with pytest.raises(ContentError, match="review anchors"):
+        check_anchors(doc, doc.replace(q.encode(), b""), ME)
+
+
+def test_draft_comments_cant_be_added_under_someone_elses_name():
+    forged = DRAFT.replace(
+        b".</p>",
+        b'<draft-comment author="sam@example.com">Fine by me</draft-comment>.</p>',
+    )
+    with pytest.raises(ContentError, match="sam@example.com"):
+        check_draft_comments(DRAFT, forged, ME)
+    mine = DRAFT.replace(
+        b".</p>", f'<draft-comment author="{ME}">Noted</draft-comment>.</p>'.encode()
+    )
+    check_draft_comments(DRAFT, mine, ME)
+
+
+def test_draft_comments_inside_xml_comments_dont_count():
+    hidden = b'<p>Press CAL.<!--<draft-comment author="pat@example.com" disposition="open">Is it CAL or ZERO?</draft-comment>--></p>'
+    assert draft_comments(hidden) == []
+    with pytest.raises(ContentError, match="draft comments"):
+        check_draft_comments(DRAFT, hidden, ME)

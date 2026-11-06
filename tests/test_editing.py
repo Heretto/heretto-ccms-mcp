@@ -623,3 +623,202 @@ def test_tracked_attribute_changes_carry_a_note():
     )
     assert "can't accept or reject" in results[0]["note"]
     assert "note" not in results[1]
+
+
+# Fixes from review: edits next to and inside existing review markup
+
+ALICE = "alice@example.com"
+U1 = "11111111-1111-4111-8111-111111111111"
+POINT = (
+    f"<?ezd-review-change {U1}:ct-att-update:{ALICE}:5:"
+    "[att-name='audience',prev-value='old']?>"
+)
+POINTED = f"<body><p>a</p>{POINT}<p audience='new'>b</p><p>c</p></body>".encode()
+# body e1, p e2, p e3 (with alice's pending attribute change), p e4
+
+
+def test_correcting_own_new_text_in_the_same_batch():
+    out, _, _ = run(
+        [
+            {
+                "op": "insert_text",
+                "target": "e2",
+                "text": " alpha beta gamma",
+                "at": "end",
+            },
+            {
+                "op": "replace_text",
+                "target": "e2",
+                "find": "beta",
+                "replace_with": "BETA",
+            },
+        ],
+        "e2",
+        track=True,
+    )
+    assert "<?ins?> alpha BETA gamma<?end?>" in short(out)
+
+
+def test_rewriting_an_element_added_in_the_same_batch():
+    out, results, _ = run(
+        [
+            {
+                "op": "insert_element",
+                "target": "e2",
+                "position": "after",
+                "xml": "<p>new</p>",
+            },
+            {"op": "replace_content", "target": "e13", "xml": "newer"},
+        ],
+        "e1",
+        track=True,
+    )
+    assert "<?ins?><p>newer</p><?end?>" in short(out)
+
+
+def test_editing_text_already_deleted_is_refused():
+    with pytest.raises(ContentError, match="deleted"):
+        run(
+            [
+                {"op": "remove_element", "target": "e6"},
+                {
+                    "op": "replace_text",
+                    "target": "e7",
+                    "find": "three",
+                    "replace_with": "five",
+                },
+            ],
+            "e5",
+            track=True,
+        )
+
+
+def test_collapsed_outline_placeholders_are_refused():
+    with pytest.raises(ContentError, match="collapsed"):
+        run(
+            [
+                {
+                    "op": "replace_element",
+                    "target": "e5",
+                    "xml": '<steps><step mcp:h="e6" mcp:collapsed="3 elements, 40 characters of text"/></steps>',
+                }
+            ],
+            "e5",
+        )
+
+
+@pytest.mark.parametrize("track", [False, True])
+def test_another_users_attribute_change_stays_with_its_element(track):
+    session = DocSession(POINTED)
+    for ops in (
+        [{"op": "remove_element", "target": "e3"}],
+        [{"op": "move_element", "target": "e3", "to": "e4", "position": "after"}],
+        [{"op": "set_attribute", "target": "e3", "name": "audience", "value": "x"}],
+        [{"op": "replace_element", "target": "e3", "xml": "<note>b</note>"}],
+    ):
+        with pytest.raises(ContentError, match=ALICE):
+            apply_operations(session, scope("e1"), ops, track=track, account=ME)
+    # Inserting before the element goes before its pending change.
+    edited, _ = apply_operations(
+        session,
+        scope("e1"),
+        [{"op": "insert_element", "target": "e3", "position": "before", "xml": "<q/>"}],
+        track=track,
+        account=ME,
+    )
+    out = serialize(edited.doc)
+    assert out.index("<q/>") < out.index("ezd-review-change")
+
+
+def test_own_attribute_change_moves_and_goes_with_its_element():
+    mine = POINTED.replace(ALICE.encode(), ME.encode())
+    out, _, _ = run(
+        [{"op": "move_element", "target": "e3", "to": "e4", "position": "after"}],
+        "e1",
+        doc=mine,
+    )
+    assert out.endswith(
+        f"<p>c</p>{POINT.replace(ALICE, ME)}<p audience='new'>b</p></body>"
+    )
+    out, _, _ = run([{"op": "remove_element", "target": "e3"}], "e1", doc=mine)
+    assert "ezd-review-change" not in out
+
+
+SPLIT_COMMENT = (
+    f"<body><p>a<?ezd-review-start {U1}:comment:{ALICE}:5?>b</p>"
+    f"<p>c<?ezd-review-end {U1}?>d</p></body>"
+).encode()
+
+
+@pytest.mark.parametrize("track", [False, True])
+def test_elements_holding_one_end_of_a_comment_are_not_moved_or_removed(track):
+    for op in (
+        {"op": "move_element", "target": "e3", "to": "e2", "position": "before"},
+        {"op": "remove_element", "target": "e3"},
+    ):
+        if track and op["op"] == "remove_element":
+            continue  # a tracked deletion keeps the markers in place
+        with pytest.raises(ContentError, match="comment"):
+            run([op], "e1", track=track, doc=SPLIT_COMMENT)
+
+
+def test_tracked_moves_of_commented_elements_are_refused():
+    doc = f"<body><p>a<?ezd-review-start {U1}:comment:{ME}:5?>b<?ezd-review-end {U1}?></p><p>c</p></body>".encode()
+    with pytest.raises(ContentError, match="comment"):
+        run(
+            [{"op": "move_element", "target": "e2", "to": "e3", "position": "after"}],
+            "e1",
+            track=True,
+            doc=doc,
+        )
+    out, _, _ = run(
+        [{"op": "move_element", "target": "e2", "to": "e3", "position": "after"}],
+        "e1",
+        doc=doc,
+    )
+    assert out.endswith(
+        f"<p>c</p><p>a<?ezd-review-start {U1}:comment:{ME}:5?>b<?ezd-review-end {U1}?></p></body>"
+    )
+
+
+@pytest.mark.parametrize("value", ["it's", "a,b", "x=y", "why?>"])
+def test_attribute_values_the_markup_cant_hold_are_refused_when_tracked(value):
+    doc = f'<body><p audience="{value.replace(">", "&gt;")}">x</p></body>'.encode()
+    with pytest.raises(ContentError, match="can't be tracked"):
+        run(
+            [
+                {
+                    "op": "set_attribute",
+                    "target": "e2",
+                    "name": "audience",
+                    "value": "new",
+                }
+            ],
+            "e1",
+            track=True,
+            doc=doc,
+        )
+
+
+def test_tracked_attribute_changes_on_the_root_are_refused():
+    with pytest.raises(ContentError, match="root"):
+        run(
+            [{"op": "set_attribute", "target": "e1", "name": "audience", "value": "x"}],
+            "e1",
+            track=True,
+        )
+
+
+def test_namespace_declarations_cant_be_changed_through_replacement():
+    with pytest.raises(ContentError, match="xmlns"):
+        run(
+            [
+                {
+                    "op": "replace_element",
+                    "target": "e2",
+                    "xml": '<title xmlns:x="urn:x">Calibrating</title>',
+                }
+            ],
+            "e2",
+            track=True,
+        )

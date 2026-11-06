@@ -1,6 +1,8 @@
 """Reading by handle, scoped atomic edits and tracked changes against a live
 Heretto, which normalizes what it stores and validates the result."""
 
+import re
+
 import pytest
 
 from heretto_ccms_mcp.tracking import change_ids, resolve
@@ -132,9 +134,11 @@ async def test_tracked_edits_round_trip(sandbox, tools):
                 "replace_with": "five",
             },
             {"op": "remove_element", "target": third},
+            # An attribute change on the first step, and a move of the
+            # second in front of it (and of its attribute change).
             {
                 "op": "set_attribute",
-                "target": second,
+                "target": first,
                 "name": "importance",
                 "value": "required",
             },
@@ -156,7 +160,7 @@ async def test_tracked_edits_round_trip(sandbox, tools):
     assert {
         "insertion",
         "deletion",
-        "attribute changed",
+        "attribute added",
         "moved from",
         "moved to",
     } <= kinds
@@ -188,6 +192,7 @@ async def test_tracked_edits_round_trip(sandbox, tools):
     assert "Calibrate the meter</title>" in final and "five seconds" in final
     assert "Press <uicontrol" in final and "again." in final  # the removal was rejected
     assert final.index("Wait for the display") < final.index("five seconds")
+    assert re.search(r'<step importance="required"[^>]*><cmd[^>]*>Press', final)
 
 
 async def test_other_peoples_changes_make_handles_stale(sandbox, tools):

@@ -19,9 +19,11 @@ from .tracking import (
     PlainMutator,
     TrackingMutator,
     as_range,
+    attached_points,
     change_ids,
     changes_inside,
     points_inside,
+    split_markup,
     wrapping_change,
 )
 from .xmltree import (
@@ -99,6 +101,12 @@ def _fragment(xml: Any) -> list[Node]:
                     "change, set track_changes"
                 )
             if isinstance(inner, Element):
+                if inner.get("mcp:collapsed") is not None:
+                    raise ContentError(
+                        f"<{inner.name}> is a collapsed placeholder from an outline, "
+                        "not its content. Read that element by its handle and send "
+                        "its full content, or leave it out of the operation."
+                    )
                 for attr in [a for a in inner.attrs if a.name.startswith("mcp:")]:
                     inner.remove_attr(attr.name)
     return nodes
@@ -227,6 +235,29 @@ class _Editor:
                 "reject it first."
             )
 
+    def _mine(self, user: str) -> bool:
+        return user.casefold() == self.account.casefold()
+
+    def _detachable(self, element: Element) -> None:
+        """Refuse removing, moving or replacing an element that review markup
+        depends on: half of a comment or change, or someone else's pending
+        attribute change (which applies to the element after it)."""
+        self._holds_no_others(element)
+        for rng in split_markup(element):
+            what = "comment" if rng.kind == "comment" else "tracked change"
+            raise ContentError(
+                f"<{element.name}> {element.handle} holds one end of {rng.user}'s "
+                f"{what} ({rng.id}); the other end is outside it. Leave the element "
+                "in place and change its content instead."
+            )
+        for point in attached_points(element):
+            if not self._mine(point.user):
+                raise ContentError(
+                    f"<{element.name}> {element.handle} has {point.user}'s pending "
+                    f"change to @{point.params.get('att-name')} ({point.id}); it must "
+                    "be resolved first."
+                )
+
     def _holds_no_others(self, element: Element) -> None:
         mine = self.account.casefold()
         for item in [*changes_inside(element), *points_inside(element)]:
@@ -263,7 +294,12 @@ class _Editor:
                 raise ContentError(
                     "Nothing can be placed before or after the root element"
                 )
-            return target.parent, target if position == "before" else target.next
+            if position == "after":
+                return target.parent, target.next
+            # Before any attribute changes recorded for the target, which must
+            # stay right in front of it.
+            points = attached_points(target)
+            return target.parent, points[-1].pi if points else target
         if position == "first_child":
             return target, target.children[0] if target.children else None
         return target, None
@@ -324,17 +360,22 @@ class _Editor:
             return {"element": new}
         if not self.track:
             self._not_inside_others(target)
-            self._holds_no_others(target)
+            self._detachable(target)
+            self._drop_own_points(target)
         elif new.name == target.name:
             # Tracked in place, as the editor would: attribute and content
             # changes. A second copy of the element could make the document
             # invalid (two titles, say) until the change is resolved.
             self._replace_element_tracked(target, new)
             return {"element": target}
-        parent = target.parent
-        self.mutator.insert_node(parent, new, target)
+        parent, before = self._place(target, "before")
+        self.mutator.insert_node(parent, new, before)
         self.mutator.remove_node(target)
         return {"element": new}
+
+    def _drop_own_points(self, element: Element) -> None:
+        for point in attached_points(element):
+            self.plain.remove_node(point.pi)
 
     def replace_content(self, op: dict) -> dict:
         target = self._element(op)
@@ -353,6 +394,14 @@ class _Editor:
 
     def _replace_element_tracked(self, target: Element, new: Element) -> None:
         """Mark ``target`` changed to look like ``new`` (same name)."""
+        for attr in [*new.attrs, *target.attrs]:
+            if attr.name.startswith("xmlns") and new.get(attr.name) != target.get(
+                attr.name
+            ):
+                raise ContentError(
+                    f"<{target.name}> {target.handle}: namespace declarations "
+                    f"(@{attr.name}) can't be changed"
+                )
         for attr in new.attrs:
             if attr.name != "class" and target.get(attr.name) != attr.value:
                 self.mutator.set_attribute(target, attr.name, attr.value)
@@ -396,7 +445,8 @@ class _Editor:
         self._require(target, what="Removing")
         if not self.track:
             self._not_inside_others(target)
-            self._holds_no_others(target)
+            self._detachable(target)
+            self._drop_own_points(target)
         self.mutator.remove_node(target)
         return {}
 
@@ -413,11 +463,22 @@ class _Editor:
                 raise ContentError("An element can't be moved inside itself")
             node = node.parent
         parent, before = self._place(destination, op["position"])
-        if not self.track:
-            self._not_inside_others(target)
-        self.mutator.move_node(target, parent, before)
-        if not self.track:
-            self._not_inside_others(target)
+        for rng in split_markup(target):
+            what = "comment" if rng.kind == "comment" else "tracked change"
+            raise ContentError(
+                f"<{target.name}> {target.handle} holds one end of {rng.user}'s "
+                f"{what} ({rng.id}); moving it would separate the two ends."
+            )
+        if self.track:
+            self.mutator.move_node(target, parent, before)
+            return {}
+        self._not_inside_others(target)
+        self._detachable(target)
+        points = [p.pi for p in reversed(attached_points(target))]
+        self.plain.move_node(target, parent, before)
+        for pi in points:
+            self.plain.move_node(pi, target.parent, target)
+        self._not_inside_others(target)
         return {}
 
     def rename_element(self, op: dict) -> dict:
@@ -507,6 +568,16 @@ class _Editor:
     ) -> None:
         """Mark a replacement the way the editor does when typing over a
         selection: the deletion, then the insertion just before it."""
+        rng = wrapping_change(node)
+        if rng is not None:
+            if rng.is_insert and self._mine(rng.user):
+                # Our own new text: just change it.
+                if added:
+                    self.mutator.insert_text(node, offset, added)
+                if removed:
+                    self.mutator.remove_text(node, offset + len(added), len(removed))
+                return
+            self.mutator._refuse_inside(rng, "change text")
         if not removed:
             self.mutator.insert_text(node, offset, added)
             return
@@ -530,8 +601,17 @@ class _Editor:
             raise ContentError("value must be a string")
         if not self.track:
             self._not_inside_others(target)
+            self._no_pending_change(target, name)
         self.mutator.set_attribute(target, name, value)
         return {}
+
+    def _no_pending_change(self, element: Element, name: str) -> None:
+        for point in attached_points(element):
+            if point.params.get("att-name") == name and not self._mine(point.user):
+                raise ContentError(
+                    f"{point.user} has a pending change to @{name} on "
+                    f"{element.handle} ({point.id}); it must be resolved first"
+                )
 
     def remove_attribute(self, op: dict) -> dict:
         target = self._element(op)
@@ -541,6 +621,7 @@ class _Editor:
         self._require(target, name, what=f"Removing @{name}")
         if not self.track:
             self._not_inside_others(target)
+            self._no_pending_change(target, name)
         self.mutator.remove_attribute(target, name)
         return {}
 

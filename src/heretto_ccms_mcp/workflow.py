@@ -545,8 +545,8 @@ class WorkManager:
             name = info["name"] or document_id
             if (
                 not rewrite_xml
-                and file_mime is None
                 and is_xml(info["mime_type"], info["name"])
+                and stored_type(info["name"]) != "image/svg+xml"
             ):
                 raise ContentError(
                     f"{name} is an XML document: change it with edit_document "
@@ -576,7 +576,7 @@ class WorkManager:
 
         async def keeps_reviews(info):
             # Read after locking, so nobody can add a comment in between.
-            if file_mime is None and is_xml(info["mime_type"], info["name"]):
+            if is_xml(info["mime_type"], info["name"]):
                 current = await self.client.get_document_content(document_id)
                 check_anchors(current, content, self.account)
                 check_draft_comments(current, content, self.account)

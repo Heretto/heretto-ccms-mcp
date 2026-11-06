@@ -162,3 +162,29 @@ def test_sessions_keep_handles_between_calls():
     sessions.get("b", TASK)
     sessions.get("c", TASK)
     assert sessions.get("a", TASK) is not first  # dropped, so read afresh
+
+
+def test_ambiguous_identical_elements_become_stale_rather_than_guessed():
+    s = DocSession(b"<ul><li>x</li><li>x</li><li>y</li></ul>")
+    # Someone removed one of the two identical items: which one is unknowable.
+    s.sync(b"<ul><li>x</li><li>y</li></ul>")
+    for handle in ("e2", "e3"):
+        with pytest.raises(StaleHandle):
+            s.element(handle)
+    assert s.element("e4").children[0].value == "y"
+
+
+def test_xpath_has_a_time_limit():
+    import asyncio
+
+    from heretto_ccms_mcp.documents import Documents
+
+    class Client:
+        async def get_document_content(self, document_id):
+            return TASK
+
+    documents = Documents(Client())
+    documents.xpath_timeout = 0
+    expensive = "count(//*[count(//*[count(//*) > 0]) > 0])"
+    with pytest.raises(ContentError, match="too long"):
+        asyncio.run(documents.find("d", xpath=expensive))

@@ -24,6 +24,9 @@ class XmlTreeError(ContentError):
     """The XML can't be represented faithfully for editing."""
 
 
+MAX_DEPTH = 100
+
+
 _TOKEN = re.compile(
     r"""(?P<comment><!--.*?-->)
       |(?P<cdata><!\[CDATA\[.*?\]\]>)
@@ -88,10 +91,11 @@ class Node:
         """Position among the parent's children (by identity)."""
         if self.parent is None:
             raise XmlTreeError("The node isn't in a document")
-        for i, child in enumerate(self.parent.children):
-            if child is self:
-                return i
-        raise XmlTreeError("The node isn't among its parent's children")
+        try:
+            # Nodes compare by identity, so this finds this very node (in C).
+            return self.parent.children.index(self)
+        except ValueError:
+            raise XmlTreeError("The node isn't among its parent's children") from None
 
     @property
     def previous(self) -> Optional["Node"]:
@@ -262,6 +266,8 @@ def _nodes(text: str, start: int, end: int, fragment: bool):
     prolog_end = None
     root_end = None
     pos = start
+    if not fragment and text.startswith("\ufeff", pos):
+        pos += 1  # a byte-order mark stays in the prolog
     while pos < end:
         m = _TOKEN.match(text, pos, end)
         if not m:
@@ -291,6 +297,11 @@ def _nodes(text: str, start: int, end: int, fragment: bool):
             (stack[-1].append(element) if stack else top.append(element))
             if not element._self_closing:
                 stack.append(element)
+                if len(stack) > MAX_DEPTH:
+                    raise XmlTreeError(
+                        f"The document is nested too deeply to edit (more than "
+                        f"{MAX_DEPTH} levels)"
+                    )
             elif not stack and not fragment:
                 root_end = pos
             continue
@@ -374,7 +385,14 @@ def _serialize(node: Node, out: list[str]) -> None:
             _serialize(child, out)
         out.append(node._raw_end if node._raw_end is not None else f"</{node.name}>")
     elif isinstance(node, Text):
-        out.append(node.raw if node.raw is not None else escape_text(node.value))
+        raw = node.raw if node.raw is not None else escape_text(node.value)
+        # Text written as it was read is only safe next to what came before
+        # if it doesn't complete "]]>" or join a CR to an LF.
+        if out and raw.startswith(">") and out[-1].endswith("]]"):
+            raw = "&gt;" + raw[1:]
+        elif out and raw.startswith("\n") and out[-1].endswith("\r"):
+            raw = "&#10;" + raw[1:]
+        out.append(raw)
     elif isinstance(node, PI):
         if node.raw is not None:
             out.append(node.raw)
@@ -406,6 +424,16 @@ def text_content(node: Node) -> str:
     if isinstance(node, Element):
         return "".join(text_content(c) for c in node.children)
     return ""
+
+
+def _safe(left: str, right: str = "") -> Optional[str]:
+    """Raw text joined from two pieces, if it still reads back as written;
+    else None (escape the value afresh). A join can create "]]>" or turn a CR
+    and an LF into one line break."""
+    raw = left + right
+    if "]]>" in raw or (left.endswith("\r") and right.startswith("\n")):
+        return None
+    return raw
 
 
 def _raw_cut(raw: str, offset: int) -> int:
@@ -444,7 +472,7 @@ def insert_text(node: Text, offset: int, text: str) -> None:
     _check_offset(node, offset)
     if node.raw is not None:
         cut = _raw_cut(node.raw, offset)
-        node.raw = node.raw[:cut] + escape_text(text) + node.raw[cut:]
+        node.raw = _safe(node.raw[:cut] + escape_text(text), node.raw[cut:])
     node.value = node.value[:offset] + text + node.value[offset:]
 
 
@@ -454,7 +482,7 @@ def delete_text(node: Text, offset: int, length: int) -> None:
     if node.raw is not None:
         start = _raw_cut(node.raw, offset)
         end = start + _raw_cut(node.raw[start:], length)
-        node.raw = node.raw[:start] + node.raw[end:]
+        node.raw = _safe(node.raw[:start], node.raw[end:])
     node.value = node.value[:offset] + node.value[offset + length :]
 
 
@@ -484,7 +512,7 @@ def merge_text(element: Element) -> None:
         if isinstance(child, Text) and merged and isinstance(merged[-1], Text):
             last = merged[-1]
             if last.raw is not None and child.raw is not None:
-                last.raw += child.raw
+                last.raw = _safe(last.raw, child.raw)
             else:
                 last.raw = None
             last.value += child.value

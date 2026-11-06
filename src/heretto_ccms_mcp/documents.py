@@ -13,6 +13,7 @@ MAX_CONTENT_BYTES = 5 * 1024 * 1024  # largest document read or edited
 # Characters of content returned to the agent at once.
 READ_LIMIT = 40_000
 FIND_LIMIT = 30_000
+XPATH_TIMEOUT = 10  # seconds
 
 
 class Documents:
@@ -23,6 +24,7 @@ class Documents:
         self.client = client
         self.sessions = sessions or Sessions()
         self.lock = asyncio.Lock()
+        self.xpath_timeout = XPATH_TIMEOUT
 
     async def session(self, document_id: str) -> DocSession:
         """The document's current content as a session (caller holds the lock)."""
@@ -72,7 +74,17 @@ class Documents:
         async with self.lock:
             session = await self.session(document_id)
             if xpath is not None:
-                found = session.find_xpath(xpath)
+                # Off the event loop and time-limited: an expensive expression
+                # on a large document mustn't stall the server.
+                try:
+                    found = await asyncio.wait_for(
+                        asyncio.to_thread(session.find_xpath, xpath), self.xpath_timeout
+                    )
+                except asyncio.TimeoutError:
+                    raise ContentError(
+                        f"The XPath took too long (over {self.xpath_timeout} seconds); "
+                        "make it more specific"
+                    ) from None
                 if "value" in found:
                     return {**result, "value": found["value"]}
                 hits = [(e, None, None) for e in found["elements"]]
