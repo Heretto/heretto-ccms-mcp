@@ -582,6 +582,16 @@ TOOLS: list[types.Tool] = [
             "(not across markup); only the words that differ are changed\n"
             "- set_attribute {target, name, value}; remove_attribute {target, "
             "name}\n"
+            "Review actions (always direct, even with track_changes):\n"
+            "- comment {target, text, and after/before: exact text to pin it to}: "
+            "a draft comment (pinning keeps it where the DTD allows one; without "
+            "after/before it goes at the end of target, so target a content "
+            "element then)\n"
+            "- resolve_comment {disposition, and target (the draft-comment "
+            "element) or comment_id}: set a comment's disposition (completed, "
+            "rejected, ...). Use target for a comment that has no id\n"
+            "- resolve_suggestion {suggestion_id (from list_reviews), action: "
+            "accept|reject}\n"
             "xml and text values are plain XML and text: escape nothing extra. The "
             "result shows the changed elements' new content with handles (new "
             "elements get new handles)"
@@ -635,6 +645,13 @@ TOOLS: list[types.Tool] = [
                             "all": {"type": "boolean"},
                             "name": {"type": "string", "maxLength": 200},
                             "value": {"type": "string", "maxLength": 10_000},
+                            "suggestion_id": {"type": "string", "maxLength": 64},
+                            "action": {"type": "string", "enum": ["accept", "reject"]},
+                            "comment_id": {"type": "string", "maxLength": 64},
+                            "disposition": {
+                                "type": "string",
+                                "enum": list(DISPOSITIONS),
+                            },
                         },
                         "required": ["op"],
                         "additionalProperties": False,

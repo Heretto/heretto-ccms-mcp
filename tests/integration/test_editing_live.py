@@ -29,13 +29,14 @@ async def handle(tools, doc_id, xpath):
 
 
 async def edit(tools, doc_id, scope_id, operations, track=False, reason="Integration"):
+    extra = {"scope_id": scope_id} if scope_id is not None else {}
     return await tools.call(
         "edit_document",
         document_id=doc_id,
-        scope_id=scope_id,
         operations=operations,
         reason=reason,
         track_changes=track,
+        **extra,
     )
 
 
@@ -45,7 +46,7 @@ async def test_scoped_edits_round_trip(sandbox, tools):
     whole = await tools.call("read_document", document_id=doc_id)
     assert 'mcp:h="e1"' in whole["content"] and "class=" not in whole["content"]
     steps = await handle(tools, doc_id, "//steps")
-    second = await handle(tools, doc_id, "//step[2]")
+    second = await handle(tools, doc_id, "//step[2]/cmd")
     scope = await tools.call(
         "declare_scope",
         document_id=doc_id,
@@ -114,7 +115,7 @@ async def test_tracked_edits_round_trip(sandbox, tools):
     root = await handle(tools, doc_id, "/task")
     title = await handle(tools, doc_id, "//title")
     first = await handle(tools, doc_id, "//step[1]")
-    second = await handle(tools, doc_id, "//step[2]")
+    second = await handle(tools, doc_id, "//step[2]/cmd")
     third = await handle(tools, doc_id, "//step[3]")
     scope = await tools.call(
         "declare_scope",
@@ -259,3 +260,60 @@ async def test_large_documents_are_outlined_and_searchable(sandbox, tools):
     assert match["element"] == "stentry" and match["path"].endswith(
         "strow[238]/stentry[2]"
     )
+
+
+async def test_review_actions_as_operations(sandbox, tools):
+    doc_id = await sandbox.client.create_document(
+        sandbox.folder_id, "review-ops.dita", TASK
+    )
+    await tools.call("begin_work", title="Review ops", intent="test")
+    first = await handle(tools, doc_id, "//step[1]/cmd")
+    second = await handle(tools, doc_id, "//step[2]/cmd")
+    # One call: a tracked suggestion plus a comment.
+    proposed = await edit(
+        tools,
+        doc_id,
+        None,
+        [
+            {
+                "op": "replace_text",
+                "target": first,
+                "find": "three",
+                "replace_with": "five",
+            },
+            {
+                "op": "comment",
+                "target": second,
+                "text": "[TICKET] Mention the display value?",
+                "after": "Wait",
+            },
+        ],
+        track=True,
+        reason="Review round 1",
+    )
+    assert proposed["validation"]["is_valid"] is True, proposed["validation"]
+    sid = proposed["operations"][0]["suggestion_ids"][0]
+    listed = await tools.call("list_reviews", document_id=doc_id)
+    comment_id = listed["draft_comments"][0]["id"]
+    assert listed["draft_comments"][0]["text"].startswith("[TICKET]")
+    # Accept the suggestion and resolve the comment, in one call.
+    done = await edit(
+        tools,
+        doc_id,
+        None,
+        [
+            {"op": "resolve_suggestion", "suggestion_id": sid, "action": "accept"},
+            {
+                "op": "resolve_comment",
+                "comment_id": comment_id,
+                "disposition": "completed",
+            },
+        ],
+        reason="Apply the change and close the comment",
+    )
+    assert done["validation"]["is_valid"] is True, done["validation"]
+    final = (await sandbox.client.get_document_content(doc_id)).decode()
+    assert "for five seconds" in final
+    assert "ezd-review" not in final  # the suggestion's markup is gone
+    assert 'disposition="completed"' in final
+    await tools.call("finish_work", summary="done")

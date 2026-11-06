@@ -1070,3 +1070,128 @@ async def test_edit_audit_records_whether_it_was_confined(tools, fake, tmp_path)
     log = (tmp_path / "work" / f"{work['work_id']}.jsonl").read_text()
     edits = [json.loads(line) for line in log.splitlines() if '"event": "edit"' in line]
     assert [e["confined"] for e in edits] == [False, True]
+
+
+# Review actions as edit_document operations
+
+
+async def test_comment_and_resolve_through_edit_document(tools, fake):
+    doc = fake.add_doc(fake.add_folder(), "t.dita", content=TOPIC)
+    await tools("begin_work", title="t", intent="i")
+    added = await tools(
+        "edit_document",
+        document_id=doc,
+        operations=[
+            {
+                "op": "comment",
+                "target": "e6",
+                "text": "Is CAL the right label?",
+                "after": "Press CAL",
+            }
+        ],
+        reason="Question for the SME",
+    )
+    comment_id = added["operations"][0]["comment_id"]
+    assert 'author="user@example.com"'.encode() in fake.docs[doc].content
+    listed = await tools("list_reviews", document_id=doc)
+    assert listed["draft_comments"][0]["text"] == "Is CAL the right label?"
+    resolved = await tools(
+        "edit_document",
+        document_id=doc,
+        operations=[
+            {
+                "op": "resolve_comment",
+                "comment_id": comment_id,
+                "disposition": "completed",
+            }
+        ],
+        reason="Confirmed CAL",
+    )
+    assert resolved["status"] == "committed"
+    assert b'disposition="completed"' in fake.docs[doc].content
+
+
+async def test_resolve_comment_by_handle_for_a_comment_with_no_id(tools, fake):
+    seeded = TOPIC.replace(
+        b"Wait for the display.",
+        b'Wait for the display.<draft-comment author="pat@example.com" disposition="open">Check this.</draft-comment>',
+    )
+    doc = fake.add_doc(fake.add_folder(), "t.dita", content=seeded)
+    await tools("begin_work", title="t", intent="i")
+    found = await tools("find_in_document", document_id=doc, xpath="//draft-comment")
+    handle = found["matches"][0]["handle"]
+    result = await tools(
+        "edit_document",
+        document_id=doc,
+        operations=[
+            {"op": "resolve_comment", "target": handle, "disposition": "completed"}
+        ],
+        reason="Addressed Pat's note",
+    )
+    assert result["status"] == "committed"
+    assert b'disposition="completed"' in fake.docs[doc].content
+    assert b'author="pat@example.com"' in fake.docs[doc].content
+
+
+async def test_resolve_suggestion_through_edit_document(tools, fake):
+    doc = fake.add_doc(fake.add_folder(), "t.dita", content=TOPIC)
+    await tools("begin_work", title="t", intent="i")
+    suggested = await tools(
+        "edit_document",
+        document_id=doc,
+        operations=[
+            {
+                "op": "replace_text",
+                "target": "e6",
+                "find": "three",
+                "replace_with": "five",
+            }
+        ],
+        reason="Suggest firmware 2 timing",
+        track_changes=True,
+    )
+    sid = suggested["operations"][0]["suggestion_ids"][0]
+    accepted = await tools(
+        "edit_document",
+        document_id=doc,
+        operations=[
+            {"op": "resolve_suggestion", "suggestion_id": sid, "action": "accept"}
+        ],
+        reason="Accept the timing change",
+    )
+    assert accepted["status"] == "committed"
+    assert fake.docs[doc].content == TOPIC.replace(b"three", b"five")
+
+
+async def test_a_reviewer_can_suggest_and_comment_in_one_call(tools, fake):
+    doc = fake.add_doc(fake.add_folder(), "t.dita", content=TOPIC)
+    await tools("begin_work", title="t", intent="i")
+    result = await tools(
+        "edit_document",
+        document_id=doc,
+        operations=[
+            {
+                "op": "replace_text",
+                "target": "e6",
+                "find": "three",
+                "replace_with": "five",
+            },
+            {
+                "op": "comment",
+                "target": "e8",
+                "text": "[TICKET] Does this step need the display value?",
+            },
+        ],
+        reason="Review round 1",
+        track_changes=True,
+    )
+    assert result["status"] == "committed"
+    listed = await tools("list_reviews", document_id=doc)
+    assert [r["type"] for r in listed["reviews"]] == ["insertion", "deletion"]
+    assert listed["draft_comments"][0]["text"].startswith("[TICKET]")
+    # The content change is a suggestion (not yet applied): the original text is
+    # kept as a tracked deletion, with the new text as a tracked insertion.
+    assert (
+        b":ct-ins:" in fake.docs[doc].content and b":ct-del:" in fake.docs[doc].content
+    )
+    assert b"three" in fake.docs[doc].content and b"five" in fake.docs[doc].content

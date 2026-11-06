@@ -10,7 +10,9 @@ uses; if any operation fails, none is applied.
 from __future__ import annotations
 
 import re
+import uuid
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
 from .content import ContentError
@@ -23,6 +25,7 @@ from .tracking import (
     change_ids,
     changes_inside,
     points_inside,
+    resolve,
     split_markup,
     wrapping_change,
 )
@@ -59,7 +62,12 @@ OPERATIONS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "replace_text": (("target", "find", "replace_with"), ("all",)),
     "set_attribute": (("target", "name", "value"), ()),
     "remove_attribute": (("target", "name"), ()),
+    # Review actions (always direct, never themselves tracked):
+    "comment": (("target", "text"), ("after", "before")),
+    "resolve_comment": (("disposition",), ("target", "comment_id")),
+    "resolve_suggestion": (("suggestion_id", "action"), ()),
 }
+REVIEW_OPS = ("comment", "resolve_comment", "resolve_suggestion")
 
 
 class ScopeError(ContentError):
@@ -178,13 +186,24 @@ def _split_words(old: str, new: str) -> tuple[str, str, str, str]:
 
 
 class _Editor:
-    def __init__(self, session: DocSession, scope: Scope, track: bool, account: str):
+    def __init__(
+        self,
+        session: DocSession,
+        scope: Scope,
+        track: bool,
+        account: str,
+        when: Optional[Callable[[], str]] = None,
+    ):
         self.session = session
         self.scope = scope
         self.track = track
         self.account = account
+        self.when = when or (
+            lambda: datetime.now(timezone.utc).isoformat(timespec="seconds")
+        )
         self.plain = PlainMutator()
         self.mutator = TrackingMutator(account) if track else self.plain
+        self.resolved: set[str] = set()  # suggestion ids accepted/rejected here
 
     # Scope
 
@@ -629,6 +648,72 @@ class _Editor:
         self.mutator.remove_attribute(target, name)
         return {}
 
+    # Review actions — always applied directly (a comment or a resolution is
+    # not itself a tracked change), independent of track_changes.
+
+    def comment(self, op: dict) -> dict:
+        target = self._element(op)
+        self._require(target, what="Commenting on")
+        text = op["text"]
+        if not isinstance(text, str) or not text.strip():
+            raise ContentError("The comment text must not be empty")
+        comment_id = f"dc-{uuid.uuid4().hex[:12]}"
+        element = Element(
+            "draft-comment",
+            [
+                Attr("id", comment_id),
+                Attr("author", self.account),
+                Attr("time", self.when()),
+                Attr("disposition", "open"),
+            ],
+            [Text(text)],
+        )
+        places = [k for k in ("after", "before") if k in op]
+        if places:
+            quote = op.get("after", op.get("before"))
+            ((node, at),) = self._find(target, quote)
+            self._not_inside_others(node)
+            after = split_text(node, at + len(quote) if "after" in op else at)
+            node.parent.insert(after.index, element)
+        else:
+            self._not_inside_others(target)
+            target.append(element)
+        return {"comment_id": comment_id, "element": element}
+
+    def resolve_comment(self, op: dict) -> dict:
+        disposition = op["disposition"]
+        if disposition not in DISPOSITIONS:
+            raise ContentError(f"disposition must be one of {', '.join(DISPOSITIONS)}")
+        if ("target" in op) == ("comment_id" in op):
+            raise ContentError("Give exactly one of target or comment_id")
+        if "target" in op:
+            element = self._element(op)
+            if element.name != "draft-comment":
+                raise ContentError(
+                    f"{op['target']} is <{element.name}>, not a <draft-comment>"
+                )
+        else:
+            matches = [
+                e
+                for e in iter_tree(self.session.doc.root)
+                if isinstance(e, Element)
+                and e.name == "draft-comment"
+                and e.get("id") == op["comment_id"]
+            ]
+            if len(matches) != 1:
+                raise ContentError(f"No draft comment with id {op['comment_id']!r}")
+            element = matches[0]
+        element.set("disposition", disposition)
+        return {"comment_id": element.get("id"), "disposition": disposition}
+
+    def resolve_suggestion(self, op: dict) -> dict:
+        action = op["action"]
+        if action not in ("accept", "reject"):
+            raise ContentError("action must be accept or reject")
+        resolve(self.session.doc.root, op["suggestion_id"], action == "accept")
+        self.resolved.add(op["suggestion_id"])
+        return {"suggestion_id": op["suggestion_id"], "action": action}
+
 
 def _validate(op: Any, number: int) -> dict:
     if not isinstance(op, dict):
@@ -666,6 +751,7 @@ def apply_operations(
     track: bool,
     account: str,
     clock: Optional[Callable[[], int]] = None,
+    when: Optional[Callable[[], str]] = None,
 ) -> tuple[DocSession, list[dict]]:
     """Apply ``operations`` to a copy of ``session``; returns the edited copy
     and a result per operation. Raises (applying nothing) on any problem."""
@@ -675,7 +761,7 @@ def apply_operations(
         raise ContentError(f"At most {MAX_OPERATIONS} operations per call")
     ops = [_validate(op, n) for n, op in enumerate(operations, 1)]
     edited = session.copy()
-    editor = _Editor(edited, scope, track, account)
+    editor = _Editor(edited, scope, track, account, when=when)
     if clock is not None and track:
         editor.mutator.clock = clock
     results = []
@@ -702,7 +788,7 @@ def apply_operations(
         if new_element is not None:
             result["handle"] = new_element.handle
         result.update(detail)
-        if track:
+        if track and op["op"] not in REVIEW_OPS:
             result["suggestion_ids"] = [
                 i for i in change_ids(edited.doc.root) if i not in before
             ]

@@ -728,7 +728,12 @@ class WorkManager:
             edited, results = apply_operations(
                 session, scope, operations, track_changes, self.account
             )
-            return edited, {"operations": results}
+            removable = {
+                r["suggestion_id"]
+                for r in results
+                if r.get("op") == "resolve_suggestion"
+            }
+            return edited, {"operations": results, "removable": removable}
 
         result = await self._edit_tree(document_id, message, if_locked, "edit", make)
         if result.get("status") not in ("committed", "staged"):
@@ -802,11 +807,14 @@ class WorkManager:
                 raise ContentError(f"{name} isn't an XML document")
             session = await self.documents.session(document_id)
             changed, detail = make(session)
+            # Review ops (resolve_suggestion) may remove their own markup; the
+            # make hook reports which IDs, so the anchor check allows them.
+            allowed = removable | frozenset(detail.pop("removable", ()))
             new = serialize(changed.doc).encode("utf-8")
             if new == session.stored:
                 raise ContentError("These changes leave the document as it was")
             check_well_formed(new)
-            check_anchors(session.stored, new, self.account, removable)
+            check_anchors(session.stored, new, self.account, allowed)
             check_draft_comments(session.stored, new, self.account)
             changed.stored = new
             edited.update(content=new, session=changed, detail=detail)
