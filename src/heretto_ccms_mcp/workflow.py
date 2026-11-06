@@ -678,7 +678,16 @@ class WorkManager:
         if len(message) > 4000:
             message = message[:3999] + "…"
 
+        rewrites: dict = {}
+
         def make(session):
+            root = session.doc.root.handle
+            rewrites["root"] = any(
+                isinstance(op, dict)
+                and op.get("target") == root
+                and op.get("op") in ("replace_element", "replace_content")
+                for op in operations
+            )
             edited, results = apply_operations(
                 session, scope, operations, track_changes, self.account
             )
@@ -711,6 +720,7 @@ class WorkManager:
             document_id=document_id,
             scope_id=scope_id,
             track_changes=track_changes,
+            rewrites_document=rewrites.get("root", False),
             operations=[
                 {
                     k: v

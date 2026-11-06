@@ -900,3 +900,44 @@ async def test_other_peoples_review_markup_is_protected(tools, fake):
     )
     assert "pat@example.com" in result["error"]
     assert fake.docs[doc].content == reviewed
+
+
+async def test_edits_are_audited_with_whole_document_rewrites_flagged(
+    tools, fake, tmp_path
+):
+    doc = fake.add_doc(fake.add_folder(), "t.dita", content=TOPIC)
+    work = await tools("begin_work", title="t", intent="i")
+    scope = await scoped(tools, doc, "e1")
+    await tools(
+        "edit_document",
+        document_id=doc,
+        scope_id=scope,
+        operations=[
+            {
+                "op": "replace_text",
+                "target": "e6",
+                "find": "three",
+                "replace_with": "five",
+            }
+        ],
+        reason="r",
+    )
+    await tools(
+        "edit_document",
+        document_id=doc,
+        scope_id=scope,
+        operations=[
+            {"op": "replace_content", "target": "e1", "xml": "<title>New</title>"}
+        ],
+        reason="Start over",
+    )
+    log = (tmp_path / "work" / f"{work['work_id']}.jsonl").read_text()
+    edits = [json.loads(line) for line in log.splitlines() if '"event": "edit"' in line]
+    assert [e["rewrites_document"] for e in edits] == [False, True]
+    assert edits[0]["operations"] == [{"op": "replace_text", "target": "e6"}]
+    scopes = [
+        json.loads(line) for line in log.splitlines() if '"declare_scope"' in line
+    ]
+    assert scopes[0]["targets"] == [
+        {"handle": "e1", "element": "task", "path": "/task"}
+    ]

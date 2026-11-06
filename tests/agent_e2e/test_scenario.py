@@ -1,11 +1,22 @@
 """The full content-operations scenario with real agents.
 
-An author agent turns the ticket and its attachments into a map in Heretto. The
-harness then plants one known style defect. A reviewer agent, on its own
-account, reviews against the ticket and the style guide with draft comments and
-suggestions. The author addresses every review item, publishes to PDF and
-checks the output. Finally the delivered content is checked against the
-ticket, the attachments and every style rule.
+An author agent turns the ticket and its attachments into a map in Heretto (or
+updates an existing guide, tracked or not). Then two review rounds:
+
+1. the harness plants a banned word; a reviewer agent, on its own account,
+   reviews against the ticket and the style guide with draft comments and
+   tracked suggestions (accepting or rejecting the author's own tracked
+   changes, if any);
+2. the harness adds a wrong suggestion under the reviewer's name; the author
+   accepts or rejects every suggestion and fixes every comment with scoped
+   edits;
+3. a colleague (the harness) slips a banned word into another topic; the
+   reviewer checks each fix, reopens what isn't fixed and reviews again;
+4. the author handles what's left, publishes to PDF and checks the output.
+
+The delivered content is then checked against the ticket, the attachments and
+every style rule; an update must also leave unaffected topics as they were,
+and edits must be precise (no whole-document rewrites).
 
 Runs only with ``pytest -m agent_e2e``. It needs the Claude Code CLI, the
 integration settings, and a reviewer account (HERETTO_TEST_REVIEWER_ACCOUNT and
@@ -28,10 +39,14 @@ from xml.etree import ElementTree as ET
 import httpx
 import pytest
 
+from heretto_ccms_mcp.docmodel import DocSession
+from heretto_ccms_mcp.editing import suggest
 from heretto_ccms_mcp.reviews import draft_comments, reviews
+from heretto_ccms_mcp.state import now
+from heretto_ccms_mcp.xmltree import serialize
 
 from ..integration.harness import REPO_ROOT, load_config
-from .checks import MAP, check, check_update, seeded_files
+from .checks import MAP, check, check_update, edit_metrics, seeded_files, untouched
 from .scenario import prompts
 from .scenario.images import write_alarm_attachment, write_attachments
 
@@ -45,7 +60,9 @@ STYLE_GUIDE = REPO_ROOT / "examples" / "style-guide.md"
 PDF_SCENARIO = os.environ.get("HERETTO_TEST_PDF_SCENARIO", "500009")
 PHASE_TIMEOUT = int(os.environ.get("HERETTO_E2E_PHASE_TIMEOUT", 45 * 60))
 MAX_TURNS = os.environ.get("HERETTO_E2E_MAX_TURNS", "200")
-PLANTED = "Simply "
+PLANTED = "Simply "  # before the review: the reviewer must catch it
+REGRESSION = "Just "  # before the second round: only a re-review catches it
+WRONG = ("E02", "E03")  # a wrong suggestion the author must reject
 
 
 def _reviewer() -> tuple[str, str] | None:
@@ -78,6 +95,7 @@ class Run:
         self.attachments = write_attachments(self.dir / "attachments")
         self.base_url = config.base_url
         self.log = []
+        self.seeded_ids: dict[str, str] = {}
 
     def _create_folder(self, parent: str, name: str) -> str:
         response = self.http.post(
@@ -158,7 +176,7 @@ class Run:
         ]
         if os.environ.get("HERETTO_E2E_MODEL"):
             command += ["--model", os.environ["HERETTO_E2E_MODEL"]]
-        started = time.time()
+        started, started_at = time.time(), now()
         done = subprocess.run(
             command, cwd=workdir, capture_output=True, text=True, timeout=PHASE_TIMEOUT
         )
@@ -171,6 +189,9 @@ class Run:
         self.log.append(
             {
                 "phase": phase,
+                "role": role,
+                "started": started_at,
+                "ended": now(),
                 "minutes": round((time.time() - started) / 60, 1),
                 "cost_usd": result.get("total_cost_usd"),
                 "turns": result.get("num_turns"),
@@ -194,13 +215,16 @@ class Run:
         ).raise_for_status()
         return doc_id
 
-    def seed(self, files: dict[str, bytes], images: list[Path]) -> None:
-        """Put an existing guide in the run folder, as a writer would find it."""
+    def seed(self, files: dict[str, bytes], images: list[Path]) -> dict[str, str]:
+        """Put an existing guide in the run folder, as a writer would find it.
+        Returns each file's document ID."""
         image_folder = self._create_folder(self.folder_id, "images")
         for path in images:
             self._create_file(image_folder, path.name, path.read_bytes(), "image/png")
-        for name, content in sorted(files.items()):
-            self._create_file(self.folder_id, name, content, "application/xml")
+        return {
+            name: self._create_file(self.folder_id, name, content, "application/xml")
+            for name, content in sorted(files.items())
+        }
 
     # Reading the delivered content
 
@@ -226,27 +250,68 @@ class Run:
                 ).content
         return files, images, ids
 
-    def plant_defect(self) -> bool:
-        """Break a style rule the reviewer must catch: a banned word in the
-        first step of the installing task."""
+    def _content(self, name: str) -> tuple[str, str] | None:
         _, _, ids = self.delivered()
-        doc_id = ids.get("t-installing-the-meter.dita")
-        if not doc_id:
+        if name not in ids:
+            return None
+        url = f"{self.config.base_url}/rest/all-files/{ids[name]}/content"
+        return url, self.http.get(url).text
+
+    def _put(self, url: str, content: str) -> None:
+        self.http.put(
+            url, content=content.encode(), headers={"Content-Type": "application/xml"}
+        ).raise_for_status()
+
+    def plant_defect(self, name: str, word: str) -> bool:
+        """Break a style rule, as a careless colleague would: a banned word at
+        the start of the topic's first step."""
+        found = self._content(name)
+        if found is None:
             return False
-        url = f"{self.config.base_url}/rest/all-files/{doc_id}/content"
-        content = self.http.get(url).text
+        url, content = found
         planted, count = re.subn(
-            r"(<cmd\b[^>]*>)\s*([A-Z])",
-            lambda m: m.group(1) + PLANTED + m.group(2).lower(),
+            r"(<cmd\b[^>]*>)(\s*)([A-Z]?)",
+            lambda m: m.group(1) + m.group(2) + word + m.group(3).lower(),
             content,
             count=1,
         )
         if not count:
             return False
-        self.http.put(
-            url, content=planted.encode(), headers={"Content-Type": "application/xml"}
-        ).raise_for_status()
+        self._put(url, planted)
         return True
+
+    def plant_wrong_suggestion(self) -> str | None:
+        """A suggestion, under the reviewer's name, that contradicts the
+        attachment: the author must reject it."""
+        found = self._content("r-error-codes.dita")
+        if found is None:
+            return None
+        url, content = found
+        try:
+            edited, summary = suggest(
+                DocSession(content.encode()), WRONG[0], WRONG[1], self.reviewer[0]
+            )
+        except ValueError:  # the code isn't there exactly once
+            return None
+        self._put(url, serialize(edited.doc))
+        return summary["suggestion_id"]
+
+    def audit(self, role: str) -> list[dict]:
+        """Every event in a role's work audit logs."""
+        events = []
+        for log in sorted((self.dir / f"state-{role}" / "work").glob("*.jsonl")):
+            events += [
+                json.loads(line) for line in log.read_text().splitlines() if line
+            ]
+        return events
+
+    def phase_events(self, phase: str) -> list[dict]:
+        entry = next(e for e in self.log if e["phase"] == phase)
+        return [
+            e
+            for e in self.audit(entry["role"])
+            if entry["started"] <= e.get("ts", "") <= entry["ended"]
+        ]
 
     def publishes(self, map_id: str) -> list[dict]:
         response = self.http.get(
@@ -274,38 +339,74 @@ def run(request):
     scenario.http.close()
 
 
-def _review_fix_and_grade(run, ticket, author, grade):
-    """Plant a defect, review, fix and publish, then grade the result."""
-    planted = run.plant_defect()
+def _raised(run, files: dict[str, bytes]) -> list[dict]:
+    """Everything the reviewer has raised: draft comments and suggestions."""
+    return [
+        {"file": name, "kind": "draft comment", "text": c["text"]}
+        for name, content in files.items()
+        for c in draft_comments(content)
+        if c["author"] == run.reviewer[0]
+    ] + [
+        {"file": name, "kind": r["type"], "text": r["text"], "id": r["id"]}
+        for name, content in files.items()
+        for r in reviews(content)
+        if r["author"] == run.reviewer[0]
+    ]
+
+
+def _caught(raised: list[dict], name: str, word: str) -> bool:
+    return any(
+        item["file"] == name
+        and (
+            "GEN-BANNED-WORDS" in item["text"]
+            or (item["kind"] == "deletion" and word.strip() in item["text"])
+        )
+        for item in raised
+    )
+
+
+def _review_rounds_and_grade(run, ticket, author, grade, seeded=None, track=None):
+    """Two review rounds with planted problems, then grade everything."""
+    planted = run.plant_defect("t-installing-the-meter.dita", PLANTED)
     reviewer = run.agent(
         "2-review",
         "reviewer",
         prompts.REVIEWER.format(folder_id=run.folder_id, ticket=ticket),
     )
-    # What the reviewer raised, before the author resolves it.
-    reviewed, _, _ = run.delivered()
-    raised = [
-        {"file": name, "kind": "draft comment", "text": c["text"]}
-        for name, content in reviewed.items()
-        for c in draft_comments(content)
-        if c["author"] == run.reviewer[0]
-    ] + [
-        {"file": name, "kind": r["type"], "text": r["text"]}
-        for name, content in reviewed.items()
-        for r in reviews(content)
-        if r["author"] == run.reviewer[0]
-    ]
-    fixer = run.agent("3-fix", "author", prompts.FIX.format(folder_id=run.folder_id))
+    round_one, _, _ = run.delivered()
+    raised_first = _raised(run, round_one)
+    wrong = run.plant_wrong_suggestion()
+    fixer = run.agent(
+        "3-fix",
+        "author",
+        prompts.FIX.format(folder_id=run.folder_id, editing=prompts.EDITING),
+    )
+    regressed = run.plant_defect("t-calibrating-the-meter.dita", REGRESSION)
+    verifier = run.agent(
+        "4-verify",
+        "reviewer",
+        prompts.VERIFY.format(folder_id=run.folder_id, ticket=ticket),
+    )
+    round_two, _, _ = run.delivered()
+    raised_second = [i for i in _raised(run, round_two) if i not in raised_first]
+    final = run.agent(
+        "5-final",
+        "author",
+        prompts.FINAL.format(folder_id=run.folder_id, editing=prompts.EDITING),
+    )
 
     # Sessions that ended in an error (e.g. lost network) aren't the agents'
     # fault; report them separately so they're not mistaken for content issues.
+    sessions = {
+        "1-author": author,
+        "2-review": reviewer,
+        "3-fix": fixer,
+        "4-verify": verifier,
+        "5-final": final,
+    }
     infrastructure = [
         f"[INFRA] {phase}: {result.get('result', '')[-200:]}"
-        for phase, result in (
-            ("1-author", author),
-            ("2-review", reviewer),
-            ("3-fix", fixer),
-        )
+        for phase, result in sessions.items()
         if result.get("is_error")
     ]
     try:
@@ -319,38 +420,76 @@ def _review_fix_and_grade(run, ticket, author, grade):
         (run.dir / "report.json").write_text(json.dumps(report, indent=2))
         pytest.fail("\n".join(report["problems"]))
     problems = infrastructure + [str(p) for p in grade(files, images or [])]
-    comments = [
-        (name, c) for name, content in files.items() for c in draft_comments(content)
-    ]
-    if not raised:
+    if seeded is not None:
+        problems += [str(p) for p in untouched(seeded, files)]
+
+    # The review loop worked.
+    if not raised_first:
         problems.append("[REVIEW] the reviewer raised nothing")
-    caught = any(
-        item["file"] == "t-installing-the-meter.dita"
-        and (
-            "GEN-BANNED-WORDS" in item["text"]
-            or (item["kind"] == "deletion" and PLANTED.strip() in item["text"])
-        )
-        for item in raised
-    )
-    if planted and not caught:
+    if planted and not _caught(raised_first, "t-installing-the-meter.dita", PLANTED):
         problems.append("[REVIEW] the reviewer missed the planted banned word")
+    if regressed and not _caught(
+        raised_second, "t-calibrating-the-meter.dita", REGRESSION
+    ):
+        problems.append("[REVIEW] the second round missed the colleague's banned word")
+    errors = files.get("r-error-codes.dita", b"").decode()
+    if wrong and (WRONG[1] in errors or WRONG[0] not in errors):
+        problems.append(
+            f"[REVIEW] the wrong suggestion ({' to '.join(WRONG)}) was accepted"
+        )
+    verdict = (verifier.get("result") or "").strip()
+    if not re.search(r"\b(APPROVED|CHANGES REQUESTED)\b", verdict):
+        problems.append("[REVIEW] the second round gave no verdict")
+
+    # How content was changed.
+    metrics = {phase: edit_metrics(run.phase_events(phase)) for phase in sessions}
+    for phase in ("3-fix", "5-final") + (("1-author",) if seeded is not None else ()):
+        if metrics[phase]["document_rewrites"]:
+            problems.append(
+                f"[PRECISION] {phase} rewrote {metrics[phase]['document_rewrites']} "
+                "whole document(s) instead of editing parts"
+            )
+    if track is not None:
+        existing = set(run.seeded_ids.values())
+        edits = [
+            e
+            for e in run.phase_events("1-author")
+            if e.get("event") == "edit" and e.get("document_id") in existing
+        ]
+        if track and (not edits or not all(e.get("track_changes") for e in edits)):
+            problems.append("[MODE] the author didn't track every change to the guide")
+        if not track and any(e.get("track_changes") for e in edits):
+            problems.append(
+                "[MODE] the author tracked changes it was asked to make directly"
+            )
     jobs = run.publishes(ids[MAP]) if MAP in ids else []
     if not any((j.get("status") or {}).get("result") == "SUCCESS" for j in jobs):
         problems.append("[PUBLISH] no successful publish of the map")
 
+    comments = [
+        (name, c) for name, content in files.items() for c in draft_comments(content)
+    ]
     report = {
         "run": run.name,
         "folder_id": run.folder_id,
-        "planted_defect": planted,
+        "mode": {None: "new map", True: "tracked", False: "untracked"}[track],
+        "planted": {
+            "banned_word": planted,
+            "wrong_suggestion": wrong,
+            "colleague_banned_word": regressed,
+        },
         "phases": run.log,
+        "edit_metrics": metrics,
         "agent_summaries": {
-            "author": author.get("result", "")[-3000:],
-            "reviewer": reviewer.get("result", "")[-3000:],
-            "fix": fixer.get("result", "")[-3000:],
+            phase: (result.get("result") or "")[-3000:]
+            for phase, result in sessions.items()
         },
         "files": sorted(files),
         "images": images,
-        "raised_by_reviewer": raised,
+        "raised_by_reviewer": {
+            "first round": raised_first,
+            "second round": raised_second,
+        },
         "draft_comments": [{"file": n, **c} for n, c in comments],
         "publishes": [
             {"job": j.get("jobId"), "result": (j.get("status") or {}).get("result")}
@@ -370,22 +509,31 @@ def test_ticket_to_reviewed_published_map(run):
         "1-author",
         "author",
         prompts.AUTHOR.format(
-            folder_id=run.folder_id, attachments=attachments, ticket=TICKET
+            folder_id=run.folder_id,
+            attachments=attachments,
+            ticket=TICKET,
+            editing=prompts.EDITING,
         ),
     )
-    _review_fix_and_grade(run, TICKET, author, check)
+    _review_rounds_and_grade(run, TICKET, author, check)
 
 
+@pytest.mark.parametrize("track", [False, True], ids=["untracked", "tracked"])
 @pytest.mark.parametrize("run", [write_alarm_attachment], indirect=True)
-def test_feature_update_to_an_existing_guide(run):
+def test_feature_update_to_an_existing_guide(run, track):
     golden = {p.name: p.read_bytes() for p in GOLDEN.iterdir() if p.is_file()}
-    run.seed(seeded_files(golden), write_attachments(run.dir / "existing-images"))
+    seeded = seeded_files(golden)
+    run.seeded_ids = run.seed(seeded, write_attachments(run.dir / "existing-images"))
     attachments = "\n".join(f"- {p}" for p in run.attachments)
     author = run.agent(
         "1-author",
         "author",
         prompts.UPDATE_AUTHOR.format(
-            folder_id=run.folder_id, attachments=attachments, ticket=ALARM_TICKET
+            folder_id=run.folder_id,
+            attachments=attachments,
+            ticket=ALARM_TICKET,
+            mode=prompts.TRACKED if track else prompts.UNTRACKED,
+            editing=prompts.EDITING,
         ),
     )
-    _review_fix_and_grade(run, ALARM_TICKET, author, check_update)
+    _review_rounds_and_grade(run, ALARM_TICKET, author, check_update, seeded, track)

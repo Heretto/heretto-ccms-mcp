@@ -1,6 +1,7 @@
 """The scenario checker: a correct deliverable passes, and each kind of defect
 is caught. Runs offline, so the checker can be trusted before agents are."""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -348,3 +349,75 @@ def test_values_reused_as_keys_count_but_the_product_name_must_stay_keyed():
         b'<keydef keys="supply-voltage"><topicmeta><keywords><keyword>24 V</keyword></keywords></topicmeta></keydef>\n  <keydef keys="img-front-panel"',
     )
     assert check(files, IMAGES) == []
+
+
+# Leaving unaffected content alone, and measuring how agents edit
+
+from .checks import UNAFFECTED, canonical, edit_metrics, untouched  # noqa: E402
+
+
+def test_unaffected_topics_must_come_out_as_they_went_in():
+    seeded = golden()
+    assert untouched(seeded, dict(seeded)) == []
+    # Heretto's class attributes and review notes don't count as changes.
+    normalized = dict(seeded)
+    normalized["w-warnings.dita"] = (
+        seeded["w-warnings.dita"]
+        .replace(b"<concept ", b'<concept class="- topic/topic concept/concept " ')
+        .replace(
+            b"</title>",
+            b'<draft-comment author="r" disposition="completed">ok</draft-comment></title>',
+            1,
+        )
+    )
+    assert untouched(seeded, normalized) == []
+    changed = dict(seeded)
+    changed["g-flow-rate.dita"] = seeded["g-flow-rate.dita"].replace(
+        b"flow", b"stream", 1
+    )
+    removed = {k: v for k, v in seeded.items() if k != "g-zero-point.dita"}
+    assert [p.file for p in untouched(seeded, changed)] == ["g-flow-rate.dita"]
+    assert "was removed" in untouched(seeded, removed)[0].detail
+
+
+def test_a_reworded_planted_step_is_not_counted():
+    seeded = golden()
+    reworded = dict(seeded)
+    reworded["t-installing-the-meter.dita"] = re.sub(
+        rb"(<cmd\b[^>]*>)[^<]*",
+        rb"\1Fit the meter to the pipe.",
+        seeded["t-installing-the-meter.dita"],
+        count=1,
+    )
+    assert UNAFFECTED["t-installing-the-meter.dita"] is True
+    assert untouched(seeded, reworded) == []
+    assert canonical(seeded["t-installing-the-meter.dita"]) != canonical(
+        reworded["t-installing-the-meter.dita"]
+    )
+
+
+def test_edit_metrics_count_how_content_was_changed():
+    events = [
+        {"event": "declare_scope"},
+        {
+            "event": "edit",
+            "operations": [{"op": "a"}, {"op": "b"}],
+            "track_changes": True,
+        },
+        {"event": "edit", "operations": [{"op": "c"}], "rewrites_document": True},
+        {"event": "write", "kind": "content"},
+        {"event": "write", "kind": "suggestion"},
+        {"event": "write", "kind": "draft_comment"},
+        {"event": "create"},
+    ]
+    assert edit_metrics(events) == {
+        "scopes": 1,
+        "edits": 2,
+        "operations": 3,
+        "tracked_edits": 1,
+        "document_rewrites": 1,
+        "whole_content_writes": 1,
+        "suggestions": 1,
+        "draft_comment_writes": 1,
+        "documents_created": 1,
+    }

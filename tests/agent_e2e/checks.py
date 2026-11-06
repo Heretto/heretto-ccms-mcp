@@ -612,3 +612,86 @@ def check_update(files: dict[str, bytes], images: list[str]) -> list[Problem]:
                 "the colleague's open review note was changed or removed",
             )
     return problems
+
+
+# What an update must leave alone. Topics the alarm ticket doesn't affect must
+# come out as they went in, apart from Heretto's class attributes and review
+# notes. Where the harness plants a defect for the reviewer, the first step is
+# left out of the comparison, since fixing it may reword it.
+UNAFFECTED = {
+    "g-calibration.dita": False,
+    "g-flow-rate.dita": False,
+    "g-zero-point.dita": False,
+    "w-warnings.dita": False,
+    "t-installing-the-meter.dita": True,
+    "t-calibrating-the-meter.dita": True,
+}
+
+
+def canonical(content: bytes, skip_first_cmd: bool = False) -> str:
+    """Content for comparing, without class attributes, draft comments or
+    review markup (processing instructions aren't kept by the parser)."""
+    root = parse(content)
+    for element in root.iter():
+        element.attrib.pop("class", None)
+    parents = {child: parent for parent in root.iter() for child in parent}
+    doomed = [e for e in root.iter("draft-comment")]
+    if skip_first_cmd:
+        doomed += [e for e in root.iter("cmd")][:1]
+    for element in doomed:
+        parent = parents[element]
+        index = list(parent).index(element)
+        tail = element.tail or ""
+        if index:
+            previous = parent[index - 1]
+            previous.tail = (previous.tail or "") + tail
+        else:
+            parent.text = (parent.text or "") + tail
+        parent.remove(element)
+    return ET.tostring(root, encoding="unicode")
+
+
+def untouched(seeded: dict[str, bytes], files: dict[str, bytes]) -> list[Problem]:
+    problems = []
+    for name, skip in UNAFFECTED.items():
+        if name not in seeded:
+            continue
+        if name not in files:
+            problems.append(Problem("UNTOUCHED", name, "was removed"))
+            continue
+        before = canonical(seeded[name], skip)
+        after = canonical(files[name], skip)
+        if before != after:
+            at = next(
+                (i for i, (a, b) in enumerate(zip(before, after)) if a != b),
+                min(len(before), len(after)),
+            )
+            problems.append(
+                Problem(
+                    "UNTOUCHED",
+                    name,
+                    "changed although the ticket doesn't affect it: "
+                    f"{before[max(0, at - 40) : at + 40]!r} became "
+                    f"{after[max(0, at - 40) : at + 40]!r}",
+                )
+            )
+    return problems
+
+
+def edit_metrics(events: list[dict]) -> dict:
+    """How an agent changed content, from its work audit log."""
+    edits = [e for e in events if e.get("event") == "edit"]
+    writes = [e for e in events if e.get("event") == "write"]
+    return {
+        "scopes": sum(1 for e in events if e.get("event") == "declare_scope"),
+        "edits": len(edits),
+        "operations": sum(len(e.get("operations") or []) for e in edits),
+        "tracked_edits": sum(1 for e in edits if e.get("track_changes")),
+        "document_rewrites": sum(1 for e in edits if e.get("rewrites_document")),
+        "whole_content_writes": sum(1 for w in writes if w.get("kind") == "content"),
+        "suggestions": sum(1 for w in writes if w.get("kind") == "suggestion"),
+        "draft_comment_writes": sum(
+            1 for w in writes if w.get("kind") == "draft_comment"
+        ),
+        "documents_created": sum(1 for e in events if e.get("event") == "create"),
+    }
