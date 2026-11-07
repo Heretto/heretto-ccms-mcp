@@ -19,6 +19,7 @@ import mcp.types as types
 from mcp.server import NotificationOptions, Server
 
 from . import __version__
+from .backoff import Paused
 from .client import SORT_OPTIONS, HerettoCCMSClient
 from .client import _check_id as check_id
 from .config import get_settings, policy_config
@@ -1263,6 +1264,11 @@ def _for_agent(error: Exception) -> Exception:
     """The error as the agent sees it: no URLs, hostnames or request paths."""
     if isinstance(error, httpx.HTTPStatusError):
         return RuntimeError(f"Heretto answered HTTP {error.response.status_code}")
+    if isinstance(error, Paused):
+        return RuntimeError(
+            "Heretto isn't responding, so calls are paused for about "
+            f"{error.seconds:.0f} seconds. Wait before trying again"
+        )
     if isinstance(error, httpx.RequestError):
         return RuntimeError(f"Could not reach Heretto ({type(error).__name__})")
     if _URL.search(str(error)):

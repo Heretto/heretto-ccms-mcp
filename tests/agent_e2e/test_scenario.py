@@ -39,6 +39,7 @@ from xml.etree import ElementTree as ET
 import httpx
 import pytest
 
+from heretto_ccms_mcp.backoff import BackoffClient
 from heretto_ccms_mcp.docmodel import DocSession
 from heretto_ccms_mcp.editing import suggest
 from heretto_ccms_mcp.reviews import draft_comments, reviews
@@ -88,7 +89,7 @@ class Run:
         self.dir = REPO_ROOT / ".agent-e2e-runs" / self.name
         self.dir.mkdir(parents=True)
         self.dir.chmod(0o700)
-        self.http = httpx.Client(
+        self.http = BackoffClient(
             auth=httpx.BasicAuth(config.account, config.api_token), timeout=120
         )
         self.folder_id = self._create_folder(config.sandbox_folder, self.name)

@@ -14,6 +14,7 @@ from xml.etree import ElementTree as ET
 import httpx
 
 from . import __version__
+from .backoff import REPEATABLE, AsyncBackoffClient
 from .config import Settings
 from .policy import (
     OPERATIONS,
@@ -158,7 +159,7 @@ class HerettoCCMSClient:
             "Accept": "application/xml",
             "User-Agent": f"Heretto-CCMS-MCP/{__version__}",
         }
-        self._http = http_client or httpx.AsyncClient(timeout=settings.timeout)
+        self._http = http_client or AsyncBackoffClient(timeout=settings.timeout)
 
     async def aclose(self) -> None:
         """Close the underlying HTTP client."""
@@ -293,6 +294,7 @@ class HerettoCCMSClient:
             json=json_data,
             content=data,
             params=params,
+            extensions={REPEATABLE: OPERATIONS[decision.op].level == Access.READ},
         )
         response.raise_for_status()
         return response

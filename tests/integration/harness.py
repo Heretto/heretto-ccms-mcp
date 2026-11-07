@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional, TypeVar
 from xml.sax.saxutils import escape
 
+import httpx
 import mcp.types as types
 
 from heretto_ccms_mcp.client import HerettoCCMSClient
@@ -24,6 +25,10 @@ from heretto_ccms_mcp.client import HerettoCCMSClient
 T = TypeVar("T")
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+BACKOFF = 1.5
+MAX_INTERVAL = 15
+CONNECTION_FAILURE = re.compile(r"net::ERR_|Connection refused|Could not reach Heretto")
 
 ENV_VARS = {
     "base_url": "HERETTO_TEST_BASE_URL",
@@ -84,7 +89,8 @@ async def eventually(
 ) -> T:
     """Retry ``check`` until it returns a truthy value or raises no AssertionError.
 
-    For eventually-consistent results such as search indexing.
+    For eventually-consistent results such as search indexing. The waits grow,
+    and any error but an AssertionError ends the wait at once.
     """
     deadline = time.monotonic() + timeout
     last_error: Optional[BaseException] = None
@@ -100,6 +106,37 @@ async def eventually(
                 f"Timed out after {timeout}s waiting for {what}"
             ) from last_error
         await asyncio.sleep(interval)
+        interval = min(interval * BACKOFF, MAX_INTERVAL)
+
+
+def lost_connection(error: Optional[BaseException]) -> bool:
+    """Whether this failure, or what caused it, was a connection failing."""
+    seen = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        if isinstance(error, httpx.TransportError):
+            return True
+        if CONNECTION_FAILURE.search(str(error)):
+            return True
+        error = error.__cause__ or error.__context__
+    return False
+
+
+class ConnectionWatch:
+    """Ends a run after a few connection failures in a row: the rest of the
+    tests can't tell us anything, and shouldn't keep trying."""
+
+    def __init__(self, limit: int = 3):
+        self.limit = limit
+        self.failures = 0
+
+    def saw(self, passed: bool, error: Optional[BaseException]) -> bool:
+        """Note a result. True when the run should stop."""
+        if passed:
+            self.failures = 0
+        elif lost_connection(error):
+            self.failures += 1
+        return self.failures >= self.limit
 
 
 # DITA content

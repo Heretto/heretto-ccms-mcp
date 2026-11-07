@@ -17,11 +17,20 @@ from heretto_ccms_mcp.policy import PolicyConfig, build_policy
 from heretto_ccms_mcp.state import AgentState
 from heretto_ccms_mcp.workflow import WorkManager, build_workflow_settings
 
-from .harness import LiveConfig, Sandbox, Tools, load_config, run_id, safe_name
+from .harness import (
+    ConnectionWatch,
+    LiveConfig,
+    Sandbox,
+    Tools,
+    load_config,
+    run_id,
+    safe_name,
+)
 
 logger = logging.getLogger(__name__)
 
 HERE = Path(__file__).parent
+connection = ConnectionWatch()
 
 
 def pytest_collection_modifyitems(items):
@@ -33,6 +42,20 @@ def pytest_collection_modifyitems(items):
             # loop. append=False puts this ahead of the auto-mode marker.
             if is_async_test(item):
                 item.add_marker(session_loop, append=False)
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    report = (yield).get_result()
+    if HERE not in Path(item.fspath).parents or report.skipped:
+        return
+    if report.when == "call" or report.failed:
+        error = call.excinfo.value if call.excinfo else None
+        if connection.saw(report.passed, error):
+            item.session.shouldstop = (
+                "Stopped: the connection to Heretto is failing. Check the network "
+                "before blaming the server."
+            )
 
 
 session_fixture = pytest_asyncio.fixture(scope="session", loop_scope="session")

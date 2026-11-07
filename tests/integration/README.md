@@ -44,7 +44,8 @@ All async tests share one session event loop, set in `conftest.py`.
 
 - **`Sandbox`** has `subfolder(name)`, `create_topic(name, title, body, commit_id=, metadata=)`, `create_map(name, title, hrefs)`, `metadata(id)` (a flat dict) and `search_uri` (to confine searches).
 - **`dita_topic(...)` / `dita_map(...)`** produce minimal valid DITA.
-- **`eventually(check, timeout=90, interval=3)`** retries until `check()` returns something truthy. Search indexing is eventually consistent, so poll for search results rather than sleeping.
+- **`eventually(check, timeout=90, interval=3)`** retries until `check()` returns something truthy, with waits that grow. An error other than an AssertionError ends the wait.
+- A run stops itself after 3 connection failures in a row. Check the network before blaming the server. Search indexing is eventually consistent, so poll for search results rather than sleeping.
 - **`Tools.call(tool, **arguments)`** returns parsed JSON or text, and raises `ToolError` on `isError`.
 
 ## Writing workflow tests
