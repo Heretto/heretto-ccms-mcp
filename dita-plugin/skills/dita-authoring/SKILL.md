@@ -12,8 +12,8 @@ guessing. For review work, use `dita-review`.
 ## The work cycle
 
 1. `begin_work`, and read the rules it returns.
-2. `get_style_rules` before you write. If a rule conflicts with this skill,
-   follow the house rule.
+2. `get_style_rules` before you write, if it's available. If a rule conflicts
+   with this skill, follow the house rule.
 3. Learn the content before you change it. Read the map first, since it shows
    the structure, keys and conventions. Run `list_reviews` on anything you'll
    edit.
@@ -25,6 +25,12 @@ guessing. For review work, use `dita-review`.
    it can't see earlier versions. If it requests changes, fix them and run it
    again. If you think a finding is outside the work, run it again and say why.
 7. `finish_work`, with a summary for a reviewer, listing anything unresolved.
+
+If you have to stop before the work is done, and `suspend_work` is available,
+pause the work with a note saying what's done and what's next. Otherwise, call
+`finish_work` and say in the summary what's left. `list_work` and `resume_work`
+pick paused or interrupted work up again; read again any document
+`resume_work` lists as changed while it was paused.
 
 The plugin's gate refuses `finish_work` if content changed after the last
 approval. That's expected: run the reviewer, don't try to get around it.
@@ -51,7 +57,7 @@ Write text once and reference it. Choose by what you're reusing:
 
 | Reusing | Use | Example |
 |---|---|---|
-| A word or phrase that varies by product or release | A key, with `keyword keyref` | `<keyword keyref="product-name"/>` |
+| A word or phrase that varies by product or release | A key, with `keyword keyref` or `ph keyref` | `<keyword keyref="product-name"/>` |
 | A block: a note, step or paragraph | `conref` to a warehouse topic | `<note conref="w-warnings.dita#w-warnings/power"/>` |
 | A block, where the path should be able to change | `conkeyref` | `<note conkeyref="warnings/power"/>` |
 | A definition | A glossary entry and `term keyref` | `<term keyref="tori"/>` |
@@ -65,7 +71,8 @@ Write text once and reference it. Choose by what you're reusing:
 ```
 
 Reference it with `<keyword keyref="product-name"/>`, which works in titles and
-short descriptions as well as prose. Text in a file name, path, command or code
+short descriptions as well as prose. Some house styles use `<ph keyref="..."/>`
+instead; if the style rules name an element, use that one. Text in a file name, path, command or code
 sample is a literal, not the product name: leave it alone, even if it contains
 the same words.
 
@@ -135,6 +142,10 @@ Review operations, which are always direct:
 | `resolve_comment` | Sets a comment's `disposition`, by `target` handle or `comment_id` |
 | `resolve_suggestion` | Accepts or rejects a suggestion by `suggestion_id` |
 
+Each review operation works only while the matching beta tool is turned on
+(`add_draft_comment`, `resolve_draft_comment`, `resolve_suggestion`). If one is
+refused, say in your summary what you couldn't do.
+
 Practices:
 
 - Make the smallest change that does the job. Change the words, not the element
@@ -188,12 +199,15 @@ Use `DITA Concept` with `concept.dtd`, `DITA Reference` with `reference.dtd`,
 
 `blocked` means someone else holds the lock or is editing live. The document was
 skipped, and that's a normal result: carry on, and report it. `needs_decision`
-means ask the user whether to wait or skip. Never work around a lock.
+means ask the user whether to wait or skip, then repeat the same call with
+`if_locked` set to their answer (`wait` or `skip`). Never work around a lock.
 
 ## Before you finish
 
 - Search again for what you replaced, and confirm that nothing was missed.
 - Check that `validation` showed no problems on the last write to each document.
+- If `analyze_impact` is available, run it on the documents you changed, and
+  deal with any broken targets or reuse the change affects.
 - Confirm that the map lists what it should, and that nothing else changed.
 - Confirm that no one's review comments were disturbed.
 

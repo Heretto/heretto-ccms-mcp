@@ -1,5 +1,13 @@
 # Example safety policy for the Heretto CCMS MCP server.
 # Use it with: HERETTO_POLICY_FILE=/path/to/policy.toml
+# It can't be combined with HERETTO_ACCESS and the other simple policy variables.
+#
+# Replace every placeholder before using it: the folder UUID, the paths and the
+# branch names below are examples. The server checks them at startup and won't
+# start with a folder that can't be found or a branch or repository that doesn't
+# exist. (A deeper path that doesn't exist isn't detected: it matches nothing.)
+# See README "Finding paths and IDs".
+#
 # Unknown keys are errors, so a typo can never silently widen access.
 
 version = 1
@@ -11,8 +19,14 @@ access = "write"
 # Access for any path that no scope matches. "none" limits reads to the scopes.
 default_access = "none"
 
-# Operations (tool names) disabled everywhere. Use `allow = [...]` instead for
-# an allowlist. Don't deny add_lock/remove_lock: writes need them.
+# Policy operations disabled everywhere. These are operation names, not tool
+# names: one operation can cover several tools (update_document_content covers
+# edit_document and all the review tools). Valid names are listed in README
+# "Operations"; an unknown name stops the server. To turn off a single tool,
+# use HERETTO_DISABLE_TOOLS instead.
+# Use `allow = [...]` instead for an allowlist. Writes need get_document,
+# get_lock, add_lock, remove_lock, open_commit and finalize_commit: don't deny
+# them, and include them in an allow list.
 [operations]
 deny = ["create_folder"]
 
@@ -35,7 +49,8 @@ branch = "master"
 access = "read"
 
 # Locked documents. hold: release each lock after its change ("change") or keep
-# it until finish_work ("work"). when_locked / when_collaborative: "skip" (record
+# it until finish_work ("work"). when_locked (someone else's exclusive lock) /
+# when_collaborative (the document is open in Heretto's editor): "skip" (record
 # in the work report and carry on), "ask" (the agent asks its user) or "wait".
 [locking]
 hold = "change"
@@ -44,7 +59,8 @@ when_collaborative = "skip"
 wait_timeout = 600  # seconds, for "wait"
 
 # Work types an agent can choose in begin_work(kind=...), each able to override
-# the locking defaults. Only types listed here exist.
+# the locking defaults. Only types listed here exist. Agents see each type and
+# its description when they start work, so say when to use it.
 [work_types.bulk-metadata]
 description = "Batch metadata corrections; worth waiting for locks"
 locking.when_locked = "wait"

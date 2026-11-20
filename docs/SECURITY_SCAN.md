@@ -1,6 +1,6 @@
 # Security scan procedure
 
-A repeatable review of this server, run before each release and after any change to `policy.py`, `client.py`, `content.py`, `workflow.py`, `state.py`, `server.py` or `config.py`. The required models, tools, severity rules and prompts are in [`SECURITY.md`](SECURITY.md#security-scans). It checks the guarantees in [`SECURITY.md`](SECURITY.md) against the code, and looks for ways around them.
+A repeatable review of this server, run before each release and after any change to `policy.py`, `client.py`, `content.py`, `workflow.py`, `state.py`, `server.py` or `config.py`. The required models, tools, severity rules and prompts are below. It checks the guarantees in [`SECURITY.md`](SECURITY.md) against the code, and looks for ways around them.
 
 ## Threat model
 
@@ -20,7 +20,7 @@ Out of scope: an agent that reads the server's environment or makes its own HTTP
 - **No live tenant.** Use the offline suite and `tests/fake_heretto.py`. Never read or print `testing.env` or any credential.
 - **Don't change the repository.** Proof-of-concept tests go in the scratchpad and run with `PYTHONPATH=src`.
 - **Prove findings.** Every finding needs a failing proof-of-concept or an exact code path (`file:line`) and a concrete scenario. Unproven suspicions are reported separately as *leads*.
-- **Use this format for each finding:** severity (critical / high / medium / low), title, `file:line`, the broken guarantee, the scenario, the evidence (whether a proof-of-concept ran, and its output), and a suggested fix.
+- **Use this format for each finding:** severity (critical / high / medium / low, as defined [below](#severity-and-what-must-be-fixed)), title, `file:line`, the broken guarantee, the scenario, the evidence (whether a proof-of-concept ran, and its output), and a suggested fix.
 
 ## Areas
 
@@ -36,8 +36,86 @@ Out of scope: an agent that reads the server's environment or makes its own HTTP
 
 ## Running it
 
-1. Run one reviewer per area, in parallel, using the reviewer prompt and the minimum model in [`SECURITY.md`](SECURITY.md#security-scans).
-2. Verify each finding with the verification prompt before fixing it. Discard anything that can't be reproduced.
+1. Run one reviewer per area, in parallel, using the [reviewer prompt](#reviewer-prompt) and the [minimum models](#requirements).
+2. Verify each finding with the [verification prompt](#verification-prompt) before fixing it. Discard anything that can't be reproduced.
 3. Fix every critical and high finding before release. Fix each medium finding, or add it to the known limits with the reason. Each fix starts with a failing test; then rerun the offline and live suites.
 4. Record findings and their outcomes in `docs/internal/` (git-ignored), dated.
 5. When the fixes are merged, add an entry to [`SECURITY_LOG.md`](SECURITY_LOG.md). List only fixed issues, describe their effect rather than how to exploit them, and leave out weaknesses in the Heretto platform itself and anything identifying a tenant.
+
+## Requirements
+
+- **Models:**
+  - Reviewers: **Claude Sonnet 5.5** (`claude-sonnet-5-5`) or more capable. Smaller models miss multi-step issues such as lock and commit races.
+  - Verification and triage: **Claude Opus 5.5** (`claude-opus-5-5`) or more capable.
+- **Run as an agent that can read the repository and run commands,** such as Claude Code, with one reviewer per area in parallel. A reviewer that can't run its proof of concept can't confirm a finding.
+- **Tools:**
+
+  | Tool | Used for |
+  |---|---|
+  | `pytest` (offline suite, `tests/fake_heretto.py`, `httpx.MockTransport`) | Proofs of concept, and mutation checks on a copy of the code |
+  | `pip-audit` | Known vulnerabilities in a fresh install of the package |
+  | `git log -p --all`, `git check-ignore` | Secrets, tenant identifiers and internal material anywhere in history; `.gitignore` coverage |
+  | A fresh virtual environment, `pip install .` | That a clean install starts and passes the tests with current dependency versions |
+  | `ruff`, `black` | Lint and formatting of fixes |
+
+- **Never use a live Heretto tenant for a scan,** and never read `testing.env`, any env file or other credentials.
+
+## Severity and what must be fixed
+
+| Severity | Meaning | Required |
+|---|---|---|
+| Critical | An agent can bypass the policy, write or delete outside its scope, or obtain credentials | **Fix before any release** |
+| High | Configuration, credentials or access can be changed or exposed without the administrator's intent, or protected content can be overwritten | **Fix before any release** |
+| Medium | A guarantee in `SECURITY.md` fails under realistic conditions (failures, races, crafted input), or isn't protected by a test | Fix, or add to the [known limits](SECURITY.md#known-limits) with the reason |
+| Low | Hardening, defence in depth, or documentation accuracy | Fix, or record in the internal scan report |
+
+A finding counts only after a second, independent check reproduces it. Fixes need a failing test first.
+
+## Reviewer prompt
+
+Run one reviewer per area, replacing `{AREA}` with an area's number and name from [Areas](#areas):
+
+```text
+You are a security reviewer for the Heretto CCMS MCP server in this repository.
+It lets AI agents read and write Heretto CCMS content under a safety policy.
+
+First read docs/SECURITY_SCAN.md (threat model, rules, areas) and
+docs/SECURITY.md (the guarantees and known limits). You own area {AREA}.
+Answer that area's key questions, and look for anything else that breaks a
+guarantee in SECURITY.md.
+
+Rules:
+- Don't modify the repository. Don't contact any live server. Never read or
+  print testing.env, any env file, or any credential.
+- Write proofs of concept as pytest tests in a scratch directory outside the
+  repository, reusing tests/fake_heretto.py and the fixtures in tests/. Run
+  them against the source with PYTHONPATH=src.
+- Every finding needs a proof of concept that ran, or an exact code path
+  (file:line) with a concrete scenario. Report unproven suspicions separately
+  as leads.
+- Don't report a documented known limit unless the code is worse than
+  documented.
+
+Report each finding as: severity (critical, high, medium, low, using the
+definitions in docs/SECURITY_SCAN.md), title, file:line, the guarantee broken, the
+scenario, the evidence (proof-of-concept path and its output), and a
+suggested fix. Then list leads, then what you checked and found sound.
+```
+
+## Verification prompt
+
+Before fixing anything, give each reported finding to a verifier:
+
+```text
+Independently verify this security finding in the Heretto CCMS MCP server.
+Don't trust the report: re-run its proof of concept, or write your own, against
+the source with PYTHONPATH=src. Don't modify the repository or contact any live
+server, and never read credentials or env files.
+
+Answer: reproduced or not; the correct severity under the definitions in
+docs/SECURITY_SCAN.md, and why; whether it is already a documented known limit; and
+the smallest fix, with the test that should fail before it.
+
+Finding:
+{FINDING}
+```

@@ -24,7 +24,8 @@ commit that `current_work` lists, ask:
 4. Does every reference resolve: conref, conkeyref, keyref, href?
 5. Is the structure right for the content: the information type, the map, and
    the DITA semantics?
-6. Are the house style rules followed? Read them with `get_style_rules`.
+6. Are the house style rules followed? Read them with `get_style_rules`. If
+   that tool isn't available, there's no house style guide: skip this question.
 
 Your verdict is on this work, not on the whole document. Sort what you find:
 

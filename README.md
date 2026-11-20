@@ -2,16 +2,17 @@
 
 A Model Context Protocol (MCP) server that provides tools for interacting with Heretto CCMS (Component Content Management System) via its REST API.
 
-New here? [`docs/QUICKSTART.md`](docs/QUICKSTART.md) is a one-page overview and setup guide.
+New here? [`docs/QUICKSTART.md`](docs/QUICKSTART.md) is a one-page overview and setup guide. Testing this release as a writer? Follow [`docs/TESTING.md`](docs/TESTING.md), a step-by-step guide that needs no developer help.
 
 ## Features
 
-This MCP server provides comprehensive access to Heretto CCMS functionality:
+This MCP server provides comprehensive access to Heretto CCMS functionality. Tools marked *beta* are off until an administrator turns them on; see [Turning tools on and off](#turning-tools-on-and-off). Write tools are listed only when the [safety policy](#safety-policy) allows writing.
 
 ### Units of Work
 - **begin_work** / **finish_work** - Start a unit of work (like a pull request being assembled) and finish it with a report for the reviewer
 - **current_work** - Commits, changed documents, skipped documents and locks so far
-- **suspend_work** / **list_work** / **resume_work** - Pause unfinished work with a note, list paused work, and pick it up again
+- **suspend_work** *(beta, off by default)* - Pause unfinished work with a note, releasing its locks
+- **list_work** / **resume_work** - List paused and interrupted work, and pick it up again
 - **begin_change** / **commit_change** - Group edits that must land in one commit
 - **checkout_document** / **release_document** - Lock a document for editing and get its content
 
@@ -21,7 +22,7 @@ This MCP server provides comprehensive access to Heretto CCMS functionality:
 - **read_document** - Read an XML document (or one element) with a handle on every element; large documents come back as an outline
 - **find_in_document** - Find elements by XPath or text, with their handles
 - **create_document** - Create new text documents (DITA, XML, SVG, Markdown, text) with metadata
-- **edit_document** - Change an XML document with atomic operations on elements by handle (insert, replace, remove, move, rename; text and attribute edits; and review actions), tracked or direct, as one commit. Everything not targeted stays byte-for-byte unchanged
+- **edit_document** - Change an XML document with atomic operations on elements by handle (insert, replace, remove, move, rename; text and attribute edits; and review actions), tracked or direct, all or none. Everything not targeted stays byte-for-byte unchanged
 - **declare_scope** - Optional: reserve a change scope across several edit_document calls (one call takes `targets` inline instead)
 - **update_document_content** - Replace a non-XML text file whole (XML documents use edit_document)
 - **upload_file** / **replace_file** - Upload images, PDFs and other files from a local upload folder (see [Files](#files))
@@ -29,11 +30,11 @@ This MCP server provides comprehensive access to Heretto CCMS functionality:
 - **get_document_bundle** - Download document with all dependencies as ZIP
 - **get_style_rules** - The house style guide's rules for a topic type, element or rule ID (when `HERETTO_STYLE_GUIDE` is set)
 - **list_reviews** - Comments, tracked changes (insertions, deletions, moves, splits, attribute changes) and draft comments: type, author, time and the text they cover
-- **suggest_change** - Shortcut for a small tracked text change (a single tracked replace_text)
-- **resolve_suggestion** - Shortcut to accept or reject one tracked change by id
-- **add_draft_comment** / **resolve_draft_comment** - Shortcuts to leave a DITA draft comment after exact text, and set its disposition
+- **suggest_change** *(beta, off by default)* - Shortcut for a small tracked text change (a single tracked replace_text)
+- **resolve_suggestion** *(beta, off by default)* - Accept or reject one tracked change by id
+- **add_draft_comment** / **resolve_draft_comment** *(beta, off by default)* - Leave a DITA draft comment after exact text, and set a draft comment's disposition
 
-Review actions are also `edit_document` operations (`comment`, `resolve_comment`, `resolve_suggestion`), so one call can change content and review it together; the tools above are convenience shortcuts for single actions.
+Review actions are also `edit_document` operations (`comment`, `resolve_comment`, `resolve_suggestion`), so one call can change content and review it together. Each of those operations is available only when the matching tool is on: `comment` with `add_draft_comment`, `resolve_comment` with `resolve_draft_comment`, `resolve_suggestion` with `resolve_suggestion`. So with the default settings, agents can't add or resolve draft comments or accept or reject suggestions. Proposing changes with `edit_document`'s `track_changes` is always available.
 
 ### Folder Operations
 - **get_folder** - List folder contents
@@ -45,125 +46,207 @@ Review actions are also `edit_document` operations (`comment`, `resolve_comment`
 ### Link Analysis
 - **get_dependencies** - Find resources this document depends on
 - **get_inbound_links** - Find resources that link to this document (where used)
-- **analyze_impact** - What else a change affects: documents that reuse the content, maps that include it, cross-references, and links to elements that no longer exist
+- **analyze_impact** *(beta, off by default)* - What else a change affects: documents that reuse the content, maps that include it, cross-references, and links to elements that no longer exist
 
 ### Version Control
 - **get_branches** - List all branches
 - **get_releases** - Get releases for a resource
 
 ### Publishing
-- **list_publishing_scenarios** / **publish** / **get_publish_job** / **download_publish_output** - Publish a map with an allowed scenario, wait for it, and download the output (when `HERETTO_PUBLISH_SCENARIOS` is set)
+- **list_publishing_scenarios** / **publish** / **get_publish_job** / **download_publish_output** *(beta, off by default)* - Publish a map with an allowed scenario, wait for it, and download the output (also needs `HERETTO_PUBLISH_SCENARIOS`)
 
 ### Search
 - **search** - Keyword, metadata and date search in one branch, repository or folder
 
 ## Requirements
 
-- Python 3.11 or later
-- A Heretto instance on version `2026.xx.xx` or later. The server checks the version at startup and won't run against older instances.
+- **macOS, Windows or Linux.** The tests run on all three.
+- **Python 3.11 or later.** Check with `python3 --version` (on Windows, `py --list`). If it's older or missing, install the latest Python from [python.org](https://www.python.org/downloads/) (on Linux, from your package manager), then open a new terminal and check again. On macOS, the `python3` that comes with Apple's developer tools is often too old.
+- **A Heretto instance on version 2026 or later.** The server checks the version at startup and won't run against older instances. Ask your Heretto administrator if you're not sure.
+- **A Heretto account for the agent, with an API token.** See [Getting your API token](#getting-your-api-token).
+- **An MCP client,** such as Claude Code or Claude Desktop.
+
+The server installs its own dependencies: `mcp` 1.30 or later, `lxml` 6.1 or later, `pydantic` 2.4 or later, and a few others (see `pyproject.toml`).
 
 ## Installation
 
-1. Clone the repository:
+1. Get the repository:
 ```bash
 git clone https://github.com/Heretto/heretto-ccms-mcp.git
 cd heretto-ccms-mcp
 ```
+Without `git`, download the ZIP from GitHub (**Code**, then **Download ZIP**) and unzip it.
 
-2. Install it in a virtual environment:
+2. Install it in a virtual environment.
+
+macOS and Linux:
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install .
 ```
-This installs the `heretto-ccms-mcp` command at `.venv/bin/heretto-ccms-mcp`.
+This installs the command at `.venv/bin/heretto-ccms-mcp`.
 
-3. Configure it, either with variables in your MCP client's configuration (below) or in an env file:
+Windows (PowerShell):
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\pip install .
+```
+This installs the command at `.venv\Scripts\heretto-ccms-mcp.exe`. Use the Python version you have, for example `py -3.13`; `py --list` shows them.
+
+MCP clients usually can't find the command by name, so configure them with its **full path**, such as `/Users/you/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp`.
+
+3. Create an env file for the settings:
+
+macOS and Linux:
 ```bash
 mkdir -p ~/.heretto-ccms-mcp
 cp .env.example ~/.heretto-ccms-mcp/.env
 chmod 600 ~/.heretto-ccms-mcp/.env
-# Edit it with your Heretto credentials
+# Edit it: fill in your values, and delete the lines you don't need
 ```
+
+Windows (PowerShell):
+```powershell
+mkdir $HOME\.heretto-ccms-mcp
+copy .env.example $HOME\.heretto-ccms-mcp\.env
+notepad $HOME\.heretto-ccms-mcp\.env
+```
+On Windows, file permissions aren't changed: the file is private because it's in your user profile.
 
 ## Configuration
 
-Settings come from environment variables, plus an env file if there is one: the file named by `HERETTO_ENV_FILE`, otherwise `~/.heretto-ccms-mcp/.env`. A `.env` in the directory the server starts in is **not** read, so a file in an agent's workspace can't change the configuration. Unknown `HERETTO_*` variables or env-file keys stop the server, so a misspelling can't leave a limit unapplied.
+Settings come from environment variables, plus an env file if there is one: the file named by `HERETTO_ENV_FILE`, otherwise `~/.heretto-ccms-mcp/.env`. Environment variables win over the env file. A `.env` in the directory the server starts in is **not** read, so a file in an agent's workspace can't change the configuration.
+
+The server stops at startup if a `HERETTO_*` variable or env-file key is unknown, so a misspelling can't leave a limit unapplied. This includes a stray `HERETTO_*` variable exported in your shell profile for something else. (`HERETTO_TEST_*` variables, used by the integration tests, are ignored.)
 
 ```env
 # Required
-HERETTO_ORG=your-organization-name
+HERETTO_ORG=acme
 HERETTO_ACCOUNT=agent-account@example.com
 HERETTO_API_TOKEN=your-api-token
-
-# Optional
-HERETTO_BASE_URL=https://custom.heretto.com  # https only; default: https://{HERETTO_ORG}.heretto.com
-HERETTO_UPLOAD_DIRS=/abs/path/to/assets      # folders upload_file may read; default: none
-HERETTO_STYLE_GUIDE=/abs/path/style-guide.md # house style for get_style_rules; default: none
-HERETTO_PUBLISH_SCENARIOS=500009             # publishing scenario IDs agents may run; default: none
-HERETTO_ENABLE_TOOLS=analyze_impact         # beta tools to turn on; default: none
-HERETTO_DISABLE_TOOLS=publish,create_folder  # tools to turn off; default: none
-TIMEOUT=30                                   # HTTP timeout, seconds
 ```
+
+- `HERETTO_ORG` is your organization's name: the first part of your Heretto web address, `acme` in `acme.heretto.com`.
+- `HERETTO_ACCOUNT` is the agent's Heretto account, and `HERETTO_API_TOKEN` its token.
+
+Optional settings:
+
+| Setting | Effect | Default |
+|---|---|---|
+| `HERETTO_BASE_URL` | The instance's address, if it isn't `https://{HERETTO_ORG}.heretto.com`. Must be `https://` with nothing after the host | From `HERETTO_ORG` |
+| `HERETTO_AGENT_ID` | A short name for the agent, recorded on every commit. Required for writing | None |
+| `HERETTO_STATE_DIR` | Where the server keeps its journal and audit logs | `~/.heretto-ccms-mcp` |
+| `HERETTO_UPLOAD_DIRS` | Folders `upload_file` may read (see [Files](#files)) | None: no uploads |
+| `HERETTO_STYLE_GUIDE` | A Markdown style guide for `get_style_rules` (see [Style Guide](#style-guide)) | None |
+| `HERETTO_PUBLISH_SCENARIOS` | Publishing scenario IDs agents may run (see [Publishing](#publishing)) | None: no publishing |
+| `HERETTO_ENABLE_TOOLS` | Beta tools to turn on (see below) | None |
+| `HERETTO_DISABLE_TOOLS` | Tools to turn off (see below) | None |
+| `TIMEOUT` | HTTP timeout, in seconds | 30 |
+
+Plus the safety policy settings in [Safety Policy](#safety-policy).
+
+Include only the settings you need, with real values. Several are checked at startup: folders and files must exist and be given as absolute paths, tool names must be real, and a setting with nothing after `=` stops the server. So don't copy example lines with placeholder paths.
 
 ### Turning tools on and off
 
-`HERETTO_DISABLE_TOOLS` takes tool names, such as `edit_document` or `publish`. A turned-off tool isn't listed, and a call to it is refused. Beta tools are off until they're named in `HERETTO_ENABLE_TOOLS`. Neither switch can give an agent anything the [safety policy](#safety-policy) refuses, and a tool named in both stays off. An unknown tool name stops the server, so a typo can't leave a tool on that was meant to be off.
+`HERETTO_DISABLE_TOOLS` takes tool names, such as `edit_document` or `publish`, separated by commas. A turned-off tool isn't listed, and a call to it is refused with the same answer whatever its arguments. Beta tools are off until they're named in `HERETTO_ENABLE_TOOLS`. A tool named in both stays off.
+
+Neither switch can give an agent anything the [safety policy](#safety-policy) refuses: enabling `analyze_impact` on a read-only server gives read access only, and enabling a write tool doesn't allow writing.
+
+The server stops at startup if either setting names a tool that doesn't exist, or is set but empty, so a typo can't leave a tool on that was meant to be off. The error lists the valid names.
 
 These tools are in beta and off by default:
 
 | Tools | Notes |
 |---|---|
-| `suggest_change`, `add_draft_comment`, `resolve_draft_comment`, `resolve_suggestion` | Review tools. The DITA plugin's review skill needs them. |
-| `suspend_work`, `list_work`, `resume_work` | Pausing work. Even when they're off, a restart suspends active work rather than closing it. |
-| `analyze_impact` | Even when it's off, the `finish_work` report includes the impact of the work. |
+| `suggest_change`, `add_draft_comment`, `resolve_draft_comment`, `resolve_suggestion` | Review tools. While each is off, the matching `edit_document` operation is off too (`comment`, `resolve_comment`, `resolve_suggestion`). `edit_document` with `track_changes` works either way. |
+| `suspend_work` | Pausing work. `list_work` and `resume_work` are on by default: work that a restart interrupted is suspended and can always be resumed and finished. |
+| `analyze_impact` | While it's off, the `finish_work` report has no `impact` section. |
 | `list_publishing_scenarios`, `publish`, `get_publish_job`, `download_publish_output` | Also need `HERETTO_PUBLISH_SCENARIOS`. |
 
 To turn them all on:
 
 ```env
-HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,resolve_suggestion,suspend_work,list_work,resume_work,analyze_impact,list_publishing_scenarios,publish,get_publish_job,download_publish_output
+HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,resolve_suggestion,suspend_work,analyze_impact,list_publishing_scenarios,publish,get_publish_job,download_publish_output
 ```
 
-### Getting Your API Token
+To turn off a single tool everywhere, use `HERETTO_DISABLE_TOOLS`. `HERETTO_DENY_OPERATIONS` works on policy operations, which can cover several tools (see [Operations](#operations)).
 
-Create an API token for the agent's account; Heretto's documentation explains how. Set `HERETTO_ACCOUNT` to the account the token belongs to and `HERETTO_API_TOKEN` to the token.
+### Getting your API token
+
+The agent needs its own Heretto account, not a person's login, with only the permissions it needs. Your Heretto administrator creates the account, gives it permissions, and creates an API token for it; Heretto's documentation explains how. Set `HERETTO_ACCOUNT` to the account the token belongs to and `HERETTO_API_TOKEN` to the token.
 
 ## Safety Policy
 
-The server enforces a safety policy on every API call. **By default it is read-only**: write tools are hidden and refused. A refused call returns an error naming the rule that blocked it, and nothing is changed in Heretto. (Checking a scoped write may first read the target's location.)
+The server enforces a safety policy on every API call. **By default it is read-only**: write tools are hidden and refused. A refused call returns an error naming the rule that blocked it, such as `Policy does not allow '<operation>' on <path>`, and nothing is changed in Heretto. (Checking a scoped write may first read the target's location.)
+
+> **Warning: limit where the agent can write.** With `HERETTO_ACCESS=write` and no `HERETTO_WRITE_PATHS` or `HERETTO_WRITE_BRANCHES`, the agent can write **anywhere the agent account can**. Always set a write path, such as a sandbox folder, unless you mean that.
 
 > See [`docs/SECURITY.md`](docs/SECURITY.md) for the full safety model and its known limits.
 >
 > **Trust boundary.** The policy is a guardrail against a *mistaken* agent, not a security boundary against a *malicious* one. It runs on the agent's machine, next to the API token. An agent that can read the server's environment, or run its own HTTP requests, can bypass it. Grant the account itself only the permissions it needs in Heretto, and don't give agents with shell access a token they shouldn't have. A hosted MCP server, with credentials that never reach the agent's machine, is planned.
 
-Policy decisions on requests are logged to stderr, for example `policy DENY add_lock main/docs/documents/a.dita`. The server refuses to start if the policy is invalid, a variable is unknown, or a policy variable is set but empty, so a typo or an unset substitution can't silently widen access.
+Policy decisions on write requests are logged to stderr, for example `policy DENY add_lock main/docs/documents/a.dita`. Reads aren't logged there. The server refuses to start if the policy is invalid, a variable is unknown, or a policy variable is set but empty, so a typo or an unset substitution can't silently widen access.
 
 ### Paths
 
-Scopes are repository paths in the form `{branch}/{repository}/documents/...`. The longer form `/db/organizations/{org}/repositories/{branch}/...` is accepted too. A policy file can instead name a folder by its UUID. Paths match on whole segments: `docs/sandbox` covers `docs/sandbox/a.dita` but not `docs/sandbox-old`.
+Scopes are repository paths in the form `{branch}/{repository}/documents/...`. The longer form `/db/organizations/{org}/repositories/{branch}/...` is accepted too. A policy file can instead name a folder by its UUID. Paths match on whole segments, and case matters: `docs/sandbox` covers `docs/sandbox/a.dita` but not `docs/sandbox-old`.
+
+### Finding paths and IDs
+
+A folder's repository path and UUID aren't shown in an obvious place in Heretto, so ask the agent. Connect it read-only first (the default), then ask, for example:
+
+> List the Heretto branches. Then find the folder named agent-sandbox (search with search_type FOLDERS_ONLY) and tell me its repository path (xmldb-uri) and UUID.
+
+`search` with `search_type` set to `FOLDERS_ONLY` finds folders by name in a branch; `get_folder` and `get_document` return a folder's or document's repository path as `xmldb-uri`. Copy the path exactly.
+
+A branch or repository name that doesn't exist stops the server at startup. A path below the repository that doesn't exist isn't detected: it just matches nothing. So check the path before relying on it.
 
 ### Simple setup: environment variables
 
 | Variable | Effect |
 |---|---|
 | `HERETTO_ACCESS` | `read` (default), `write`, or `none` |
-| `HERETTO_WRITE_PATHS` / `HERETTO_WRITE_BRANCHES` | Writes allowed only here. If unset with `HERETTO_ACCESS=write`, writes are allowed anywhere. |
-| `HERETTO_READ_PATHS` / `HERETTO_READ_BRANCHES` | If set, only these (and the write paths) can be read |
-| `HERETTO_DENY_OPERATIONS` | Comma-separated tool names to disable everywhere |
-| `HERETTO_WHEN_LOCKED` | What a write does when the document is locked: `skip` (default), `ask` or `wait` |
+| `HERETTO_WRITE_PATHS` / `HERETTO_WRITE_BRANCHES` | Writes allowed only here. **If unset with `HERETTO_ACCESS=write`, writes are allowed anywhere** the account can write. |
+| `HERETTO_READ_PATHS` / `HERETTO_READ_BRANCHES` | If set, only these (and the write paths) can be read. With `HERETTO_ACCESS=write`, a write path or branch is then required |
+| `HERETTO_DENY_OPERATIONS` | Policy operations to disable everywhere (see [Operations](#operations)) |
+| `HERETTO_WHEN_LOCKED` | What a write does when someone else holds an **exclusive** lock: `skip` (default), `ask` or `wait`. Documents open in Heretto's editor (collaborative locks) are always skipped, unless a policy file sets `[locking] when_collaborative` |
 | `HERETTO_PROTECT_STATUS` | Documents with one of these `status` values are never changed, e.g. `approved,published` |
 
-Values are comma-separated. For example, to allow writes only in one sandbox folder:
+Values are comma-separated. For example, to allow writes only in two sandbox folders:
 
 ```env
 HERETTO_ACCESS=write
-HERETTO_WRITE_PATHS=dev/docs/documents/sandbox
+HERETTO_WRITE_PATHS=dev/docs/documents/sandbox,dev/docs/documents/sandbox-2
 HERETTO_DENY_OPERATIONS=create_folder
 ```
 
+### Operations
+
+The policy works on **operations**, not tool names. Deny and allow lists (`HERETTO_DENY_OPERATIONS`, and `[operations]` and `operations.deny` in a policy file) take these names. An unknown name stops the server, and the error lists the valid ones.
+
+| Operation | Tools it covers |
+|---|---|
+| `get_document` | `get_document`, and every write to an existing document |
+| `get_document_content` | `get_document_content`, `read_document`, `find_in_document`, `list_reviews` |
+| `get_document_bundle`, `get_folder`, `get_dependencies`, `get_releases`, `get_branches`, `search` | The tool of the same name |
+| `get_lock` | `get_lock`, and every write to an existing document |
+| `get_inbound_links` | `get_inbound_links`, `analyze_impact` |
+| `create_document` | `create_document`, `upload_file` |
+| `create_folder` | `create_folder` |
+| `update_document_content` | `edit_document`, `declare_scope`, `update_document_content`, `replace_file`, and the review tools `suggest_change`, `add_draft_comment`, `resolve_draft_comment`, `resolve_suggestion` |
+| `update_metadata` | `update_metadata` |
+| `add_lock` / `remove_lock` | `checkout_document` / `release_document`, and every write to an existing document |
+| `open_commit` | `begin_work`, `current_work`, `finish_work`, `suspend_work`, `list_work`, `resume_work`, `begin_change`, `commit_change`, and every write |
+| `finalize_commit` | Every write |
+| `list_publishing_scenarios`, `publish`, `get_publish_job`, `download_publish_output` | The tool of the same name |
+| `get_published_document` | No tool yet |
+
+So denying `update_document_content` turns off `edit_document` and all the review tools. Don't deny `get_document`, `get_lock`, `add_lock`, `remove_lock`, `open_commit` or `finalize_commit` on a server that should write, and include them in an `allow` list: writes need them. To turn off one tool, use [`HERETTO_DISABLE_TOOLS`](#turning-tools-on-and-off) instead.
+
 ### Full control: policy file
 
-Set `HERETTO_POLICY_FILE=/path/to/policy.toml`. It can't be combined with the variables above. See [`examples/policy.toml`](examples/policy.toml) for an annotated example.
+Set `HERETTO_POLICY_FILE=/path/to/policy.toml`. It can't be combined with the variables above: setting both stops the server. See [`examples/policy.toml`](examples/policy.toml) for an annotated example.
 
 ```toml
 version = 1
@@ -200,8 +283,8 @@ These go in the same policy file (see [`examples/policy.toml`](examples/policy.t
 
 | Section | Purpose |
 |---|---|
-| `[locking]` | `hold`: release each lock after its change (`"change"`, default) or at `finish_work` (`"work"`). `when_locked` / `when_collaborative`: `"skip"` (default: record it and carry on), `"ask"` (the agent asks its user) or `"wait"` (up to `wait_timeout` seconds). |
-| `[work_types.<name>]` | Work types the agent can choose in `begin_work(kind=...)`, each with a `description` and its own `locking` overrides. Only listed types exist. |
+| `[locking]` | `hold`: release each lock after its change (`"change"`, default) or at `finish_work` (`"work"`). `when_locked` (someone else's exclusive lock) / `when_collaborative` (the document is open in Heretto's editor): `"skip"` (default: record it and carry on), `"ask"` (the agent asks its user) or `"wait"` (up to `wait_timeout` seconds). |
+| `[work_types.<name>]` | Work types the agent can choose in `begin_work(kind=...)`, each with a `description` and its own `locking` overrides. Only listed types exist. Agents see each type and its description in `begin_work`'s `kind` argument, so describe when to use it. An unknown type is refused, with the list of configured types. |
 | `[metadata.allowed]` | Allowed **stored** values per field; anything else is rejected with the list. Replaces the built-in default for the fields listed. `["*"]` allows anything. |
 | `[protect]` | Documents whose metadata has one of these values are never changed, e.g. `status = ["approved", "published"]`. Matched ignoring case and surrounding spaces. If Heretto returns no metadata for a document, it isn't changed. |
 
@@ -225,13 +308,24 @@ Writes happen inside a **unit of work**, which the server records and attributes
    Accountable-User: docs-bot@acme.com
    Ticket: DOC-1432
    ```
-3. **Each write is its own commit,** finalized immediately. Writes are live in Heretto as soon as they're sent, but only appear in history once their commit is finalized, so commits are never left open. `begin_change` / `commit_change` group edits that must land together. A group idle for 5 minutes, or with 50 writes, is committed automatically at the next call.
+3. **Each write is its own commit,** finalized immediately. Writes are live in Heretto as soon as they're sent, but only appear in history once their commit is finalized, so commits are never left open. `begin_change` / `commit_change` group edits that must land together: inside a group, each write (including an `edit_document` call) joins the group's commit. A group idle for 5 minutes, or with 50 writes, is committed automatically at the next call.
 4. **Locks.** Before writing an existing document the server takes an exclusive lock, so no one else can edit it meanwhile. The order is lock → write → finalize the commit → release, so the revision exists before anyone else can edit.
-   - If someone else holds the lock, or the document is being edited live (a collaborative lock), the write returns `blocked` or `needs_decision`. This is a normal result, not an error.
+   - If someone else holds the lock, or the document is open in Heretto's editor (a collaborative lock), the write returns `blocked` or `needs_decision`. This is a normal result, not an error.
+   - `blocked` gives a `reason`: `being_edited` (open in Heretto's editor), `locked_by_other` (someone else's lock), or `locked_by_another_session_of_this_account` (the agent's account holds a lock this server didn't take: another session, another machine, or a person signed in as the agent). Its `action` is `skipped`, or `timed_out` after waiting.
+   - `needs_decision` means the policy says to ask. The agent asks its user, then repeats the call with `if_locked` set to `wait` or `skip`.
    - The lock is re-checked before every write.
-5. **`finish_work`** commits anything open, releases every lock and returns a report: commits, documents changed, folders created, documents skipped with the reason, and any suggestions or draft comments still open in the changed documents.
+5. **`finish_work`** commits anything open, releases every lock and returns a report for the reviewer:
+   - `commits`, `documents_changed`, `folders_created`;
+   - `skipped`: documents skipped because they were locked, with the reason;
+   - `validation_issues`: writes that made a document invalid or introduced broken links;
+   - `open_reviews`: suggestions and draft comments still open in the changed documents (`open_reviews_unchecked` lists documents that couldn't be checked);
+   - `scopes`: the targets the agent declared, with its reasons;
+   - `impact`: what links to the changed documents (see [analyze_impact](#analyze_impact)), unless `analyze_impact` is turned off;
+   - `commits_abandoned`, if a restart had to abandon commits (see [Agent Identity and Local State](#agent-identity-and-local-state)).
 
-To switch to something else first, **`suspend_work`** pauses the work with a note and releases its locks; **`resume_work`** picks it up later and says which of its documents someone else changed meanwhile. If the server restarts with work active, that work is suspended the same way (marked `interrupted`) rather than closed.
+**Pausing.** To switch to something else first, **`suspend_work`** *(beta)* commits anything open, releases the work's locks and keeps a note. **`list_work`** shows paused work, and **`resume_work`** makes it active again. Its result lists `changed_while_paused`: documents the work changed that someone else changed since. This compares each document's content checksum with the one recorded right after the work's last write to it, so metadata-only changes aren't detected. Documents it couldn't read are listed in `unavailable`. Locks are taken again on the next write. At most 20 units of work can be suspended; `suspend_work` refuses beyond that.
+
+**Interrupted work.** If the server stops with work active (for example, the user quits their AI client mid-task), the next start finalizes or abandons its open commits, then suspends the work and marks it `interrupted`, recording which commits were finalized or abandoned. Find it with `list_work`, then `resume_work` and `finish_work` it. If 20 units are already suspended, the oldest is dropped to make room; its audit log is kept.
 
 ### Safeguards
 
@@ -244,8 +338,18 @@ The server checks these before anything reaches Heretto:
 - **Tool arguments** are checked against each tool's schema: unknown arguments are rejected, and every value has a length or size limit.
 - **Search** returns at most 100 results per page. Content and bundles over 5 MB aren't returned in a tool result.
 - **Scopes** naming a branch or repository that doesn't exist stop startup, so a typo can't leave a restriction unapplied.
+- **Edits** are limited: at most 50 operations per `edit_document` call, at most 1,000 replacements for one `replace_text` with `all`, and no edit may nest a document more than 100 levels deep.
+- **XPath searches** in `find_in_document` run in a separate process that is stopped after 10 seconds, so an expensive expression can't stall the server. Long values in the result are shortened, and `truncated` says so.
 
-**Comments and suggestions are kept.** Heretto anchors each comment and tracked change in the content with `<?ezd-review-start ...?>` / `<?ezd-review-end ...?>` processing instructions, and records tracked attribute changes and element splits with `<?ezd-review-change ...?>`. A write that would remove, alter or reorder any of them is refused, naming whose comment or suggestion would be lost, so an agent's edit can't silently drop a reviewer's work. The check reads the markup with an XML parser, so look-alikes inside XML comments or CDATA don't count, and it uses the content as it is after the lock is taken. New markup an agent adds must be well-formed and in its own account's name, and new draft comments must be by the agent's own account. Draft comments by other people can't be removed or reworded, only resolved by changing their disposition. Because `edit_document` changes only what its operations target, these protections mostly hold by construction rather than by rejecting rewrites.
+**Declared targets confine every operation.** When `edit_document` is given `targets` (or a `scope_id` from `declare_scope`), every operation must fall inside them, including review operations: `resolve_comment` needs the draft comment inside a target, and `resolve_suggestion` needs **all** of the suggestion's anchors inside. An element target covers the element and everything in it. It also covers inserting a new element directly before or after it, and moving an element that's in scope to directly before or after it. This is deliberate: a target on a step lets the agent add a step after it. An attribute target covers only that attribute.
+
+**Comments and suggestions are kept.** Heretto anchors each comment and tracked change in the content with `<?ezd-review-start ...?>` / `<?ezd-review-end ...?>` processing instructions, and records tracked attribute changes and element splits with `<?ezd-review-change ...?>`. A write that would remove, alter or reorder any of them is refused, naming whose comment or suggestion would be lost, so an agent's edit can't silently drop a reviewer's work. The check reads the markup with an XML parser, so look-alikes inside XML comments or CDATA don't count, and it uses the content as it is after the lock is taken.
+
+- New review markup and new draft comments must be in the agent's own account's name, including in documents created with `create_document` or `upload_file`. So an agent can't create a suggestion or comment that looks like a colleague's.
+- Other people's draft comments can't be changed in any way except their disposition (`resolve_comment`, `resolve_draft_comment`).
+- The one exception: `resolve_suggestion` can accept or reject a colleague's suggestion, which removes that suggestion's anchors. It's a beta tool, off by default.
+
+Because `edit_document` changes only what its operations target, these protections mostly hold by construction rather than by rejecting rewrites.
 
 After every write, the server reads back Heretto's validity and broken-link flags. A write that makes a document invalid, or introduces broken links, is reported in the result and in the `finish_work` report under `validation_issues`.
 
@@ -268,68 +372,90 @@ Reference an uploaded image from a topic by its path, as with any other file, fo
 
 Set `HERETTO_STYLE_GUIDE` to a Markdown style guide, and agents can ask for the rules that apply to what they're writing with `get_style_rules`, for example `about: "task"`, `"shortdesc, image"` or a rule ID such as `"TASK-CMD"`. The server tells agents to read the relevant rules before writing or reviewing, and reviewers cite rule IDs in their draft comments.
 
-The guide's format is simple: each `##` section has an `Applies to:` line listing topic types and elements (`all` for every topic), and each rule is a list item starting with an ID, like `- **[TASK-CMD]** Each cmd is one imperative sentence.` See [`examples/style-guide.md`](examples/style-guide.md), whose rules can all be checked by a program. The file is read on each request, so edits take effect at once. The tool only reads that file; it never contacts Heretto.
+The guide's format:
+
+- It's a Markdown file of at most 512 KB, given by absolute path.
+- Each `##` section has an `Applies to:` line listing topic types and elements, separated by commas (`all` for every topic).
+- Each rule is a list item that starts with its ID in bold brackets, like `- **[TASK-CMD]** Each cmd is one imperative sentence.` IDs use uppercase letters and digits, with at least one hyphen, such as `TASK-CMD` or `GEN-2`.
+
+See [`examples/style-guide.md`](examples/style-guide.md), whose rules can all be checked by a program. The file is read on each request, so edits take effect at once. The tool only reads that file; it never contacts Heretto.
 
 ## Publishing
+
+Publishing tools are in beta: they're off until named in `HERETTO_ENABLE_TOOLS`, and also need `HERETTO_PUBLISH_SCENARIOS`.
 
 Agents can publish a map and check the result: `list_publishing_scenarios`, `publish`, `get_publish_job` (with `wait_seconds` to wait for the job) and `download_publish_output`, which unpacks the output (for example the PDF and DITA-OT logs) under `HERETTO_STATE_DIR/publish/<job-id>/` and lists any errors from the logs in `log_problems`. Warnings are in `log_warnings`, with the total in `log_warning_count`: a job can succeed with a broken layout, such as text overflowing a table.
 
 - **Off by default.** Only the scenario IDs in `HERETTO_PUBLISH_SCENARIOS` can be run, and the tools aren't listed without it. Some scenarios deploy content (for example to a help site), so allow them one by one; a DITA-OT PDF scenario is a safe start.
 - **Policy:** publishing needs write access where the map is; checking jobs and downloading output need read access there.
-- **Parameters** are checked against the scenario's own list and allowed values before the job starts.
+- **Parameters** are checked against the scenario's own list and allowed values before the job starts. A parameter that picks a file must name a file the agent may read. A parameter without a list of allowed values accepts any text up to 200 characters.
+- **Downloading output is refused, and not listed, while reads are limited by path** (`HERETTO_READ_PATHS`, or a policy file that limits reads), because output can include content from outside the readable scope.
+- **Output is unpacked privately:** the folders and files are readable only by you on macOS and Linux (0700/0600). On Windows, privacy comes from your user profile's permissions. At most 5,000 files and 500 MB are unpacked, and downloading a job again replaces its folder.
+- **Audit:** `publish` is recorded in the work's audit log only while a unit of work is active.
 
 ## Agent Identity and Local State
 
-Writing requires `HERETTO_AGENT_ID`, a short name for the agent that is recorded on every commit.
+Writing requires `HERETTO_AGENT_ID`, a short name for the agent that is recorded on every commit: letters, digits and `. _ @ -`, up to 64 characters.
 
 **Use one Heretto account per agent.** The server can't tell two sessions on the same account apart, so it treats a lock as its own only if it recorded taking it. A lock held by the same account from anywhere else (another agent, or a person signed in as that account) is treated as someone else's.
 
-The server also refuses to start a second process with the same account on one machine. It can't detect sharing across machines.
+With writes allowed, the server also refuses to start a second process with the same account on one machine: the second one stops with `Another Heretto MCP server is already running with this account on this machine`. So run one writing session at a time per account (for example, not Claude Code and Claude Desktop together). Read-only servers aren't limited. Sharing an account across machines can't be detected.
 
-The server keeps local state in `HERETTO_STATE_DIR` (default `~/.heretto-ccms-mcp`):
+The server keeps local state in `HERETTO_STATE_DIR` (default `~/.heretto-ccms-mcp`, which is `C:\Users\<you>\.heretto-ccms-mcp` on Windows). On macOS and Linux it's private to your user (0700/0600); on Windows, file modes aren't applied, and privacy comes from your user profile's permissions.
 - **A journal of open commits and held locks.** After a crash, the next start finalizes the commits (Heretto has no way to abandon one) and then releases the locks. A commit Heretto reports missing, or still refuses after three starts, is abandoned and reported; its changes may be live without a history entry.
-- **An audit log per unit of work,** in `work/<work-id>.jsonl`. It records every write, block and successful read made during the work, with reasons and commit ids. Long values are shortened.
+- **An audit log per unit of work,** in `work/<work-id>.jsonl`. It records every write, block, refusal and successful read made during the work, with reasons and commit ids. Long values are shortened. The `work_id` is in the `begin_work` result and the `finish_work` report.
 
 ## DITA Plugin for Claude Code
 
-[`dita-plugin/`](dita-plugin/README.md) is a Claude Code plugin that builds on this server. It adds DITA authoring and review skills, a language reference generated from the DITA DTDs, a read-only reviewer subagent, a gate that requires the reviewer's approval before `finish_work`, and DTD validation of new topics before they're written.
+[`dita-plugin/`](dita-plugin/README.md) is a Claude Code plugin that builds on this server. It adds DITA authoring and review skills, a language reference generated from the DITA DTDs, a read-only reviewer subagent, a gate that requires the reviewer's approval before `finish_work`, and DTD validation of new topics and maps before they're written. Its setup is in [its README](dita-plugin/README.md#install); start Claude Code with the plugin's full path:
 
 ```bash
-claude --plugin-dir dita-plugin
+claude --plugin-dir /full/path/to/heretto-ccms-mcp/dita-plugin
 ```
 
-## Usage with Claude Desktop
+## Connecting an MCP client
 
-Add this to your Claude Desktop configuration:
+Point the client at the env file with `HERETTO_ENV_FILE`, so the token stays in a private file rather than in the client's configuration or your shell history. Use full paths: clients usually can't find the command by name.
+
+### Claude Code
+
+```bash
+claude mcp add --scope user heretto-ccms \
+  -e HERETTO_ENV_FILE=/Users/you/.heretto-ccms-mcp/.env \
+  -- /Users/you/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp
+```
+
+`--scope user` makes it available in every folder; without it, it's only available in the folder you ran the command in. Run `/mcp` in Claude Code to check that `heretto-ccms` is connected. Changes to the env file take effect when Claude Code restarts. To change the command or its variables, remove the server (`claude mcp remove heretto-ccms --scope user`) and add it again: `claude mcp add` doesn't change an existing one.
+
+On Windows, the command is `C:\Users\you\heretto-ccms-mcp\.venv\Scripts\heretto-ccms-mcp.exe`.
+
+### Claude Desktop
+
+Claude Desktop's configuration file is:
+
+- macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
+- Windows: `%APPDATA%\Claude\claude_desktop_config.json`
+
+Add the server under `mcpServers`:
 
 ```json
 {
   "mcpServers": {
     "heretto-ccms": {
-      "command": "heretto-ccms-mcp",
+      "command": "/Users/you/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp",
       "env": {
-        "HERETTO_ORG": "your-organization",
-        "HERETTO_ACCOUNT": "agent-account@example.com",
-        "HERETTO_API_TOKEN": "your-api-token",
-        "HERETTO_AGENT_ID": "docs-bot",
-        "HERETTO_ACCESS": "write",
-        "HERETTO_WRITE_PATHS": "branch/repository/documents/agent-sandbox"
+        "HERETTO_ENV_FILE": "/Users/you/.heretto-ccms-mcp/.env"
       }
     }
   }
 }
 ```
 
-Leave out the last three variables for a read-only connection.
+On Windows, write each backslash twice: `"C:\\Users\\you\\heretto-ccms-mcp\\.venv\\Scripts\\heretto-ccms-mcp.exe"`.
 
-Use the full path to the installed command, e.g. `/path/to/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp`, if your client can't find it on `PATH`. Alternatively set `"command"` to the virtual environment's Python with `"args": ["-m", "heretto_ccms_mcp"]`.
+If the file already has an `mcpServers` section, add the `"heretto-ccms"` entry inside it, separated from the others by a comma, and keep the rest of the file. Then quit Claude Desktop completely (on macOS, Cmd+Q; on Windows, quit from the system tray icon) and open it again: closing the window doesn't restart it. It also needs a full restart after you change the env file.
 
-For Claude Code, the equivalent is:
-```bash
-claude mcp add heretto-ccms -e HERETTO_ORG=your-organization \
-  -e HERETTO_ACCOUNT=agent-account@example.com -e HERETTO_API_TOKEN=your-api-token \
-  -- /path/to/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp
-```
+You can also put the settings in `"env"` directly instead of using an env file, but then the token is in the client's configuration file.
 
 ## Available Tools
 
@@ -340,10 +466,12 @@ claude mcp add heretto-ccms -e HERETTO_ORG=your-organization \
 Arguments:
 - title: Short name for the work
 - intent: What you are trying to achieve and why
-- kind: Optional work type configured in the policy
+- kind: Optional work type configured in the policy; the configured types and
+  their descriptions are listed in this argument
 - ticket: Optional ticket or request this work is for
 
 Returns: work_id and the rules in force (locking, protected documents, allowed metadata values)
+Refused while another unit of work is active: finish it, or suspend it with suspend_work.
 ```
 
 #### current_work
@@ -356,10 +484,14 @@ Returns: open change, commits, documents changed, documents skipped, locks held
 Arguments:
 - summary: What was done, and anything a reviewer should know
 
-Returns: report with commits, documents changed, folders created, documents skipped, and
-open_reviews: suggestions and unresolved draft comments still in the changed documents.
-Documents that couldn't be checked are listed in open_reviews_unchecked. impact: what
-links to the changed documents (see analyze_impact); {"unchecked": true} if it failed.
+Returns: report with work_id, title, summary, commits, documents_changed,
+folders_created, skipped (documents skipped because they were locked, with the reason),
+validation_issues, and open_reviews: suggestions and unresolved draft comments still in
+the changed documents. Documents that couldn't be checked are listed in
+open_reviews_unchecked. scopes: the targets declared, with reasons. impact: what links
+to the changed documents (see analyze_impact; {"unchecked": true} if it failed; left out
+while analyze_impact is turned off). commits_abandoned: present only if a restart
+abandoned commits. warning: present if a lock couldn't be released.
 ```
 
 #### suspend_work / list_work / resume_work
@@ -370,11 +502,15 @@ suspend_work arguments:
 resume_work arguments:
 - work_id: From list_work
 
-suspend_work commits anything open and releases every lock, so the paused work blocks
-no one. Up to 20 units of work can be suspended. resume_work returns the note, the
-commits so far, and changed_while_paused: documents this work changed that someone
-else changed since (by content checksum; metadata-only changes aren't detected), to read
-again before editing. Documents it couldn't read are listed in unavailable.
+suspend_work (beta, off by default) commits anything open and releases every lock, so
+the paused work blocks no one. Up to 20 units of work can be suspended; beyond that it's
+refused. list_work shows the active work and the suspended ones, with their notes and
+whether a restart interrupted them. resume_work returns the note, interrupted, the
+commits so far, commits_abandoned, and changed_while_paused: documents this work changed
+that someone else changed since. It compares each document's content checksum with the
+one recorded right after this work's last write to it, so metadata-only changes aren't
+detected. Read those documents again before editing. Documents it couldn't read are
+listed in unavailable.
 ```
 
 #### begin_change / commit_change
@@ -435,11 +571,12 @@ Arguments:
 - match_case: for a text search (default false)
 - max_results: most matches to return (default 20)
 
-Returns: {"document_id", "matches": [{"handle", "element", "path", "xml" | "attribute"/"value", "matches"?}], "value"?}
+Returns: {"document_id", "matches": [{"handle", "element", "path", "xml" | "attribute"/"value", "matches"?}], "value"?, "truncated"?}
 ```
+An XPath runs in a separate process that is stopped after 10 seconds. Long values are shortened, with `truncated` set. There's no regular-expression search.
 
 #### edit_document
-Change an XML document with atomic operations on elements named by handle. All operations apply together, or none do, as one commit; everything not targeted stays byte-for-byte unchanged. With `track_changes`, each operation becomes a suggestion reviewers accept or reject in Heretto; without it the change is direct. Optionally confine the edit by passing `targets` (or a `scope_id` from `declare_scope`): operations outside them are refused.
+Change an XML document with atomic operations on elements named by handle. All operations apply together, or none do, as one commit (or, inside `begin_change`, as part of the group's commit); everything not targeted stays byte-for-byte unchanged. With `track_changes`, each operation becomes a suggestion reviewers accept or reject in Heretto; without it the change is direct. Optionally confine the edit by passing `targets` (or a `scope_id` from `declare_scope`): operations outside them are refused (see [Safeguards](#safeguards) for exactly what a target covers).
 ```
 Arguments:
 - document_id: UUID of the document
@@ -456,13 +593,15 @@ Operations (each names its target element by handle):
 - remove_element {target}; move_element {target, to, position}; rename_element {target, name}
 - insert_text {target, text, at: start|end | after|before: exact text}
 - remove_text {target, text}; replace_text {target, find, replace_with, all?}
+  (all: at most 1,000 replacements)
 - set_attribute {target, name, value}; remove_attribute {target, name}
-- comment {target, text, after|before?}: a draft comment
-- resolve_comment {disposition, target | comment_id}
-- resolve_suggestion {suggestion_id, action: accept|reject}
+- comment {target, text, after|before?}: a draft comment (needs add_draft_comment on)
+- resolve_comment {disposition, target | comment_id} (needs resolve_draft_comment on)
+- resolve_suggestion {suggestion_id, action: accept|reject} (needs resolve_suggestion on)
 
 Returns: the write result plus {"operations": [...], "updated": [changed elements], "track_changes"}
 ```
+At most 50 operations per call. The review operations are refused while their matching beta tool is off (the default); the other operations, tracked or not, are always available.
 Heretto's editor can't accept or reject tracked *attribute* changes (only `resolve_suggestion` can), so prefer making attribute changes directly unless a reviewer will resolve them.
 
 #### declare_scope
@@ -470,7 +609,8 @@ Optional. Reserve a change scope spanning several `edit_document` calls that sha
 ```
 Arguments:
 - document_id: UUID of the document
-- targets: [{"handle", "attribute"?}] — elements (each covers everything inside it) or single attributes
+- targets: [{"handle", "attribute"?}] — elements (each covers everything inside it, and
+  inserting or moving content directly before or after it) or single attributes
 - reason: why these parts change
 
 Returns: {"scope_id", "document_id", "targets": [current content of each]}
@@ -486,7 +626,8 @@ Arguments:
 - metadata: Optional object of metadata key-value pairs, e.g. {"status": "draft"}
 - reason: Why the document is being created (the commit message)
 
-Returns: {"status", "document_id", "commit_id", "revision_recorded"}
+Returns: {"status", "document_id", "commit_id", "revision_recorded", "validation"}
+  validation: Heretto's validity and broken-link flags for the new document
 ```
 
 #### update_document_content
@@ -511,7 +652,7 @@ Arguments:
 - metadata: Optional object of metadata key-value pairs
 - reason: Why the file is being added (the commit message)
 
-Returns: {"status", "document_id", "commit_id", "revision_recorded"}
+Returns: {"status", "document_id", "commit_id", "revision_recorded", "validation"}
 ```
 
 #### replace_file
@@ -551,8 +692,8 @@ Returns: {"document_id", "reviews": [{"id", "type", "author", "created", "text"}
 ```
 Heretto stores comment text, replies and resolved state outside the content, and the public API doesn't expose them, so this lists *where* comments are, not what they say.
 
-#### Review shortcuts (suggest_change, resolve_suggestion, add_draft_comment, resolve_draft_comment)
-Convenience wrappers for single review actions; the same actions are `edit_document` operations (`comment`, `resolve_comment`, `resolve_suggestion`), so a reviewer can also change content and review it in one atomic call.
+#### Review tools (suggest_change, resolve_suggestion, add_draft_comment, resolve_draft_comment)
+Beta, off by default. Convenience wrappers for single review actions; the same actions are `edit_document` operations (`comment`, `resolve_comment`, `resolve_suggestion`), so a reviewer can also change content and review it in one atomic call. Each `edit_document` review operation is available only while its tool is on.
 ```
 suggest_change: document_id, find (exact text, one element, no markup, unique),
   replace_with (plain; empty deletes), reason, if_locked
@@ -632,25 +773,32 @@ Returns: List of inbound links (where used)
 ```
 
 #### analyze_impact
-What else changing these documents affects. Heretto's where-used list doesn't say what
-kind of link each one is, so each linking document is read to classify it.
+Beta, off by default. What else changing these documents affects. Heretto's where-used
+list doesn't say what kind of link each one is, so each linking document is read to
+classify it.
 ```
 Arguments:
-- document_ids: Up to 20 documents changed, or about to be
-- depth: How many links out to follow, 1-3 (default: 1)
+- document_ids: 1 to 20 documents changed, or about to be
+- depth: How many links out to follow, 1-3 (default: 1). 1 is what links to these
+  documents directly; 2 adds what links to those, and so on
 
 Returns:
 - impacted: each linking document with its path, the document it links to (via), depth,
-  kinds (reuse: conref, so the change appears there too; map; reference; or unknown if it
-  couldn't be read), the elements it targets, broken_targets (targeted elements that no
-  longer exist, which break on publish), and writable (whether the policy lets you change it)
+  kinds (one or more of: reuse, a conref to the document, so the change appears there
+  too; map, the document is a map; reference, any other link; or unknown if it couldn't
+  be read), the elements it targets, broken_targets (targeted elements that no longer
+  exist, which break on publish), and writable
 - documents: per document analyzed, missing_targets: its elements others link to that
   no longer exist
-- truncated: true if more than 50 documents were found; errors: documents not checked
+- truncated: true if more than 50 documents were found; only 50 are reported
+- errors: documents whose links couldn't be checked
 ```
-Documents the policy hides aren't reported. Keys (keyref, conkeyref) are classified only
-as far as Heretto lists them as links. finish_work includes this analysis, as impact,
-for the documents the work changed.
+`writable` says whether the policy's scopes allow changing the document. It doesn't
+check protected statuses or locks, so a writable document can still be refused or
+skipped. Documents the policy hides aren't reported. Keys (keyref, conkeyref) are
+classified only as far as Heretto lists them as links, and a conkeyref counts as a
+reference, not reuse. finish_work includes this analysis, as impact, for up to 20 of the
+documents the work changed, unless analyze_impact is turned off.
 
 ### Version Control
 
@@ -719,8 +867,9 @@ Use the search tool with query "installation" and folder "master"
 
 ### Find where a document is used
 ```
-Use analyze_impact with the document's UUID to see what reuses it, which maps include it,
-and what cross-references it; get_inbound_links gives Heretto's raw where-used list
+Use analyze_impact (if it's turned on) with the document's UUID to see what reuses it,
+which maps include it, and what cross-references it; get_inbound_links gives Heretto's
+raw where-used list
 ```
 
 ## Roadmap
@@ -753,29 +902,59 @@ ruff check src/ tests/
 
 ## Troubleshooting
 
+[`docs/TESTING.md`](docs/TESTING.md#troubleshooting) has a troubleshooting guide by symptom, for writers.
+
+### Seeing the error
+
+The server stops at startup, with a message on stderr, rather than start with weaker protection. To see the message:
+
+- **Run the command yourself** in a terminal, with the same settings, after closing your client:
+  ```bash
+  HERETTO_ENV_FILE=/Users/you/.heretto-ccms-mcp/.env /Users/you/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp
+  ```
+  On Windows (PowerShell): `$env:HERETTO_ENV_FILE="$HOME\.heretto-ccms-mcp\.env"; & "$HOME\heretto-ccms-mcp\.venv\Scripts\heretto-ccms-mcp.exe"`. If the settings are fine, it logs `Configured for organization: ...` and waits for a client; press Ctrl+C. Otherwise it logs `Configuration error:` and the reason.
+- **Claude Code:** run `/mcp` to see whether `heretto-ccms` connected or failed.
+- **Claude Desktop:** the log is `~/Library/Logs/Claude/mcp-server-heretto-ccms.log` on macOS, and in `%APPDATA%\Claude\logs` on Windows. If there's no log, check the configuration file is valid JSON, and quit and reopen Claude Desktop.
+
 ### The server won't start
-It stops with a message on stderr, rather than starting with weaker protection, when:
-- a `HERETTO_*` variable or env-file key is unknown, or a policy variable is set but empty;
-- `HERETTO_BASE_URL` isn't a plain `https://` address, a path setting isn't absolute, or `HERETTO_UPLOAD_DIRS` names a folder that doesn't exist;
-- the Heretto instance is older than `2026.xx.xx`;
-- the policy is invalid, or a scope names a branch or repository that doesn't exist;
+
+It stops when:
+- a `HERETTO_*` variable or env-file key is unknown (`Unknown variable(s)`). Check for misspellings, and for a `HERETTO_*` variable exported in your shell profile for something else;
+- a policy variable, `HERETTO_ENABLE_TOOLS` or `HERETTO_DISABLE_TOOLS` is set but empty, or a tool switch names a tool that doesn't exist (the error lists the valid names);
+- `HERETTO_POLICY_FILE` is combined with the simple policy variables, such as `HERETTO_ACCESS`;
+- `HERETTO_ENV_FILE` doesn't name an existing file by absolute path;
+- `HERETTO_BASE_URL` isn't a plain `https://` address, a path setting isn't absolute, or `HERETTO_UPLOAD_DIRS` or `HERETTO_STYLE_GUIDE` names something that doesn't exist;
+- the Heretto instance is older than version 2026, or the account or token is wrong (`401`);
+- the policy is invalid, names an unknown operation, or has a scope naming a branch or repository that doesn't exist;
 - write access is configured without `HERETTO_AGENT_ID`;
-- another server process is already running for the same account on this machine;
-- the local journal in `HERETTO_STATE_DIR` is corrupt.
+- with writes allowed, another server process is already running for the same account on this machine (`Another Heretto MCP server is already running`). Close the other session: for example, Claude Code and Claude Desktop, or two Claude Code windows, can't both write with one account;
+- the local journal in `HERETTO_STATE_DIR` is corrupt. Don't delete it: it may list commits to finalize and locks to release. Inspect it, then move it aside.
+
+### Results that aren't errors
+
+- **`blocked`**: the document was skipped because it was locked. The `reason` says why (see [How Agents Make Changes](#how-agents-make-changes)). `being_edited` means it's open in Heretto's editor: close it there and ask again.
+- **`needs_decision`**: the policy says to ask. Tell the agent `wait` or `skip`.
+- **A policy refusal**, such as `Policy does not allow '<operation>' on <path>` or `Policy does not allow 'create_folder'`: the policy blocked it, and nothing changed. Don't ask the agent to work around it.
+- **A switched-off tool**: `'suggest_change' is a beta tool and isn't turned on` or `is turned off by the administrator`. The same applies to `edit_document`'s review operations: `edit_document's comment operation is off with it`.
+- **`Heretto isn't responding, so calls are paused`**: the server backs off after failures. Wait the time it gives.
+
+### Interrupted work
+
+If the client was closed mid-task, the work is suspended and marked `interrupted` at the next start. Ask the agent to `list_work`, `resume_work` it and `finish_work`.
 
 ### Authentication Errors
-- Verify your organization name is correct
+- Verify `HERETTO_ORG` (the first part of your Heretto web address)
 - Ensure your token hasn't expired
 - Check that `HERETTO_ACCOUNT` is the account the token belongs to
 
 ### Connection Errors
 - Verify network connectivity
-- Check if using a custom Heretto domain
+- Check if using a custom Heretto domain (`HERETTO_BASE_URL`)
 - Ensure firewall allows HTTPS connections
 
 ### API Errors
 - Check document/folder UUIDs are valid
-- Ensure you have permissions for the operation
+- Ensure the agent account has permissions for the operation in Heretto
 - Verify branch names exist
 
 ## License
@@ -785,6 +964,6 @@ MIT — see [LICENSE](LICENSE).
 ## Support
 
 For issues with:
-- This MCP server: [Create an issue in this repository]
+- This MCP server: [open an issue](https://github.com/Heretto/heretto-ccms-mcp/issues). See [Reporting a problem](docs/TESTING.md#reporting-a-problem) for what to include.
 - Heretto CCMS API: Contact Heretto support
 - MCP protocol: See [MCP documentation](https://modelcontextprotocol.io)

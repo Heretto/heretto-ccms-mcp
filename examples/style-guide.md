@@ -2,7 +2,13 @@
 
 An example house style for DITA content, used by the agent scenario tests. Every rule has an ID and can be checked by a program, so a test (or a reviewer) can say exactly which rule a document breaks.
 
-Point the server at your own guide with `HERETTO_STYLE_GUIDE=/abs/path/style-guide.md`. Agents get the sections relevant to what they're writing from `get_style_rules`. Each `##` section lists, on its `Applies to:` line, the topic types and elements it covers; `all` means every topic.
+Point the server at your own guide with `HERETTO_STYLE_GUIDE=/abs/path/style-guide.md`. Agents get the sections relevant to what they're writing from `get_style_rules`.
+
+To write your own, follow this format:
+
+- The file is Markdown, at most 512 KB.
+- Each `##` section has an `Applies to:` line listing, separated by commas, the topic types and elements it covers. `all` means every topic.
+- Each rule is a list item that starts with its ID in bold brackets, as below. IDs use uppercase letters and digits, with at least one hyphen, such as `TASK-CMD`. Agents ask for rules by these IDs.
 
 ## General
 

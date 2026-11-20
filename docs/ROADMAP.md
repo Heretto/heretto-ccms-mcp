@@ -13,8 +13,8 @@ This is the MCP-side plan. Many items stand in for platform capabilities on the 
 - [x] **Protect attribute suggestions and split markers on every write.** Writes now keep, list and validate `ezd-review-change` attribute changes and `ct-split` markers, read with an XML parser.
 - [x] **Atomic edits** (`edit_document`): read by handle (`read_document`) or query (`find_in_document`), optionally confine to targets, edit with atomic operations, tracked or not, as one commit. Shipped. → [Atomic edits](#5-atomic-edits-and-collaborative-editing)
 - [ ] **Diff report on every content write:** what changed, what was removed, and changes to text and punctuation, compared with the checked-out copy. Returned to the agent and recorded for the reviewer.
-- [x] **Pause and resume work** (`suspend_work`, `list_work`, `resume_work`), including surviving a restart. → [Continuity](#1-pausing-and-resuming-work)
-- [x] **Impact analysis, step 1:** `analyze_impact`, covering the documents a change affects through reuse, links and maps. Also add it to the `finish_work` report. → [Impact](#3-impact-analysis)
+- [x] **Pause and resume work** (`suspend_work`, `list_work`, `resume_work`), including surviving a restart. Shipped in beta: `suspend_work` is off by default; `list_work` and `resume_work` are on. → [Continuity](#1-pausing-and-resuming-work)
+- [x] **Impact analysis, step 1:** `analyze_impact`, covering the documents a change affects through reuse, links and maps, and in the `finish_work` report. Shipped in beta, off by default; while it's off, the report has no impact section. → [Impact](#3-impact-analysis)
 
 ### Next **[needs planning]**
 - [ ] **Content model facade** (`ContentModel`): validation, plus what elements, attributes and values are allowed where, and element templates. One interface, backed by DTDs now and by Heretto's schema system later. → [Content model](#4-content-model-and-validation-facade)
@@ -37,7 +37,7 @@ This is the MCP-side plan. Many items stand in for platform capabilities on the 
 
 **The problem.** One agent can have only one active unit of work. If it has to switch to something else, it can either `finish_work` (which closes work that isn't really done) or abandon it. And a restart currently marks active work as interrupted and closes it.
 
-**Status: shipped.** As proposed, with these answers to the open questions: suspended work doesn't expire (up to 20 can be kept); only the agent account that suspended it can resume it; the note is the agent's, and the audit log keeps the full record. Changes by others are detected by content checksum, so metadata-only changes aren't reported.
+**Status: shipped in beta.** `suspend_work` is a beta tool, off by default; `list_work` and `resume_work` are on, so work a restart interrupts can always be resumed and finished. As proposed, with these answers to the open questions: suspended work doesn't expire (up to 20 can be kept); only the agent account that suspended it can resume it; the note is the agent's, and the audit log keeps the full record. Changes by others are detected by content checksum, so metadata-only changes aren't reported.
 
 **Proposal.**
 - **`suspend_work(note)`:**
@@ -77,6 +77,8 @@ Defense in layers. Each layer catches different failures, and only some are dete
 ### Dropped and accidentally changed content
 
 This is the hardest problem. The main lesson from research: **don't try to detect omissions after an agent has regenerated a document. Stop it regenerating the document in the first place.**
+
+> **Superseded.** Points 1 to 3 below were the first design. What shipped is the atomic-edit design in [§5](#5-atomic-edits-and-collaborative-editing): `edit_document` with operations on elements by handle, and declared targets. They're kept for the reasoning.
 
 1. **Precision edits by default.** `checkout_document` keeps the server's copy of the content. A new **`edit_document(document_id, edits, reason)`** applies:
    - **exact-text replacements,** where the text must match exactly once, the same pattern coding agents already use reliably;
@@ -129,7 +131,7 @@ Two different questions:
 
 **B. "I changed this document; what else might be affected?"** (ripple)
 
-**Status: shipped** as `analyze_impact` and the `impact` section of the `finish_work` report. The inbound-links response gives the targeted element (`link-target`) but not the link type, so each linking document is read and classified (reuse, map, reference). Depth is 1 by default, at most 3, and at most 50 documents are reported. Not built: lock state per impacted document, and protected-status checks (writable reflects the policy's scopes only).
+**Status: shipped in beta** (off by default) as `analyze_impact` and the `impact` section of the `finish_work` report. The inbound-links response gives the targeted element (`link-target`) but not the link type, so each linking document is read and classified (reuse, map, reference). Depth is 1 by default, at most 3, and at most 50 documents are reported. Not built: lock state per impacted document, and protected-status checks (writable reflects the policy's scopes only).
 
 - This is deterministic from the link graph. **`analyze_impact(document_ids, depth)`** returns:
   - **reuse** (where `conref` and keys pull this content into other documents, so the change appears there too);
@@ -221,7 +223,7 @@ Selection would be by policy setting: `[content_model] backend = "dtd" | "herett
 
 ### How agents work
 
-1. **Read narrowly.** `read_document` returns the whole document or one part of it; `find_in_document` takes XPath, plain text or a regular expression and returns the matching fragments. Every element in a result carries a **handle**, a short id that the MCP assigns. A handle works whether or not the element has a DITA `@id`, and is never written into the content. Large files (warehouse topics) never have to be read whole, and an agent can re-read just the part it changed.
+1. **Read narrowly.** `read_document` returns the whole document or one part of it; `find_in_document` takes XPath or plain text (there's no regular-expression option) and returns the matching fragments. Every element in a result carries a **handle**, a short id that the MCP assigns. A handle works whether or not the element has a DITA `@id`, and is never written into the content. Large files (warehouse topics) never have to be read whole, and an agent can re-read just the part it changed.
 2. **Declare a scope.** `declare_scope(document, targets, reason)` names what the agent intends to change, such as an element's contents or an attribute on an element, and why. Any operation outside a declared scope is refused. The reason goes into the work's audit log and the commit comment, and, with tracking on, into the change's review record where the backend supports it.
 3. **Edit with atomic operations:** insert, remove, move, rename and replace an element; insert and remove text; set and remove an attribute. One call applies a list of operations all or none, with tracking on or off.
 4. **Check the result.** Each call returns what changed (the affected fragments with their handles), plus validation and review-markup checks, so the agent re-reads only that part.

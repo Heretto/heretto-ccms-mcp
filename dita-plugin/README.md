@@ -14,26 +14,56 @@ This plugin makes Claude a stronger DITA author and reviewer in Heretto CCMS. It
 
 ## Install
 
-You need Claude Code, and Python with the MCP server installed:
+You need Claude Code, and the MCP server installed in its virtual environment as described in the [main README](../README.md#installation) (or [`docs/TESTING.md`](../docs/TESTING.md) for a step-by-step guide). The plugin uses that environment's Python to run the server and its own checks, so use it rather than installing into your system Python (which Homebrew's Python refuses with `externally-managed-environment`).
 
-```bash
-pip install /path/to/heretto-ccms-mcp
+**1. Create an env file** for the server, for example `~/.heretto-ccms-mcp/.env`, readable only by you (`chmod 600` on macOS and Linux). For authoring and review in a sandbox folder, it needs at least:
+
+```env
+HERETTO_ORG=acme
+HERETTO_ACCOUNT=agent-account@example.com
+HERETTO_API_TOKEN=the-api-token
+
+# Write only in the sandbox folder
+HERETTO_ACCESS=write
+HERETTO_WRITE_PATHS=master/docs/documents/agent-sandbox
+HERETTO_AGENT_ID=claude-yourname
+
+# The review tools the dita-review skill uses are beta, so turn them on
+HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,resolve_suggestion
+
+# Optional: your house style guide, for get_style_rules
+HERETTO_STYLE_GUIDE=/Users/you/style-guide.md
 ```
 
-Create an env file with your server settings, as described in the [main README](../README.md), and set up your shell:
+Leave out `HERETTO_STYLE_GUIDE` if you don't have one: it must name a file that exists. Add `suspend_work` and `analyze_impact` to `HERETTO_ENABLE_TOOLS` if you want them; the skills use them when they're available. See the [main README](../README.md#configuration) for every setting.
+
+**2. Set two variables in your shell profile** (`~/.zshrc` on macOS, `~/.bashrc` on most Linux), so every Claude Code session gets them:
 
 ```bash
-export HERETTO_ENV_FILE=/path/to/agent.env
-export DITA_PLUGIN_PYTHON=/path/to/python   # if the server isn't on python3's path
+export HERETTO_ENV_FILE=/Users/you/.heretto-ccms-mcp/.env
+export DITA_PLUGIN_PYTHON=/Users/you/heretto-ccms-mcp/.venv/bin/python
 ```
 
-Then start Claude Code with the plugin:
+Set `HERETTO_ENV_FILE` to your settings file; if it isn't set, the server reads `~/.heretto-ccms-mcp/.env`. `DITA_PLUGIN_PYTHON` is the Python that runs the server and the plugin's hooks; it defaults to `python3`, which usually doesn't have the server installed.
+
+On Windows, set them as user environment variables (in PowerShell, then open a new terminal):
+
+```powershell
+setx HERETTO_ENV_FILE "C:\Users\you\.heretto-ccms-mcp\.env"
+setx DITA_PLUGIN_PYTHON "C:\Users\you\heretto-ccms-mcp\.venv\Scripts\python.exe"
+```
+
+`DITA_PLUGIN_PYTHON` is required on Windows, where `python3` usually isn't the right Python.
+
+**3. Start Claude Code with the plugin**, using its full path so it works from any folder:
 
 ```bash
-claude --plugin-dir /path/to/heretto-ccms-mcp/dita-plugin
+claude --plugin-dir /Users/you/heretto-ccms-mcp/dita-plugin
 ```
 
-The plugin starts its own copy of the MCP server, and its tools are named `mcp__plugin_heretto-dita_heretto-ccms__<tool>`. The server allows one process per account on a machine, so if you've also registered `heretto-ccms` yourself, remove it or give the plugin a different account. Otherwise the second copy won't start.
+**4. Check it loaded.** In Claude Code, `/mcp` should show `plugin:heretto-dita:heretto-ccms` as connected, and `/agents` should list `dita-reviewer`.
+
+The plugin starts its own copy of the MCP server, and its tools are named `mcp__plugin_heretto-dita_heretto-ccms__<tool>`. With writes allowed, the server allows one process per account on a machine, so if you've also registered `heretto-ccms` yourself with the same account, remove it (`claude mcp remove heretto-ccms --scope user`) or give the plugin a different account. Otherwise the second copy won't start.
 
 ## Using it
 
@@ -55,7 +85,7 @@ When an agent calls `finish_work`, the gate checks the unit of work's audit log.
 
 ### Configuration
 
-Put settings in `.claude/heretto-dita.json` in your project, or point `DITA_REVIEW_GATE_CONFIG` at a file. Anything you leave out keeps its default.
+Put settings in a JSON file and point `DITA_REVIEW_GATE_CONFIG` at it. A file in the project folder isn't read, so an agent can't switch its own review off. Anything you leave out, or set to a value of the wrong type, keeps its default.
 
 ```json
 {
@@ -86,20 +116,24 @@ A `PreToolUse` hook on `create_document` validates `.dita` and `.ditamap` files.
 You can also run it yourself:
 
 ```bash
-python dita-plugin/scripts/validate_dita.py topic.dita map.ditamap
+"$DITA_PLUGIN_PYTHON" dita-plugin/scripts/validate_dita.py topic.dita map.ditamap
 ```
 
-It needs lxml. Without it, validation is skipped and writes go through. Documents with a company specialization doctype are skipped, because the standard DTDs can't judge them. Edits to existing documents aren't validated this way, since `edit_document` works on fragments; Heretto's validation result covers those.
+It needs lxml, which the server's virtual environment has. Without it (for example, if `DITA_PLUGIN_PYTHON` isn't set and `python3` lacks lxml), validation is skipped and writes go through. Documents with a company specialization doctype are skipped, because the standard DTDs can't judge them. Edits to existing documents aren't validated this way, since `edit_document` works on fragments; Heretto's validation result covers those.
 
 ## Maintaining it
 
 `dtd/` and `skills/dita-reference/reference/` are generated, so don't edit them by hand:
 
 ```bash
-python dita-plugin/scripts/build_dtds.py /path/to/oasis-dita-1.3-dtds
-python dita-plugin/scripts/generate_reference.py
+"$DITA_PLUGIN_PYTHON" dita-plugin/scripts/build_dtds.py /path/to/oasis-dita-1.3-dtds
+"$DITA_PLUGIN_PYTHON" dita-plugin/scripts/generate_reference.py
 ```
 
 `build_dtds.py` flattens the OASIS DTDs, because libxml2 can't load them directly: their layers of parameter entities trip its entity amplification limit. Flattening keeps libxml2's limits switched on.
 
 The DTDs are copyright OASIS Open, from the DITA Version 1.3 OASIS Standard.
+
+## License
+
+MIT, like the rest of this repository. The DTDs in `dtd/` are flattened from the DITA 1.3 OASIS Standard DTDs (Copyright © OASIS Open 2015) and keep OASIS's terms.

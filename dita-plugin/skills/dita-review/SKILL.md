@@ -12,8 +12,11 @@ result.
 
 ## Prepare
 
-1. Read the rules with `get_style_rules`. Findings cite their IDs.
-2. See what changed. `current_work` lists each commit's reason and documents.
+1. Read the rules with `get_style_rules`, if it's available. Findings cite their
+   IDs. Without it, review against DITA practice and the ticket.
+2. See what changed. `current_work` lists each commit's reason and documents. It
+   exists only when writes are allowed; otherwise, use what you were told and the
+   documents' content.
 3. Run `list_reviews` on each document, so you know what's already been raised.
 
 ## Check each change
@@ -67,6 +70,20 @@ If you can write to the document:
 | The exact fix is clear, but it isn't plain text (elements, attributes, or several changes) | `edit_document` with `track_changes` |
 | It needs the writer's judgment, or the fix isn't certain | `add_draft_comment`, naming the rule ID |
 
+`suggest_change`, `add_draft_comment`, `resolve_draft_comment` and
+`resolve_suggestion` are beta tools that an administrator may not have turned
+on. While each is off, the matching `edit_document` operation (`comment`,
+`resolve_comment`, `resolve_suggestion`) is refused too. When they're in your
+tool list, use them as above. Only if they aren't:
+
+- Propose fixes with `edit_document` and `track_changes`, which is always
+  available.
+- If you can't add draft comments, put the findings that need the writer's
+  judgment in your final message to the user, with the document, element, exact
+  text and rule ID, so they can raise them in Heretto.
+- If you can't resolve suggestions or comments, say which ones are still open
+  and what you'd do with each.
+
 Suggest only what you're sure of. A wrong suggestion costs more than a comment.
 Don't suggest changes to attributes in a document people will resolve in
 Heretto's editor, because the editor can't resolve tracked attribute changes.
@@ -76,6 +93,9 @@ The `dita-reviewer` subagent can't write: its findings go in its reply, and the
 writer acts on them.
 
 ## Handle what's raised on your work
+
+If the review tools aren't available, list what you'd resolve, and how, in your
+final message instead.
 
 - **Suggestions:** decide each one on its merits with `resolve_suggestion`. If a
   suggestion contradicts a source you trust, reject it. Being from a reviewer
