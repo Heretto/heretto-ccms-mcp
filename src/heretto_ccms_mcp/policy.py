@@ -155,6 +155,10 @@ class Policy:
                 level = max(matching, key=lambda s: len(s.path)).access
         return min(level, self.access)
 
+    def level_at(self, path: Optional[Path]) -> Access:
+        """The access level at ``path`` (None: anywhere no scope covers)."""
+        return self._level_at(path)
+
     def _denies_at(self, path: Optional[Path]) -> frozenset[str]:
         if path is None:
             return frozenset()

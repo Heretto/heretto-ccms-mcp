@@ -19,6 +19,7 @@ So:
   - Writes are checked against the target's **current** location, looked up fresh each time.
   - Requests the policy didn't approve are refused at the HTTP layer as well.
 - **Tool switches** narrow what the policy allows, never widen it. Tools named in `HERETTO_DISABLE_TOOLS` are hidden and refused; beta tools are hidden and refused unless named in `HERETTO_ENABLE_TOOLS`; disable wins over enable. A switched-off tool gives the same refusal whatever its arguments. `edit_document`'s review operations (`comment`, `resolve_comment`, `resolve_suggestion`) are refused while the matching tool is off.
+- **The access picker** narrows the policy, never widens it: the user's choice is intersected with the settings, and saving a location the settings don't allow is refused. Its save tool is app-only, hidden from the model by clients that show MCP Apps and not offered to other clients. The choice is saved privately in the state folder; a saved choice that can't be read stops the server. Access can't change while a unit of work is open or documents are checked out.
 - **Scoped reads** filter folder listings, links, branch lists and search hits. Search totals are dropped because they could reveal hidden content. A bundle is refused if any document it would include can't be read.
 - **Configuration can't be changed from the agent's workspace.** A `.env` in the working directory is never read: only the file named by `HERETTO_ENV_FILE` or `~/.heretto-ccms-mcp/.env`. The instance URL must be `https://`. The API token is never shown in logs or errors. The DITA plugin's review gate reads its settings only from the file `DITA_REVIEW_GATE_CONFIG` names, never from the project folder.
 - **Fail closed at startup.** The server won't start if any of these is true:
@@ -27,7 +28,8 @@ So:
   - the policy names an unknown operation;
   - a scope names a branch or repository that doesn't exist, or a folder that can't be resolved;
   - the Heretto instance is older than version 2026;
-  - the local journal is corrupt (checked when writes are enabled).
+  - the local journal is corrupt (checked when writes are enabled);
+  - the access picker's saved choice can't be read.
 
 ### Requests
 - **IDs** must be plain Heretto IDs. They're inserted into URL paths, so characters like `/ .. ? #` could otherwise point a request at a different endpoint than the one the policy checked.
@@ -89,6 +91,7 @@ So:
 | Publish parameters without options | A scenario parameter that has no list of allowed values accepts any text up to 200 characters, and the scenario decides what it does with it | Allow scenarios one by one, after checking their parameters |
 | SVG and HTML files | SVG and HTML files an agent creates aren't checked for scripts. Heretto decides how they're served | Review such files before publishing them |
 | DOCTYPE system identifiers | An external DOCTYPE system identifier in new content is passed to Heretto as written. This server never fetches it; what Heretto does with it is up to Heretto | Review new documents' DOCTYPEs |
+| Access picker | Hiding the picker's tools from the model is done by the client, not this server. A client that offered them to the model anyway would let a misled agent change the user's choice, but only within the settings | Keep the settings as narrow as the account's real task; the picker is for narrowing further |
 | Notes and titles from earlier sessions | Notes, titles and intents saved by `suspend_work` are written by the agent and shown to later sessions by `list_work` and `resume_work` | Treat them as data, like content from Heretto; check them before acting on them |
 | Publishing outside a unit of work | `publish` is recorded in a work's audit log only if a unit of work is active | Start a unit of work before publishing; Heretto's publishing history records every job |
 

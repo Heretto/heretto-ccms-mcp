@@ -12,6 +12,7 @@ import shutil
 import sys
 import tempfile
 import zipfile
+from importlib import resources
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -21,8 +22,18 @@ import mcp.server.models
 import mcp.server.stdio
 import mcp.types as types
 from mcp.server import NotificationOptions, Server
+from mcp.server.lowlevel.helper_types import ReadResourceContents
 
 from . import __version__
+from .access import (
+    check_within,
+    describe,
+    load_picks,
+    narrow,
+    parse_picks,
+    picks_file,
+    save_picks,
+)
 from .backoff import Paused
 from .client import SORT_OPTIONS, HerettoCCMSClient
 from .client import _check_id as check_id
@@ -32,7 +43,14 @@ from .editing import DISPOSITIONS, MAX_OPERATIONS, POSITIONS
 from .files import check_file, image_type, read_upload, text_type
 from .impact import analyze_impact
 from .locks import LockKind, classify
-from .policy import OPERATIONS, Access, PolicyDenied, PolicyError, build_policy
+from .policy import (
+    OPERATIONS,
+    Access,
+    PolicyDenied,
+    PolicyError,
+    build_policy,
+    normalize_path,
+)
 from .reviews import draft_comments, reviews
 from .state import AgentState, account_key
 from .style import style_rules
@@ -49,6 +67,10 @@ client = None
 manager = None  # WorkManager; None when the policy allows no writes
 documents = None  # Documents: reading with handles (the manager's, if any)
 client_name = None  # "name/version" the MCP client reported when connecting
+# The policy from the administrator's settings: the most the agent may do.
+# client.policy is this, narrowed by the user's choice in the access picker.
+ceiling = None
+access_picks = None  # the user's choice (access.Picks), or None
 
 AGENT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@-]{0,63}")
 
@@ -80,7 +102,18 @@ TOOL_OPERATIONS = {
     "resolve_suggestion": "update_document_content",
     "upload_file": "create_document",
     "replace_file": "update_document_content",
+    "choose_access": "get_branches",
+    "access_find_folders": "get_branches",
+    "access_save": "get_branches",
 }
+
+# The access picker, an MCP App: a page the client shows in the conversation.
+ACCESS_PICKER_URI = "ui://heretto-ccms/access-picker"
+APP_MIME_TYPE = "text/html;profile=mcp-app"
+APPS_EXTENSION = "io.modelcontextprotocol/ui"
+# Tools only the picker page calls: hidden from the model by clients that show
+# MCP Apps, and not offered at all to clients that don't.
+APP_TOOLS = {"access_find_folders", "access_save"}
 
 # Tools that read local files: listed only when upload folders are configured.
 UPLOAD_TOOLS = {"upload_file", "replace_file"}
@@ -106,7 +139,14 @@ LOCAL_TOOLS = {"get_style_rules"}
 
 READ_TOOLS = {
     name for name, spec in OPERATIONS.items() if spec.level == Access.READ
-} | {"read_document", "find_in_document", "analyze_impact", "list_reviews"}
+} | {
+    "read_document",
+    "find_in_document",
+    "analyze_impact",
+    "list_reviews",
+    "choose_access",
+    "access_find_folders",
+}
 
 
 # Tools still in beta: off unless the administrator names them in
@@ -175,7 +215,7 @@ async def initialize():
     Any configuration or policy error is raised; the server must not start
     with a policy it could not fully load.
     """
-    global settings, client, manager, documents
+    global settings, client, manager, documents, ceiling, access_picks
     if client is not None:
         return
     loaded = get_settings()
@@ -190,13 +230,21 @@ async def initialize():
             config, loaded.heretto_org, ccms.resolve_folder_uri
         )
         await _verify_scopes(ccms)
+        top = ccms.policy
+        picks = load_picks(_picks_path(loaded), loaded.heretto_org)
         work = None
-        if ccms.policy.possible("open_commit"):
+        # By what the settings allow, so a choice in the picker never needs a
+        # restart; recovery (finishing this agent's own commits and releasing
+        # its own locks) runs before the choice narrows the policy.
+        if top.possible("open_commit"):
             work = await _start_work_manager(loaded, ccms, workflow_settings)
+        if picks:
+            ccms.policy = narrow(top, picks)
     except BaseException:
         await ccms.aclose()
         raise
     settings, client, manager = loaded, ccms, work
+    ceiling, access_picks = top, picks
     documents = work.documents if work else Documents(ccms)
     policy = ccms.policy
     logger.info(
@@ -1329,6 +1377,60 @@ async def _start_work_manager(loaded, ccms, workflow_settings) -> WorkManager:
     return work
 
 
+TOOLS += [
+    types.Tool(
+        name="choose_access",
+        description=(
+            "Show the user a picker to choose which Heretto branches and folders "
+            "you may read and change, within what their settings allow. Use it "
+            "when the user wants to limit or change where you work, or asks what "
+            "you can access. Returns the current access."
+        ),
+        inputSchema={"type": "object", "properties": {}},
+        _meta={
+            "ui": {"resourceUri": ACCESS_PICKER_URI},
+            "ui/resourceUri": ACCESS_PICKER_URI,
+        },
+    ),
+    types.Tool(
+        name="access_find_folders",
+        description="Access picker only: find folders by name.",
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "within": {"type": "string", "description": "A branch or repository"},
+                "query": {"type": "string", "description": "Folder name words"},
+            },
+            "required": ["within", "query"],
+        },
+        _meta={"ui": {"visibility": ["app"]}},
+    ),
+    types.Tool(
+        name="access_save",
+        description="Access picker only: save the user's choice.",
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "reset": {"type": "boolean"},
+                "read_everywhere": {"type": "boolean"},
+                "locations": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "path": {"type": "string"},
+                            "level": {"type": "string", "enum": ["read", "change"]},
+                        },
+                        "required": ["path", "level"],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+        },
+        _meta={"ui": {"visibility": ["app"]}},
+    ),
+]
+
 # Limits for arguments whose schema doesn't set its own. Every value an agent
 # sends is bounded, so nothing it passes can grow logs or requests unchecked.
 STRING_LIMITS = {
@@ -1447,6 +1549,7 @@ async def handle_list_tools() -> list[types.Tool]:
             and client.policy.path_sensitive("get_document_content")
         )
         and not _switched_off(tool.name)
+        and (tool.name not in APP_TOOLS or _picker_available())
     ]
 
 
@@ -1482,6 +1585,30 @@ def _json(data) -> list[types.TextContent]:
     return _text(text)
 
 
+@server.list_resources()
+async def handle_list_resources() -> list[types.Resource]:
+    return [
+        types.Resource(
+            uri=ACCESS_PICKER_URI,
+            name="Access picker",
+            description="Choose where Claude can read and change content",
+            mimeType=APP_MIME_TYPE,
+        )
+    ]
+
+
+@server.read_resource()
+async def handle_read_resource(uri) -> list[ReadResourceContents]:
+    if str(uri) != ACCESS_PICKER_URI:
+        raise ValueError(f"Unknown resource: {uri}")
+    page = resources.files(__package__).joinpath("ui/access_picker.html").read_text()
+    return [
+        ReadResourceContents(
+            content=page, mime_type=APP_MIME_TYPE, meta={"ui": {"prefersBorder": True}}
+        )
+    ]
+
+
 # The handler validates arguments itself (_check_arguments), with errors that
 # name the field; the SDK's own check would run first with vaguer messages.
 @server.call_tool(validate_input=False)
@@ -1513,12 +1640,21 @@ async def handle_call_tool(
     try:
         if name not in LOCAL_TOOLS and not client.policy.possible(_operation(name)):
             raise PolicyDenied(f"Policy does not allow '{name}'")
+        if name in APP_TOOLS and not _picker_available():
+            raise PolicyDenied(f"'{name}' is used only by the access picker")
         if name in PUBLISH_TOOLS and not settings.publish_scenarios:
             raise PolicyDenied(
                 "Publishing isn't enabled; the administrator allows scenarios with "
                 "HERETTO_PUBLISH_SCENARIOS"
             )
-        result = await _dispatch(name, arguments)
+        if name == "choose_access":
+            result = await _choose_access()
+        elif name == "access_find_folders":
+            result = _json(await _find_folders(arguments))
+        elif name == "access_save":
+            result = _json(await _save_access(arguments))
+        else:
+            result = await _dispatch(name, arguments)
     except PolicyDenied as e:
         _audit_call("denied", name, arguments, reason=str(e))
         raise
@@ -1548,6 +1684,143 @@ def _clip(value):
     if isinstance(value, str) and len(value) > AUDIT_VALUE_LIMIT:
         return value[:AUDIT_VALUE_LIMIT] + "…"
     return value
+
+
+def _client_shows_apps() -> bool:
+    """Whether the connected client shows MCP Apps such as the access picker."""
+    try:
+        capabilities = server.request_context.session.client_params.capabilities
+    except (LookupError, AttributeError):
+        return False
+    extensions = getattr(capabilities, "extensions", None) or (
+        capabilities.model_extra or {}
+    ).get("extensions")
+    ui = extensions.get(APPS_EXTENSION) if isinstance(extensions, dict) else None
+    return isinstance(ui, dict) and APP_MIME_TYPE in (ui.get("mimeTypes") or [])
+
+
+def _picker_available() -> bool:
+    """The picker's own tools follow the switch of the tool that opens it."""
+    return _client_shows_apps() and not _switched_off("choose_access")
+
+
+def _picks_path(loaded) -> Path:
+    return picks_file(
+        Path(loaded.heretto_state_dir),
+        account_key(loaded.base_url, loaded.heretto_account),
+    )
+
+
+def _access_text(policy) -> str:
+    def side(verb: str, info: dict) -> str:
+        only, excepted = ", ".join(info["only"]), ", ".join(info["except"])
+        if info["everywhere"]:
+            text = f"{verb} anywhere" + (f" except in {excepted}" if excepted else "")
+            return text + (f" (but again in {only})" if only and excepted else "")
+        if not only:
+            return f"{verb} nowhere"
+        return f"{verb} only in {only}" + (f" except {excepted}" if excepted else "")
+
+    described = describe(policy)
+    return f"{side('Read', described['read'])}; {side('change', described['change'])}."
+
+
+def _may_change(path: str) -> bool:
+    """Whether the settings allow choosing ``path`` for changes."""
+    return ceiling.level_at(normalize_path(path, settings.heretto_org)) >= Access.WRITE
+
+
+def _branches(raw: list[dict]) -> list[dict]:
+    """Branches and repositories from get_branches, for the picker."""
+    result = []
+    for branch in raw:
+        name = branch.get("name")
+        repos = branch.get("repository") or []
+        repos = [repos] if isinstance(repos, dict) else repos
+        result.append(
+            {
+                "name": name,
+                "can_change": _may_change(name),
+                "repositories": [
+                    {
+                        "name": r["name"],
+                        "can_change": _may_change(f"{name}/{r['name']}"),
+                    }
+                    for r in repos
+                    if r.get("name")
+                ],
+            }
+        )
+    return result
+
+
+def _picks_shown() -> dict | None:
+    if not access_picks:
+        return None
+    shown = access_picks.as_json()
+    for location in shown["locations"]:
+        location["can_change"] = _may_change(location["path"])
+    return shown
+
+
+async def _choose_access():
+    shown = _client_shows_apps()
+    if shown:
+        text = (
+            "The access picker is showing; the user chooses there. Current "
+            f"access: {_access_text(client.policy)} Their settings allow at "
+            f"most: {_access_text(ceiling)}"
+        )
+    else:
+        text = (
+            f"Current access: {_access_text(client.policy)} This client can't "
+            "show the access picker (Claude Desktop can); the administrator's "
+            "settings set access here."
+        )
+    if not shown:
+        return _text(text)
+    data = {
+        "allowed": describe(ceiling),
+        "current": describe(client.policy),
+        "can_change": ceiling.possible("open_commit"),
+        "picks": _picks_shown(),
+        "branches": _branches(await client.get_branches(ceiling)),
+    }
+    return _text(text), data
+
+
+async def _find_folders(arguments: dict) -> dict:
+    paths = await client.find_folders(ceiling, arguments["within"], arguments["query"])
+    return {"folders": [{"path": p, "can_change": _may_change(p)} for p in paths]}
+
+
+async def _save_access(arguments: dict) -> dict:
+    """Save the user's choice from the access picker and apply it now."""
+    global access_picks
+    if manager and (manager.state.work or manager.state.locks):
+        raise PolicyError(
+            "Access can't change while work is open or documents are checked out: "
+            "finish or pause the work, or release the documents, first"
+        )
+    picks = None
+    if not arguments.get("reset"):
+        picks = parse_picks(
+            {
+                "read_everywhere": arguments.get("read_everywhere", True),
+                "locations": arguments.get("locations", []),
+            },
+            settings.heretto_org,
+        )
+        check_within(ceiling, picks)
+    save_picks(_picks_path(settings), picks)
+    client.policy = narrow(ceiling, picks) if picks else ceiling
+    access_picks = picks
+    logger.info(f"Access chosen in the picker: {_access_text(client.policy)}")
+    try:
+        await server.request_context.session.send_tool_list_changed()
+    except (LookupError, AttributeError):
+        pass
+    return {"current": describe(client.policy), "summary": _access_text(client.policy)}
 
 
 def _remember_client() -> None:
@@ -2197,7 +2470,7 @@ async def main():
                     server_name="heretto-ccms",
                     server_version=__version__,
                     capabilities=server.get_capabilities(
-                        notification_options=NotificationOptions(),
+                        notification_options=NotificationOptions(tools_changed=True),
                         experimental_capabilities={},
                     ),
                     instructions=INSTRUCTIONS,

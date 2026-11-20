@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where Claude can work</title>
+<style>
+  :root {
+    --bg: var(--color-background-primary, #ffffff);
+    --bg2: var(--color-background-secondary, #f5f5f4);
+    --fg: var(--color-text-primary, #1c1917);
+    --muted: var(--color-text-secondary, #57534e);
+    --line: var(--color-border-primary, #d6d3d1);
+    --accent: #2563eb;
+    --danger: #b91c1c;
+    --ok: #15803d;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: var(--color-background-primary, #1c1917);
+      --bg2: var(--color-background-secondary, #292524);
+      --fg: var(--color-text-primary, #f5f5f4);
+      --muted: var(--color-text-secondary, #a8a29e);
+      --line: var(--color-border-primary, #44403c);
+      --accent: #60a5fa; --danger: #f87171; --ok: #4ade80;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: var(--color-background-primary, #1c1917);
+    --bg2: var(--color-background-secondary, #292524);
+    --fg: var(--color-text-primary, #f5f5f4);
+    --muted: var(--color-text-secondary, #a8a29e);
+    --line: var(--color-border-primary, #44403c);
+    --accent: #60a5fa; --danger: #f87171; --ok: #4ade80;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px; background: var(--bg); color: var(--fg);
+    font: 14px/1.45 var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
+  }
+  h1 { font-size: 16px; margin: 0 0 4px; }
+  h2 { font-size: 13px; margin: 18px 0 6px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  p { margin: 4px 0; }
+  .muted { color: var(--muted); }
+  .box { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--bg2); }
+  .row { display: flex; align-items: center; gap: 8px; padding: 4px 0; flex-wrap: wrap; }
+  .row .path { flex: 1 1 200px; word-break: break-all; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12.5px; }
+  label { cursor: pointer; }
+  button, select, input[type=text] {
+    font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 6px; padding: 4px 10px;
+  }
+  button { cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.link { border: none; background: none; color: var(--accent); padding: 2px 4px; }
+  button:disabled { opacity: .5; cursor: default; }
+  input[type=text] { flex: 1 1 160px; min-width: 0; }
+  details { border-bottom: 1px solid var(--line); padding: 2px 0; }
+  details:last-child { border-bottom: none; }
+  summary { cursor: pointer; padding: 4px 0; }
+  summary .row { display: inline-flex; padding: 0; }
+  .indent { padding-left: 18px; }
+  .status { margin-top: 10px; min-height: 1.4em; }
+  .status.error { color: var(--danger); }
+  .status.ok { color: var(--ok); }
+  .actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+  #branches { max-height: 320px; overflow: auto; }
+</style>
+</head>
+<body>
+<h1>Where Claude can work</h1>
+<p class="muted" id="allowed">Loading…</p>
+
+<h2>Reading</h2>
+<div class="box">
+  <div class="row"><label><input type="radio" name="read" value="all" checked> Claude can read everything your settings allow</label></div>
+  <div class="row"><label><input type="radio" name="read" value="chosen"> Claude can read only the locations chosen below</label></div>
+</div>
+
+<h2>Chosen locations</h2>
+<div class="box" id="chosen"></div>
+
+<h2>Add a location</h2>
+<div class="box">
+  <div class="row"><input type="text" id="filter" placeholder="Filter branches" aria-label="Filter branches"></div>
+  <div id="branches"></div>
+  <div class="row" style="margin-top:8px">
+    <select id="within" aria-label="Search in"></select>
+    <input type="text" id="query" placeholder="Folder name" aria-label="Folder name">
+    <button id="find">Find folders</button>
+  </div>
+  <div id="found"></div>
+</div>
+
+<div class="actions">
+  <button class="primary" id="save">Save</button>
+  <button id="reset">Allow everything my settings allow</button>
+</div>
+<div class="status" id="status" role="status"></div>
+
+<script>
+"use strict";
+// MCP Apps bridge: JSON-RPC 2.0 over postMessage with the host.
+let nextId = 1;
+const pending = new Map();
+const TIMEOUT_MS = 60000;
+function request(method, params) {
+  const id = nextId++;
+  window.parent.postMessage({ jsonrpc: "2.0", id, method, params }, "*");
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error("No answer from Claude. Try again."));
+    }, TIMEOUT_MS);
+    pending.set(id, {
+      resolve: (value) => { clearTimeout(timer); resolve(value); },
+      reject: (error) => { clearTimeout(timer); reject(error); },
+    });
+  });
+}
+function notify(method, params) {
+  window.parent.postMessage({ jsonrpc: "2.0", method, params }, "*");
+}
+async function callTool(name, args) {
+  const result = await request("tools/call", { name, arguments: args });
+  const text = (result.content || []).map((c) => c.text || "").join("\n");
+  if (result.isError) throw new Error(text || "The server refused the request");
+  return result.structuredContent || JSON.parse(text);
+}
+
+// State
+let data = null;            // structuredContent from choose_access
+const chosen = new Map();   // path -> { level: "read" | "change", canChange }
+
+function el(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs || {})) {
+    if (key === "onclick" || key === "onchange") node[key] = value;
+    else if (value !== false && value != null) node.setAttribute(key, value === true ? "" : value);
+  }
+  for (const child of children) node.append(child);  // text is never parsed as HTML
+  return node;
+}
+function setStatus(text, kind) {
+  const status = document.getElementById("status");
+  status.textContent = text;
+  status.className = "status" + (kind ? " " + kind : "");
+}
+function describeSide(verb, side) {
+  const only = side.only.join(", "), excepted = side.except.join(", ");
+  if (side.everywhere) {
+    return verb + " anywhere" + (excepted ? " except in " + excepted : "") +
+      (only && excepted ? " (but again in " + only + ")" : "");
+  }
+  if (!only) return verb + " nowhere";
+  return verb + " only in " + only + (excepted ? " except " + excepted : "");
+}
+
+function renderChosen() {
+  const box = document.getElementById("chosen");
+  box.replaceChildren();
+  if (!chosen.size) {
+    box.append(el("p", { class: "muted" }, "None yet. Without chosen locations, Claude can read everything your settings allow and change nothing."));
+  }
+  for (const [path, entry] of [...chosen.entries()].sort()) {
+    const select = el("select", {
+      "aria-label": "Access for " + path,
+      onchange: (e) => { entry.level = e.target.value; },
+    },
+      el("option", { value: "read", selected: entry.level === "read" }, "Read"),
+      el("option", { value: "change", selected: entry.level === "change", disabled: !entry.canChange }, "Read and change"),
+    );
+    box.append(el("div", { class: "row" },
+      el("span", { class: "path" }, path),
+      select,
+      el("button", { class: "link", onclick: () => { chosen.delete(path); renderChosen(); } }, "Remove"),
+    ));
+  }
+  resize();
+}
+// canChange comes from the server, which checks the choice again on saving.
+function add(path, canChange) {
+  canChange = Boolean(data.can_change && canChange);
+  if (!chosen.has(path)) chosen.set(path, { level: canChange ? "change" : "read", canChange });
+  renderChosen();
+  setStatus("Added " + path + ". Save when you're done.");
+}
+
+function renderBranches() {
+  const filter = document.getElementById("filter").value.trim().toLowerCase();
+  const box = document.getElementById("branches");
+  box.replaceChildren();
+  for (const branch of data.branches) {
+    if (filter && !branch.name.toLowerCase().includes(filter)) continue;
+    const details = el("details", {},
+      el("summary", {}, el("span", { class: "row" },
+        el("span", {}, branch.name),
+        el("button", { class: "link", onclick: (e) => { e.preventDefault(); add(branch.name, branch.can_change); } }, "Add branch"),
+      )),
+    );
+    const repos = el("div", { class: "indent" });
+    for (const repo of branch.repositories) {
+      const path = branch.name + "/" + repo.name;
+      repos.append(el("div", { class: "row" },
+        el("span", { class: "path" }, path),
+        el("button", { class: "link", onclick: () => add(path, repo.can_change) }, "Add"),
+      ));
+    }
+    details.append(repos);
+    box.append(details);
+  }
+  const select = document.getElementById("within");
+  select.replaceChildren();
+  for (const branch of data.branches) {
+    for (const repo of branch.repositories) {
+      const path = branch.name + "/" + repo.name;
+      select.append(el("option", { value: path }, path));
+    }
+  }
+  resize();
+}
+
+async function findFolders() {
+  const query = document.getElementById("query").value.trim();
+  const where = document.getElementById("within").value;
+  const found = document.getElementById("found");
+  if (!query || !where) { setStatus("Type part of a folder name first.", "error"); return; }
+  setStatus("Searching…");
+  try {
+    const result = await callTool("access_find_folders", { within: where, query });
+    found.replaceChildren();
+    if (!result.folders.length) found.append(el("p", { class: "muted" }, "No folders found."));
+    for (const folder of result.folders) {
+      found.append(el("div", { class: "row" },
+        el("span", { class: "path" }, folder.path),
+        el("button", { class: "link", onclick: () => add(folder.path, folder.can_change) }, "Add"),
+      ));
+    }
+    setStatus("");
+  } catch (e) {
+    setStatus(e.message, "error");
+  }
+  resize();
+}
+
+async function save(reset) {
+  const readAll = document.querySelector('input[name="read"]:checked').value === "all";
+  const args = reset ? { reset: true } : {
+    read_everywhere: readAll,
+    locations: [...chosen.entries()].map(([path, entry]) => ({ path, level: entry.level })),
+  };
+  if (!reset && !readAll && !chosen.size) {
+    setStatus("Choose at least one location, or let Claude read everything.", "error");
+    return;
+  }
+  for (const button of document.querySelectorAll(".actions button")) button.disabled = true;
+  setStatus("Saving…");
+  try {
+    const result = await callTool("access_save", args);
+    if (reset) { chosen.clear(); document.querySelector('input[value="all"]').checked = true; renderChosen(); }
+    setStatus("Saved. " + result.summary, "ok");
+    request("ui/update-model-context", {
+      content: [{ type: "text", text: "The user changed your Heretto access in the picker. " + result.summary }],
+    }).catch(() => {});
+  } catch (e) {
+    setStatus(e.message, "error");
+  } finally {
+    for (const button of document.querySelectorAll(".actions button")) button.disabled = false;
+  }
+}
+
+function show(content) {
+  data = content;
+  document.getElementById("allowed").textContent =
+    "Your settings allow: " + describeSide("read", data.allowed.read) + "; " + describeSide("change", data.allowed.change) + ".";
+  chosen.clear();
+  if (data.picks) {
+    for (const location of data.picks.locations) {
+      chosen.set(location.path, { level: location.level, canChange: Boolean(data.can_change && location.can_change) });
+    }
+    document.querySelector(data.picks.read_everywhere ? 'input[value="all"]' : 'input[value="chosen"]').checked = true;
+  }
+  renderChosen();
+  renderBranches();
+}
+
+function applyTheme(context) {
+  if (!context) return;
+  if (context.theme) document.documentElement.dataset.theme = context.theme;
+  const variables = context.styles && context.styles.variables;
+  if (variables) for (const [name, value] of Object.entries(variables)) {
+    if (value) document.documentElement.style.setProperty(name, value);
+  }
+}
+
+let lastHeight = 0;
+function resize() {
+  // The content's own size: the document's would include the frame's height.
+  const box = document.body.getBoundingClientRect();
+  const height = Math.ceil(box.height);
+  if (height !== lastHeight) {
+    lastHeight = height;
+    notify("ui/notifications/size-changed", { width: Math.ceil(box.width), height });
+  }
+}
+
+window.addEventListener("message", (event) => {
+  if (event.source !== window.parent) return;  // only the host speaks to the page
+  const message = event.data;
+  if (!message || message.jsonrpc !== "2.0") return;
+  if (message.id !== undefined && pending.has(message.id) && ("result" in message || "error" in message)) {
+    const waiter = pending.get(message.id);
+    pending.delete(message.id);
+    if ("error" in message) waiter.reject(new Error(message.error.message || "Request failed"));
+    else waiter.resolve(message.result);
+  } else if (message.method === "ui/notifications/tool-result") {
+    const result = message.params || {};
+    if (result.structuredContent && result.structuredContent.branches) show(result.structuredContent);
+    else setStatus((result.content || []).map((c) => c.text || "").join("\n") || "Nothing to show.", "error");
+  } else if (message.method === "ui/notifications/host-context-changed") {
+    applyTheme(message.params);
+  } else if (message.method === "ui/resource-teardown" && message.id !== undefined) {
+    window.parent.postMessage({ jsonrpc: "2.0", id: message.id, result: {} }, "*");
+  }
+});
+
+document.getElementById("filter").addEventListener("input", renderBranches);
+document.getElementById("find").addEventListener("click", findFolders);
+document.getElementById("query").addEventListener("keydown", (e) => { if (e.key === "Enter") findFolders(); });
+document.getElementById("save").addEventListener("click", () => save(false));
+document.getElementById("reset").addEventListener("click", () => save(true));
+new ResizeObserver(resize).observe(document.body);
+
+(async () => {
+  try {
+    const init = await request("ui/initialize", {
+      appInfo: { name: "heretto-access-picker", version: "1.0.0" },
+      appCapabilities: { availableDisplayModes: ["inline"] },
+      protocolVersion: "2026-01-26",
+    });
+    applyTheme(init && init.hostContext);
+  } finally {
+    notify("ui/notifications/initialized", {});
+  }
+})();
+</script>
+</body>
+</html>

@@ -24,6 +24,7 @@ from .policy import (
     Policy,
     PolicyDenied,
     PolicyError,
+    is_within,
     normalize_path,
 )
 
@@ -703,20 +704,26 @@ class HerettoCCMSClient:
 
     # Branch and Release Operations
 
-    async def get_branches(self) -> List[Dict[str, Any]]:
+    async def get_branches(
+        self, policy: Optional[Policy] = None
+    ) -> List[Dict[str, Any]]:
         """Get all branches.
 
         When reads are scoped, only branches and repositories containing
-        readable content are listed.
+        readable content are listed. ``policy`` replaces the client's own, for
+        the access picker, which shows what the administrator's settings allow.
         """
-        decision = await self._authorize("get_branches")
+        policy = policy or self.policy
+        decision = policy.check("get_branches")
+        if not decision.allowed:
+            raise PolicyDenied(decision.reason)
         url = f"{self.settings.api_url}/branches/"
         response = await self._request(decision, "GET", url)
         root = ET.fromstring(response.text)
-        if self.policy.reads_restricted():
+        if policy.reads_restricted():
             for branch in list(root):
                 name = branch.get("name", "")
-                if not name or "/" in name or not self.policy.can_read_under((name,)):
+                if not name or "/" in name or not policy.can_read_under((name,)):
                     root.remove(branch)
                     continue
                 for repo in list(branch):
@@ -724,10 +731,47 @@ class HerettoCCMSClient:
                     if (
                         not repo_name
                         or "/" in repo_name
-                        or not self.policy.can_read_under((name, repo_name))
+                        or not policy.can_read_under((name, repo_name))
                     ):
                         branch.remove(repo)
         return [self._element_to_dict(child) for child in root]
+
+    async def find_folders(
+        self, policy: Policy, within: str, query: str, limit: int = 50
+    ) -> List[str]:
+        """Paths of folders under ``within`` whose names match ``query``, for the
+        access picker. Only folders ``policy`` lets the user read are returned."""
+        _check_query(query)
+        decision = policy.check("search")
+        if not decision.allowed:
+            raise PolicyDenied(decision.reason)
+        folder_path = None if re.search(r"[%\\]", within) else self._try_path(within)
+        if folder_path is None or not policy.can_read_under(folder_path):
+            raise PolicyDenied(f"Not a folder you can choose: {within}")
+        response = await self._request(
+            decision,
+            "POST",
+            self.settings.search_url,
+            headers={"Content-Type": "application/json", "Accept": "application/json"},
+            json_data={
+                "queryString": query,
+                "startOffset": 0,
+                "endOffset": limit,
+                "sort": "FILENAME_ASC",
+                "searchResultType": "FOLDERS_ONLY",
+                "foldersToSearch": {self._search_folder_uri(folder_path): True},
+            },
+        )
+        paths = []
+        for hit in response.json().get("hits") or []:
+            path = self._try_path((hit.get("fileEntity") or {}).get("URI"))
+            if (
+                path is not None
+                and is_within(path, folder_path)
+                and policy.can_read(path)
+            ):
+                paths.append("/".join(path))
+        return paths
 
     async def get_releases(
         self, resource_id: str, include_deprecated: bool = False

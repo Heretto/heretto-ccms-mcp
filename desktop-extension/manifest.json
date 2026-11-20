@@ -4,7 +4,7 @@
   "display_name": "Heretto CCMS",
   "version": "0.1.0",
   "description": "Read, write and review DITA content in Heretto CCMS.",
-  "long_description": "Lets Claude search and read your Heretto CCMS content and, if you allow it, edit, review and publish it. Every change is attributed to a unit of work and committed with a reason, so a reviewer can see what changed and why. Changes are off until you turn them on in these settings.",
+  "long_description": "Lets Claude search and read your Heretto CCMS content and, if you allow it, edit, review and publish it. Every change is attributed to a unit of work and committed with a reason, so a reviewer can see what changed and why. Changes are off until you turn them on in these settings. To choose which branches and folders Claude works in, ask it to \"limit where you can work\".",
   "author": {
     "name": "Heretto"
   },
@@ -77,7 +77,7 @@
     "write_paths": {
       "type": "string",
       "title": "Only change content in these folders",
-      "description": "Optional. Leave empty to allow changes anywhere the account can write. To limit changes, ask Claude for a folder's path (\"What is the path of my sandbox folder?\") and paste it here; separate several with commas.",
+      "description": "Optional. The most Claude may ever change; leave empty to allow anywhere the account can write. You can also narrow this later from the conversation: ask Claude to \"limit where you can work\" and pick folders from a list. Paths look like branch/repository/documents/folder; separate several with commas.",
       "required": false
     },
     "agent_id": {

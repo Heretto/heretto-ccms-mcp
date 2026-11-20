@@ -31,6 +31,7 @@ async def call_tool(server, name, arguments=None) -> types.CallToolResult:
 async def test_lists_all_tools_but_beta_ones_by_default(server):
     tools = await server.handle_list_tools()
     assert {t.name for t in tools} == {
+        "choose_access",
         "get_document",
         "get_document_content",
         "get_document_bundle",

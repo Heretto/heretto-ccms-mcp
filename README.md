@@ -292,6 +292,17 @@ Breaking someone else's lock isn't possible through this server.
 
 By default agents may set `status` only to `draft` or `in_review`, so they can't approve or publish their own work. These are the values stored on the document, which can differ from the labels people see. Status values vary between organizations, so set `[metadata.allowed]` to match yours. Field names are matched case-insensitively.
 
+### Choosing where Claude works: the access picker
+
+In Claude Desktop (and other clients that show [MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps)), a user can narrow the policy themselves. Ask Claude something like "limit where you can work" and it opens a picker in the conversation, listing the branches and repositories the settings allow, with a search for folders by name. The user chooses locations, marks each **Read** or **Read and change**, chooses whether Claude may still read everything else, and saves.
+
+- **It only narrows.** The settings above are the ceiling; the choice is intersected with them. A choice can't grant anything the settings don't, and the picker refuses locations outside them.
+- **The model can't save a choice.** The picker's own tools (`access_find_folders`, `access_save`) are marked app-only, so clients that show MCP Apps hide them from the model. Clients that don't show MCP Apps aren't offered them at all.
+- **It lasts.** The choice is saved in the state folder (`<account-key>.access.json`) and applied at every start, after recovering any interrupted work. "Allow everything my settings allow" removes it. A saved file that can't be read stops the server instead of being ignored; delete it to go back to the settings.
+- **Not mid-work.** Access can't change while a unit of work is open or documents are checked out: finish or pause the work first, so its documents can be released.
+
+In clients without MCP Apps, such as Claude Code, `choose_access` describes the current access, and the settings are the only way to change it.
+
 ## How Agents Make Changes
 
 Writes happen inside a **unit of work**, which the server records and attributes. Until Heretto has a native work id, commits are the record.
@@ -803,6 +814,9 @@ reference, not reuse. finish_work includes this analysis, as impact, for up to 2
 documents the work changed, unless analyze_impact is turned off.
 
 ### Version Control
+
+#### choose_access
+Shows the user the [access picker](#choosing-where-claude-works-the-access-picker) where the client supports it, and returns the current access as text.
 
 #### get_branches
 List all branches in repository.
