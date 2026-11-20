@@ -37,5 +37,6 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install ".[dev]"
-      - run: ruff check src tests
-      - run: black --check src tests dita-plugin
+      - run: ruff check src tests desktop-extension
+      - run: black --check src tests dita-plugin desktop-extension
+      - run: npx --yes @anthropic-ai/mcpb@2.1.2 validate desktop-extension/manifest.json

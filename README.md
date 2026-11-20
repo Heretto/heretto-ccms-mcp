@@ -431,7 +431,9 @@ On Windows, the command is `C:\Users\you\heretto-ccms-mcp\.venv\Scripts\heretto-
 
 ### Claude Desktop
 
-Claude Desktop's configuration file is:
+**The extension (easiest).** Build it with `python desktop-extension/build.py` (needs [uv](https://docs.astral.sh/uv/) and Node), which writes `dist/heretto-ccms-<version>.mcpb`. Users double-click that file, or drag it into **Settings > Extensions**, and fill in a settings form: organization, account and token, whether Claude may make changes (off by default) and in which folders, and whether beta tools are on. Claude Desktop installs Python and the server's dependencies itself; the token is stored by Claude Desktop, not in a file. Settings the form doesn't cover (publishing scenarios, the policy file, locking) can still go in `~/.heretto-ccms-mcp/.env`; the form's values win where both set the same thing.
+
+**By hand.** Claude Desktop's configuration file is:
 
 - macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
 - Windows: `%APPDATA%\Claude\claude_desktop_config.json`

@@ -1,0 +1,116 @@
+{
+  "manifest_version": "0.4",
+  "name": "heretto-ccms",
+  "display_name": "Heretto CCMS",
+  "version": "0.1.0",
+  "description": "Read, write and review DITA content in Heretto CCMS.",
+  "long_description": "Lets Claude search and read your Heretto CCMS content and, if you allow it, edit, review and publish it. Every change is attributed to a unit of work and committed with a reason, so a reviewer can see what changed and why. Changes are off until you turn them on in these settings.",
+  "author": {
+    "name": "Heretto"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Heretto/heretto-ccms-mcp"
+  },
+  "homepage": "https://github.com/Heretto/heretto-ccms-mcp",
+  "support": "https://github.com/Heretto/heretto-ccms-mcp/issues",
+  "server": {
+    "type": "uv",
+    "entry_point": "src/heretto_ccms_mcp/desktop.py",
+    "mcp_config": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--directory",
+        "${__dirname}",
+        "--frozen",
+        "python",
+        "-m",
+        "heretto_ccms_mcp.desktop"
+      ],
+      "env": {
+        "HERETTO_ORG": "${user_config.org}",
+        "HERETTO_BASE_URL": "${user_config.base_url}",
+        "HERETTO_ACCOUNT": "${user_config.account}",
+        "HERETTO_API_TOKEN": "${user_config.api_token}",
+        "DESKTOP_ALLOW_CHANGES": "${user_config.allow_changes}",
+        "HERETTO_WRITE_PATHS": "${user_config.write_paths}",
+        "HERETTO_AGENT_ID": "${user_config.agent_id}",
+        "DESKTOP_BETA_TOOLS": "${user_config.beta_tools}",
+        "HERETTO_STYLE_GUIDE": "${user_config.style_guide}",
+        "HERETTO_UPLOAD_DIRS": "${user_config.upload_dir}"
+      }
+    }
+  },
+  "user_config": {
+    "org": {
+      "type": "string",
+      "title": "Organization",
+      "description": "The first part of your Heretto address: acme in acme.heretto.com.",
+      "required": true
+    },
+    "base_url": {
+      "type": "string",
+      "title": "Heretto address",
+      "description": "Optional. Only needed if your Heretto address isn't https://<organization>.heretto.com; paste the address you sign in at, such as https://docs.example.com.",
+      "required": false
+    },
+    "account": {
+      "type": "string",
+      "title": "Account email",
+      "description": "The Heretto account Claude works as. Your administrator may give you an account just for Claude.",
+      "required": true
+    },
+    "api_token": {
+      "type": "string",
+      "title": "API token",
+      "description": "The account's API token. In Heretto, open your profile and create a token.",
+      "sensitive": true,
+      "required": true
+    },
+    "allow_changes": {
+      "type": "boolean",
+      "title": "Allow changes",
+      "description": "Off: Claude can only read. On: Claude can also edit, review and create content, and each change is recorded with a reason.",
+      "default": false
+    },
+    "write_paths": {
+      "type": "string",
+      "title": "Only change content in these folders",
+      "description": "Optional. Leave empty to allow changes anywhere the account can write. To limit changes, ask Claude for a folder's path (\"What is the path of my sandbox folder?\") and paste it here; separate several with commas.",
+      "required": false
+    },
+    "agent_id": {
+      "type": "string",
+      "title": "Name recorded on changes",
+      "description": "A short name recorded on every change Claude makes (letters, digits, . _ @ -).",
+      "default": "claude-desktop"
+    },
+    "beta_tools": {
+      "type": "boolean",
+      "title": "Turn on beta features",
+      "description": "Impact analysis, pausing work, and review comments and suggestions. These are still being tested.",
+      "default": false
+    },
+    "style_guide": {
+      "type": "file",
+      "title": "Style guide",
+      "description": "Optional. Your house style guide (a Markdown or text file). Claude reads it before writing or reviewing.",
+      "required": false
+    },
+    "upload_dir": {
+      "type": "directory",
+      "title": "Images folder",
+      "description": "Optional. A folder of images and PDFs Claude may upload to Heretto.",
+      "required": false
+    }
+  },
+  "compatibility": {
+    "platforms": ["darwin", "win32"],
+    "runtimes": {
+      "python": ">=3.11"
+    }
+  },
+  "keywords": ["heretto", "dita", "ccms", "documentation"],
+  "license": "MIT"
+}

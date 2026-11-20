@@ -408,6 +408,6 @@ Open an issue at [github.com/Heretto/heretto-ccms-mcp/issues](https://github.com
 - **The work's audit log,** `~/.heretto-ccms-mcp/work/<work-id>.jsonl`.
 - **The server's error output:** the terminal output from [Troubleshooting](#claude-has-no-heretto-tools-or-the-server-shows-as-failed), or Claude Desktop's log.
 
-Issues are public. Audit logs and reports contain document IDs, paths and Claude's reasons; remove anything you can't share. Never post your token.
+Everyone with access to the repository can read issues. Audit logs and reports contain document IDs, paths and Claude's reasons; remove anything you can't share. Never post your token.
 
 To report a security problem, don't open an issue: follow [`SECURITY.md`](SECURITY.md#reporting-a-problem).
