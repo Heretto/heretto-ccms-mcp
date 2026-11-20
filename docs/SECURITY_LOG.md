@@ -4,6 +4,40 @@ A record of each security scan of this server, run by following [`SECURITY_SCAN.
 
 To report a vulnerability, see [`SECURITY.md`](SECURITY.md#reporting-a-problem).
 
+## 2026-11-20
+
+- **Scanned:** the code after release 0.1.0: atomic edits and handles, review operations, uploads, publishing, style rules, backoff, tool switches, pausing and resuming work, and impact analysis.
+- **Areas:** the same seven as before, one independent reviewer each, plus an independent documentation review.
+- **Method:** as before. Each finding was reproduced again before it was fixed, and each fix started with a failing test. Guarantees the suite didn't protect were proven by breaking the code, and now each has a test that fails if it breaks.
+- **Found:** no critical, 2 high, 13 medium, about 20 low, and 12 guarantees no test protected.
+- **Dependencies:** `pip-audit` found no known vulnerabilities in a fresh install. The minimum versions of `mcp`, `lxml` and `pydantic` were raised past releases with known vulnerabilities.
+
+### Fixed
+
+| Severity | Issue |
+|---|---|
+| High | Publish output could include content from outside the readable scope: downloading it is now refused while content reads are limited by path |
+| High | A file parameter of a publishing scenario could name a file the agent couldn't read |
+| Medium | Review actions turned off as tools were still available through `edit_document`, and `finish_work` ran impact analysis while it was turned off |
+| Medium | New documents and uploads could carry review markup and draft comments in someone else's name |
+| Medium | The draft-comment check could be misled by CDATA, quoting and nesting, and didn't notice some changes to someone else's comment |
+| Medium | Resolving a suggestion or a draft comment wasn't confined to the declared scope |
+| Medium | An XPath search kept running after its time limit, and enough of them could stall later searches |
+| Medium | Replacing every match in a large document took time that grew with the cube of its size, blocking the server |
+| Medium | Resuming paused work could miss a change someone made between our last write and the pause, or while the server was down |
+| Medium | Publish output was unpacked with default permissions, without a limit on the number of files, and not all at once |
+| Medium | The DITA review gate could be switched off by a file in the agent's working folder, and treated malformed settings as permission |
+| Medium | Twelve guarantees, including scope checks on six operations, protection of colleagues' changes from five operations, serialized edits and publishing read checks, had no test that would fail if they broke |
+| Low | A restart could grow the list of paused work past its limit; commits recovery finalized or abandoned weren't recorded with the work |
+| Low | The journal was read before the single-instance lock was taken |
+| Low | A lock request that never reached Heretto was recorded as a lock this agent held |
+| Low | A FIFO in an upload folder could hang the server; uploads were read on the event loop |
+| Low | XPath results weren't clipped like other reads; `list_reviews` reads weren't in the audit log |
+| Low | Text edits could turn a carriage return into a line feed; edits could nest a document too deeply to read again; a moved element identical to another could keep its handle |
+| Low | Publishing scenario IDs accepted non-ASCII digits that failed after startup; a switched-off tool's error depended on its arguments |
+| Low | The agent test harness left env files holding a live token after each run; a test contained a real person's address |
+| Low | Documentation overstated or misstated several behaviours |
+
 ## 2026-11-03
 
 - **Scanned:** the pre-release code; all fixes are in release 0.1.0.
