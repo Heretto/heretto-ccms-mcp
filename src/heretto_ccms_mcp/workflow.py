@@ -41,6 +41,7 @@ from .editing import (
     suggest,
 )
 from .files import is_text, stored_type
+from .impact import MAX_DOCUMENTS, analyze_impact
 from .locks import Lock, LockKind, classify
 from .policy import PolicyConfig, PolicyDenied, PolicyError
 from .reviews import check_anchors, check_draft_comments, open_reviews
@@ -65,6 +66,8 @@ LOCK_CONFIRM_DELAY = 0.5  # seconds between confirmation reads
 MISSING_COMMIT_STATUSES = {404, 410}
 UNCERTAIN_COMMIT_STATUSES = {400, 409, 500}
 RECOVERY_ATTEMPTS = 3
+MAX_SUSPENDED = 20
+MAX_NOTE = 4000
 METADATA_FIELD = re.compile(r"[A-Za-z_][\w.:-]*")
 ATTRIBUTE_NAME = re.compile(r"^[A-Za-z_][\w.-]*(:[A-Za-z_][\w.-]*)?$")
 # Characters of content returned to the agent at once.
@@ -262,7 +265,8 @@ class WorkManager:
         if self._work or self.state.work:
             active = (self._work or self.state.work).get("title")
             raise WorkError(
-                f"Work {active!r} is already active; call finish_work first"
+                f"Work {active!r} is already active; call finish_work, or "
+                "suspend_work to pause it"
             )
         title = single_line(title, "title")
         if not title:
@@ -357,6 +361,7 @@ class WorkManager:
                 "restart"
             )
         reviews_open, unchecked = await self._open_reviews(work["documents_changed"])
+        impact = await self._impact(work["documents_changed"])
         report = {
             "work_id": work["id"],
             "title": work["title"],
@@ -369,6 +374,7 @@ class WorkManager:
             "open_reviews": reviews_open,
             "open_reviews_unchecked": unchecked,
             "scopes": work.get("scopes", []),
+            "impact": impact,
             **({"warning": warning} if warning else {}),
         }
         self._audit("finish_work", summary=summary, report=report)
@@ -376,6 +382,164 @@ class WorkManager:
         self._work = None
         self.state.set_work(None)
         return report
+
+    @_serialized
+    async def suspend_work(self, note: str) -> dict:
+        """Pause the active work: commit, release every lock, keep a resume note."""
+        work = self._require_work()
+        if not isinstance(note, str) or not note.strip() or len(note) > MAX_NOTE:
+            raise ContentError(
+                f"A note of at most {MAX_NOTE} characters is required: what's done "
+                "and what's next"
+            )
+        if len(self.state.suspended) >= MAX_SUSPENDED:
+            raise WorkError(
+                f"{MAX_SUSPENDED} units of work are already suspended; resume and "
+                "finish some first"
+            )
+        if self._change:
+            await self._commit_change()
+        warning = None
+        still_open = await self._retry_pending_commits()
+        for document_id in list(self.state.locks):
+            if not await self._release_quietly(document_id, always=True):
+                warning = (
+                    "Some locks could not be released; they are retried on restart"
+                )
+        if still_open:
+            warning = (
+                "A commit is still open, so the locks protecting its change are kept; "
+                "they are released once it is finalized"
+            )
+        entry = {
+            **work,
+            "note": note.strip(),
+            "suspended_at": now(),
+            "interrupted": False,
+            "checksums": await self._checksums(work["documents_changed"]),
+        }
+        self._audit("suspend_work", note=entry["note"])
+        self.state.suspend(entry)
+        self._work = None
+        self._scopes = {}
+        return {
+            "work_id": work["id"],
+            "title": work["title"],
+            "suspended": True,
+            **({"warning": warning} if warning else {}),
+        }
+
+    @_serialized
+    async def list_work(self) -> dict:
+        work = self._work
+        return {
+            "active": (
+                {
+                    "work_id": work["id"],
+                    "title": work["title"],
+                    "kind": work["kind"],
+                    "ticket": work["ticket"],
+                    "started_at": work["started_at"],
+                }
+                if work
+                else None
+            ),
+            "suspended": [
+                {
+                    "work_id": w["id"],
+                    "title": w.get("title"),
+                    "kind": w.get("kind"),
+                    "ticket": w.get("ticket"),
+                    "note": w.get("note"),
+                    "started_at": w.get("started_at"),
+                    "suspended_at": w.get("suspended_at"),
+                    "interrupted": bool(w.get("interrupted")),
+                    "documents_changed": len(w.get("documents_changed", [])),
+                }
+                for w in self.state.suspended
+            ],
+        }
+
+    @_serialized
+    async def resume_work(self, work_id: str) -> dict:
+        """Make suspended work active again and say what changed meanwhile."""
+        if self._work or self.state.work:
+            active = (self._work or self.state.work).get("title")
+            raise WorkError(
+                f"Work {active!r} is already active; finish or suspend it first"
+            )
+        entry = next((w for w in self.state.suspended if w["id"] == work_id), None)
+        if entry is None:
+            raise WorkError(f"No suspended work {work_id!r}; see list_work")
+        changed, unavailable = [], []
+        for document_id, before in (entry.get("checksums") or {}).items():
+            try:
+                info = await self.client.get_document_info(document_id)
+            except Exception:
+                unavailable.append({"document_id": document_id})
+                continue
+            if _flat_metadata(info).get("normalized-checksum") != before or not before:
+                changed.append(
+                    {
+                        "document_id": document_id,
+                        "path": (info.get("xmldb-uri") or {}).get("_text"),
+                    }
+                )
+        work = {
+            k: v
+            for k, v in entry.items()
+            if k not in ("note", "suspended_at", "interrupted", "checksums")
+        }
+        work.setdefault("scopes", [])
+        self.state.resume(work_id, work)
+        self._work = work
+        self._scopes = {}
+        self._audit(
+            "resume_work",
+            changed_while_paused=[d["document_id"] for d in changed],
+            unavailable=[d["document_id"] for d in unavailable],
+        )
+        return {
+            "work_id": work["id"],
+            "title": work["title"],
+            "kind": work.get("kind"),
+            "ticket": work.get("ticket"),
+            "note": entry.get("note"),
+            "interrupted": bool(entry.get("interrupted")),
+            "commits": work.get("commits", []),
+            "documents_changed": work.get("documents_changed", []),
+            "changed_while_paused": changed,
+            "unavailable": unavailable,
+            "advice": (
+                "Someone else changed these documents while the work was paused: "
+                "read them again before editing"
+                if changed
+                else "Nothing this work changed was changed by anyone else"
+            ),
+        }
+
+    async def _checksums(self, document_ids: list[str]) -> dict:
+        """Each document's content checksum now, or None if it can't be read."""
+        checksums = {}
+        for document_id in document_ids:
+            try:
+                info = await self.client.get_document_info(document_id)
+                checksums[document_id] = _flat_metadata(info).get("normalized-checksum")
+            except Exception as e:
+                logger.warning(f"Could not read the checksum of {document_id}: {e}")
+                checksums[document_id] = None
+        return checksums
+
+    async def _impact(self, document_ids: list[str]) -> dict:
+        """What links to the changed documents, for the reviewer to consider."""
+        try:
+            impact = await analyze_impact(self.client, document_ids[:MAX_DOCUMENTS])
+        except Exception as e:
+            logger.warning(f"Impact analysis failed: {e}")
+            return {"unchecked": True}
+        if len(document_ids) > MAX_DOCUMENTS:
+            impact["truncated"] = True
+        return impact
 
     async def _open_reviews(self, document_ids: list[str]) -> tuple[list, list]:
         """What's undecided in these documents, and the ones that couldn't be
@@ -1588,10 +1752,21 @@ class WorkManager:
                 logger.warning(f"Could not release lock on {document_id}: {e}")
         work = self.state.work
         if work:
+            # Interrupted work stays resumable, with what it had changed.
             self.state.audit(
                 work["id"], {"event": "interrupted", "recovered_at": now()}
             )
-            self.state.set_work(None)
+            self.state.suspend(
+                {
+                    **work,
+                    "note": None,
+                    "suspended_at": now(),
+                    "interrupted": True,
+                    "checksums": await self._checksums(
+                        work.get("documents_changed") or []
+                    ),
+                }
+            )
         return {
             "commits_finalized": finalized,
             "commits_abandoned": abandoned,

@@ -13,8 +13,8 @@ This is the MCP-side plan. Many items stand in for platform capabilities on the 
 - [x] **Protect attribute suggestions and split markers on every write.** Writes now keep, list and validate `ezd-review-change` attribute changes and `ct-split` markers, read with an XML parser.
 - [x] **Atomic edits** (`edit_document`): read by handle (`read_document`) or query (`find_in_document`), optionally confine to targets, edit with atomic operations, tracked or not, as one commit. Shipped. → [Atomic edits](#5-atomic-edits-and-collaborative-editing)
 - [ ] **Diff report on every content write:** what changed, what was removed, and changes to text and punctuation, compared with the checked-out copy. Returned to the agent and recorded for the reviewer.
-- [ ] **Pause and resume work** (`suspend_work`, `list_work`, `resume_work`), including surviving a restart. → [Continuity](#1-pausing-and-resuming-work)
-- [ ] **Impact analysis, step 1:** `analyze_impact`, covering the documents a change affects through reuse, links and maps. Also add it to the `finish_work` report. → [Impact](#3-impact-analysis)
+- [x] **Pause and resume work** (`suspend_work`, `list_work`, `resume_work`), including surviving a restart. → [Continuity](#1-pausing-and-resuming-work)
+- [x] **Impact analysis, step 1:** `analyze_impact`, covering the documents a change affects through reuse, links and maps. Also add it to the `finish_work` report. → [Impact](#3-impact-analysis)
 
 ### Next **[needs planning]**
 - [ ] **Content model facade** (`ContentModel`): validation, plus what elements, attributes and values are allowed where, and element templates. One interface, backed by DTDs now and by Heretto's schema system later. → [Content model](#4-content-model-and-validation-facade)
@@ -36,6 +36,8 @@ This is the MCP-side plan. Many items stand in for platform capabilities on the 
 ## 1. Pausing and resuming work
 
 **The problem.** One agent can have only one active unit of work. If it has to switch to something else, it can either `finish_work` (which closes work that isn't really done) or abandon it. And a restart currently marks active work as interrupted and closes it.
+
+**Status: shipped.** As proposed, with these answers to the open questions: suspended work doesn't expire (up to 20 can be kept); only the agent account that suspended it can resume it; the note is the agent's, and the audit log keeps the full record. Changes by others are detected by content checksum, so metadata-only changes aren't reported.
 
 **Proposal.**
 - **`suspend_work(note)`:**
@@ -126,6 +128,9 @@ Two different questions:
 - This is mostly agent-driven today. The tool's value is consistency and one place to improve over time, for example swapping in semantic search when it ships.
 
 **B. "I changed this document; what else might be affected?"** (ripple)
+
+**Status: shipped** as `analyze_impact` and the `impact` section of the `finish_work` report. The inbound-links response gives the targeted element (`link-target`) but not the link type, so each linking document is read and classified (reuse, map, reference). Depth is 1 by default, at most 3, and at most 50 documents are reported. Not built: lock state per impacted document, and protected-status checks (writable reflects the policy's scopes only).
+
 - This is deterministic from the link graph. **`analyze_impact(document_ids, depth)`** returns:
   - **reuse** (where `conref` and keys pull this content into other documents, so the change appears there too);
   - **references** (`xref`s pointing at changed or removed elements);

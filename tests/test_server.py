@@ -28,7 +28,7 @@ async def call_tool(server, name, arguments=None) -> types.CallToolResult:
 # Tool listing
 
 
-async def test_lists_all_tools(server):
+async def test_lists_all_tools_but_beta_ones_by_default(server):
     tools = await server.handle_list_tools()
     assert {t.name for t in tools} == {
         "get_document",
@@ -39,10 +39,6 @@ async def test_lists_all_tools(server):
         "find_in_document",
         "declare_scope",
         "edit_document",
-        "suggest_change",
-        "add_draft_comment",
-        "resolve_draft_comment",
-        "resolve_suggestion",
         "get_folder",
         "get_lock",
         "get_dependencies",
@@ -62,6 +58,13 @@ async def test_lists_all_tools(server):
         "update_document_content",
         "update_metadata",
     }
+
+
+async def test_beta_tools_are_listed_once_turned_on(server, settings):
+    settings.heretto_enable_tools = ",".join(sorted(server.BETA_TOOLS))
+    settings.heretto_publish_scenarios = "500009"
+    names = {t.name for t in await server.handle_list_tools()}
+    assert server.BETA_TOOLS <= names
 
 
 async def test_raw_lock_and_commit_tools_are_not_exposed(server):

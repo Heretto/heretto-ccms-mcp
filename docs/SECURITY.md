@@ -54,7 +54,7 @@ So:
 - **Unfinalized changes stay protected:** each lock records every commit with a write to that document that isn't finalized yet. Until all of them are finalized (by `finish_work` or recovery), the lock is kept, so nobody edits a change that has no revision yet. A write that fails without a clear refusal may have landed, so it counts too. Other locks are released normally.
   - A lock is journaled before it is requested, so an interrupted request can't leave a lock nobody releases.
 - **Provenance:** every write needs a reason, which becomes the commit message, followed by server-added provenance lines (`Work-Id`, `Agent`, `Accountable-User`, …) that agents can't forge.
-- **Crash recovery:** a journal lets a restarted server finalize commits that were left open, then release locks. A commit Heretto reports missing, or still refuses after three starts, is abandoned and reported.
+- **Crash recovery:** a journal lets a restarted server finalize commits that were left open, then release locks. A commit Heretto reports missing, or still refuses after three starts, is abandoned and reported. Work that was active is then suspended, not closed, so it can be resumed.
 - **Audit log:** a per-work log records writes, blocked documents, validation problems, and successful reads during the work.
 - **One operation at a time:** unit-of-work and write operations are serialized, so concurrent calls can't race on locks, commits or the journal. Read tools may run alongside them.
 

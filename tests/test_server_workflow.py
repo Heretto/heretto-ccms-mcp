@@ -36,6 +36,7 @@ async def tools(monkeypatch, settings, fake, tmp_path):
         agent_id="docs-bot",
         client_info=lambda: "claude-code/2.1",
     )
+    settings.heretto_enable_tools = ",".join(sorted(server_module.BETA_TOOLS))
     monkeypatch.setattr(server_module, "client", ccms)
     monkeypatch.setattr(server_module, "settings", settings)
     monkeypatch.setattr(server_module, "manager", work)
@@ -1195,3 +1196,38 @@ async def test_a_reviewer_can_suggest_and_comment_in_one_call(tools, fake):
         b":ct-ins:" in fake.docs[doc].content and b":ct-del:" in fake.docs[doc].content
     )
     assert b"three" in fake.docs[doc].content and b"five" in fake.docs[doc].content
+
+
+async def test_suspend_list_and_resume_through_the_tools(tools, fake):
+    folder = fake.add_folder()
+    doc = fake.add_doc(folder, "notes.md", content=b"one", mime_type="text/markdown")
+    work = await tools("begin_work", title="Paused work", intent="Test pausing")
+    await tools("update_document_content", document_id=doc, content="two", reason="r")
+    paused = await tools("suspend_work", note="Next: update b.dita")
+    assert paused["suspended"] is True
+
+    listed = await tools("list_work")
+    assert listed["active"] is None
+    assert listed["suspended"][0]["note"] == "Next: update b.dita"
+
+    resumed = await tools("resume_work", work_id=work["work_id"])
+    assert resumed["changed_while_paused"] == []
+    assert (await tools("current_work"))["work_id"] == work["work_id"]
+
+
+async def test_resume_work_checks_the_work_id(tools):
+    result = await tools("resume_work", work_id="../x")
+    assert "Invalid arguments" in result["error"]
+
+
+async def test_analyze_impact_through_the_tool(tools, fake):
+    folder = fake.add_folder()
+    target = fake.add_doc(folder, "t.dita", content=b'<topic id="t"/>')
+    source = fake.add_doc(
+        folder, "s.dita", content=b'<topic><p conref="t.dita#t"/></topic>'
+    )
+    fake.link(source, target, "t")
+    result = await tools("analyze_impact", document_ids=[target])
+    assert result["impacted"][0]["kinds"] == ["reuse"]
+    too_deep = await tools("analyze_impact", document_ids=[target], depth=9)
+    assert "Invalid arguments" in too_deep["error"]

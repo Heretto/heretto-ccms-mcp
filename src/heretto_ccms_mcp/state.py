@@ -41,6 +41,14 @@ def _valid_lock(entry: Any) -> bool:
     return isinstance(commits, list) and all(isinstance(c, str) for c in commits)
 
 
+def _valid_work(entry: Any) -> bool:
+    return (
+        isinstance(entry, dict)
+        and isinstance(entry.get("id"), str)
+        and bool(WORK_ID.fullmatch(entry["id"]))
+    )
+
+
 def account_key(base_url: str, account: str) -> str:
     """A file-name-safe key for one account on one Heretto instance."""
     raw = f"{base_url.rstrip('/').lower()}|{account.lower()}"
@@ -63,6 +71,8 @@ class AgentState:
         self.open_commits: list[str] = []
         self.locks: dict[str, dict] = {}
         self.work: Optional[dict] = None
+        # Paused units of work, oldest first, each with its resume note.
+        self.suspended: list[dict] = []
         # commit id -> startups at which finalizing it failed
         self.finalize_failures: dict[str, int] = {}
         if self._path.exists():
@@ -74,6 +84,7 @@ class AgentState:
             open_commits = data.get("open_commits", [])
             locks = data.get("locks", {})
             work = data.get("work")
+            suspended = data.get("suspended", [])
             failures = data.get("finalize_failures", {})
             if not (
                 isinstance(open_commits, list)
@@ -86,6 +97,8 @@ class AgentState:
                     and isinstance(work.get("id"), str)
                     and WORK_ID.fullmatch(work["id"])
                 )
+                and isinstance(suspended, list)
+                and all(_valid_work(entry) for entry in suspended)
                 and isinstance(failures, dict)
                 and all(isinstance(n, int) for n in failures.values())
             ):
@@ -99,6 +112,7 @@ class AgentState:
                 "start."
             ) from None
         self.open_commits, self.locks, self.work = open_commits, locks, work
+        self.suspended = suspended
         self.finalize_failures = failures
 
     def acquire_instance_lock(self) -> None:
@@ -125,6 +139,7 @@ class AgentState:
                     "open_commits": self.open_commits,
                     "locks": self.locks,
                     "work": self.work,
+                    "suspended": self.suspended,
                     "finalize_failures": self.finalize_failures,
                 },
                 f,
@@ -165,6 +180,18 @@ class AgentState:
             self._save()
 
     def set_work(self, work: Optional[dict]) -> None:
+        self.work = work
+        self._save()
+
+    def suspend(self, entry: dict) -> None:
+        """Move the active work, as ``entry``, to the suspended list."""
+        self.suspended.append(entry)
+        self.work = None
+        self._save()
+
+    def resume(self, work_id: str, work: dict) -> None:
+        """Make suspended work ``work_id`` active again, as ``work``."""
+        self.suspended = [w for w in self.suspended if w["id"] != work_id]
         self.work = work
         self._save()
 

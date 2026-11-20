@@ -26,6 +26,7 @@ from .config import get_settings, policy_config
 from .documents import READ_LIMIT, Documents
 from .editing import DISPOSITIONS, MAX_OPERATIONS, POSITIONS
 from .files import check_file, image_type, read_upload, text_type
+from .impact import analyze_impact
 from .locks import LockKind, classify
 from .policy import OPERATIONS, Access, PolicyDenied, PolicyError, build_policy
 from .reviews import draft_comments, reviews
@@ -56,12 +57,16 @@ TOOL_OPERATIONS = {
     "begin_work": "open_commit",
     "current_work": "open_commit",
     "finish_work": "open_commit",
+    "suspend_work": "open_commit",
+    "list_work": "open_commit",
+    "resume_work": "open_commit",
     "begin_change": "open_commit",
     "commit_change": "open_commit",
     "checkout_document": "add_lock",
     "release_document": "remove_lock",
     "list_reviews": "get_document_content",
     "read_document": "get_document_content",
+    "analyze_impact": "get_inbound_links",
     "find_in_document": "get_document_content",
     "declare_scope": "update_document_content",
     "edit_document": "update_document_content",
@@ -96,11 +101,61 @@ LOCAL_TOOLS = {"get_style_rules"}
 
 READ_TOOLS = {
     name for name, spec in OPERATIONS.items() if spec.level == Access.READ
-} | {"read_document", "find_in_document"}
+} | {"read_document", "find_in_document", "analyze_impact"}
+
+
+# Tools still in beta: off unless the administrator names them in
+# HERETTO_ENABLE_TOOLS.
+BETA_TOOLS: set[str] = {
+    "analyze_impact",
+    "suspend_work",
+    "list_work",
+    "resume_work",
+    "suggest_change",
+    "add_draft_comment",
+    "resolve_draft_comment",
+    "resolve_suggestion",
+    *PUBLISH_TOOLS,
+}
 
 
 def _operation(tool: str) -> str:
     return TOOL_OPERATIONS.get(tool, tool)
+
+
+def check_tool_switches(loaded) -> tuple[set[str], set[str]]:
+    """The tools HERETTO_ENABLE_TOOLS turns on and HERETTO_DISABLE_TOOLS turns off.
+
+    Unknown names and set-but-empty values are refused, so a typo can't leave a
+    tool on that was meant to be off.
+    """
+    known = {tool.name for tool in TOOLS}
+    switches = []
+    for variable in ("enable_tools", "disable_tools"):
+        value = getattr(loaded, f"heretto_{variable}")
+        names = {n.strip() for n in (value or "").split(",") if n.strip()}
+        if value is not None and not names:
+            raise ValueError(f"HERETTO_{variable.upper()} is set but empty")
+        if unknown := sorted(names - known):
+            raise ValueError(
+                f"HERETTO_{variable.upper()} names unknown tool(s) {unknown}; "
+                f"valid: {sorted(known)}"
+            )
+        switches.append(names)
+    return switches[0], switches[1]
+
+
+def _switched_off(name: str) -> str | None:
+    """Why a tool is switched off by HERETTO_*_TOOLS, or None if it's on."""
+    enabled, disabled = check_tool_switches(settings)
+    if name in disabled:
+        return f"'{name}' is turned off by the administrator (HERETTO_DISABLE_TOOLS)"
+    if name in BETA_TOOLS and name not in enabled:
+        return (
+            f"'{name}' is a beta tool and isn't turned on; the administrator "
+            "turns it on with HERETTO_ENABLE_TOOLS"
+        )
+    return None
 
 
 async def initialize():
@@ -113,6 +168,7 @@ async def initialize():
     if client is not None:
         return
     loaded = get_settings()
+    check_tool_switches(loaded)
     config = policy_config(loaded)
     workflow_settings = build_workflow_settings(config)
     ccms = HerettoCCMSClient(loaded)
@@ -217,6 +273,50 @@ TOOLS: list[types.Tool] = [
                 },
             },
             "required": ["summary"],
+        },
+    ),
+    types.Tool(
+        name="suspend_work",
+        description=(
+            "Pause the active unit of work to do something else. Commits any open "
+            "change, releases every lock you hold, and keeps the work with your "
+            "note so you or a later session can resume it. Work that a restart "
+            "interrupts is suspended the same way."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "note": {
+                    "type": "string",
+                    "maxLength": 4000,
+                    "description": "What's done and what's next, for whoever resumes",
+                },
+            },
+            "required": ["note"],
+        },
+    ),
+    types.Tool(
+        name="list_work",
+        description="List the active unit of work and suspended ones, with their notes",
+        inputSchema={"type": "object", "properties": {}},
+    ),
+    types.Tool(
+        name="resume_work",
+        description=(
+            "Make a suspended unit of work active again. Says which documents it "
+            "changed were changed by someone else while it was paused: read those "
+            "again before editing them."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "work_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,63}$",
+                    "description": "The work_id from list_work",
+                },
+            },
+            "required": ["work_id"],
         },
     ),
     types.Tool(
@@ -1023,6 +1123,40 @@ TOOLS: list[types.Tool] = [
             "required": ["resource_id"],
         },
     ),
+    types.Tool(
+        name="analyze_impact",
+        description=(
+            "Before or after changing documents, find what else the change affects: "
+            "documents that reuse their content (conref, so the change appears "
+            "there too), maps that include them, and documents that cross-reference "
+            "them. Reports links to elements that no longer exist, which break on "
+            "publish, and whether you may change each impacted document. "
+            "finish_work includes this for every document you changed."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "document_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "description": "The documents changed, or about to be",
+                },
+                "depth": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3,
+                    "default": 1,
+                    "description": (
+                        "How many links out to follow: 1 is what links to these "
+                        "documents directly, 2 adds what links to those, and so on"
+                    ),
+                },
+            },
+            "required": ["document_ids"],
+        },
+    ),
     # Branch and Release Tools
     types.Tool(
         name="get_branches",
@@ -1290,6 +1424,7 @@ async def handle_list_tools() -> list[types.Tool]:
         )
         and (tool.name not in UPLOAD_TOOLS or settings.upload_dirs)
         and (tool.name not in PUBLISH_TOOLS or settings.publish_scenarios)
+        and not _switched_off(tool.name)
     ]
 
 
@@ -1331,6 +1466,8 @@ async def handle_call_tool(
     await initialize()
     _remember_client()
     try:
+        if off := _switched_off(name):
+            raise PolicyDenied(off)
         if name not in LOCAL_TOOLS and not client.policy.possible(_operation(name)):
             raise PolicyDenied(f"Policy does not allow '{name}'")
         if name in PUBLISH_TOOLS and not settings.publish_scenarios:
@@ -1678,6 +1815,15 @@ async def _dispatch(
     elif name == "finish_work":
         return _json(await _require_manager().finish_work(arguments["summary"]))
 
+    elif name == "suspend_work":
+        return _json(await _require_manager().suspend_work(arguments["note"]))
+
+    elif name == "list_work":
+        return _json(await _require_manager().list_work())
+
+    elif name == "resume_work":
+        return _json(await _require_manager().resume_work(arguments["work_id"]))
+
     elif name == "begin_change":
         return _json(await _require_manager().begin_change(arguments["reason"]))
 
@@ -1805,6 +1951,13 @@ async def _dispatch(
     elif name == "get_inbound_links":
         return _json(await client.get_inbound_links(arguments["resource_id"]))
 
+    elif name == "analyze_impact":
+        return _json(
+            await analyze_impact(
+                client, arguments["document_ids"], arguments.get("depth", 1)
+            )
+        )
+
     # Branch and Release Tools
     elif name == "get_branches":
         return _json(await client.get_branches())
@@ -1895,7 +2048,9 @@ MAKING CHANGES (when writes are allowed):
    one suggestion; add_draft_comment leaves a review note and
    resolve_draft_comment marks one completed or rejected once handled.
 7. finish_work when done. It releases your locks and returns the report the
-   reviewer will see. Always call it, even if you stop early.
+   reviewer will see. Always call it, even if you stop early. To pause
+   unfinished work instead, call suspend_work with a note, if it's available;
+   list_work and resume_work pick it up later.
 
 LOCKED DOCUMENTS:
 A write or checkout may return status "blocked" (someone else holds the lock or

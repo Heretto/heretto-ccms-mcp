@@ -11,6 +11,7 @@ This MCP server provides comprehensive access to Heretto CCMS functionality:
 ### Units of Work
 - **begin_work** / **finish_work** - Start a unit of work (like a pull request being assembled) and finish it with a report for the reviewer
 - **current_work** - Commits, changed documents, skipped documents and locks so far
+- **suspend_work** / **list_work** / **resume_work** - Pause unfinished work with a note, list paused work, and pick it up again
 - **begin_change** / **commit_change** - Group edits that must land in one commit
 - **checkout_document** / **release_document** - Lock a document for editing and get its content
 
@@ -44,6 +45,7 @@ Review actions are also `edit_document` operations (`comment`, `resolve_comment`
 ### Link Analysis
 - **get_dependencies** - Find resources this document depends on
 - **get_inbound_links** - Find resources that link to this document (where used)
+- **analyze_impact** - What else a change affects: documents that reuse the content, maps that include it, cross-references, and links to elements that no longer exist
 
 ### Version Control
 - **get_branches** - List all branches
@@ -98,7 +100,28 @@ HERETTO_BASE_URL=https://custom.heretto.com  # https only; default: https://{HER
 HERETTO_UPLOAD_DIRS=/abs/path/to/assets      # folders upload_file may read; default: none
 HERETTO_STYLE_GUIDE=/abs/path/style-guide.md # house style for get_style_rules; default: none
 HERETTO_PUBLISH_SCENARIOS=500009             # publishing scenario IDs agents may run; default: none
+HERETTO_ENABLE_TOOLS=analyze_impact         # beta tools to turn on; default: none
+HERETTO_DISABLE_TOOLS=publish,create_folder  # tools to turn off; default: none
 TIMEOUT=30                                   # HTTP timeout, seconds
+```
+
+### Turning tools on and off
+
+`HERETTO_DISABLE_TOOLS` takes tool names, such as `edit_document` or `publish`. A turned-off tool isn't listed, and a call to it is refused. Beta tools are off until they're named in `HERETTO_ENABLE_TOOLS`. Neither switch can give an agent anything the [safety policy](#safety-policy) refuses, and a tool named in both stays off. An unknown tool name stops the server, so a typo can't leave a tool on that was meant to be off.
+
+These tools are in beta and off by default:
+
+| Tools | Notes |
+|---|---|
+| `suggest_change`, `add_draft_comment`, `resolve_draft_comment`, `resolve_suggestion` | Review tools. The DITA plugin's review skill needs them. |
+| `suspend_work`, `list_work`, `resume_work` | Pausing work. Even when they're off, a restart suspends active work rather than closing it. |
+| `analyze_impact` | Even when it's off, the `finish_work` report includes the impact of the work. |
+| `list_publishing_scenarios`, `publish`, `get_publish_job`, `download_publish_output` | Also need `HERETTO_PUBLISH_SCENARIOS`. |
+
+To turn them all on:
+
+```env
+HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,resolve_suggestion,suspend_work,list_work,resume_work,analyze_impact,list_publishing_scenarios,publish,get_publish_job,download_publish_output
 ```
 
 ### Getting Your API Token
@@ -207,6 +230,8 @@ Writes happen inside a **unit of work**, which the server records and attributes
    - If someone else holds the lock, or the document is being edited live (a collaborative lock), the write returns `blocked` or `needs_decision`. This is a normal result, not an error.
    - The lock is re-checked before every write.
 5. **`finish_work`** commits anything open, releases every lock and returns a report: commits, documents changed, folders created, documents skipped with the reason, and any suggestions or draft comments still open in the changed documents.
+
+To switch to something else first, **`suspend_work`** pauses the work with a note and releases its locks; **`resume_work`** picks it up later and says which of its documents someone else changed meanwhile. If the server restarts with work active, that work is suspended the same way (marked `interrupted`) rather than closed.
 
 ### Safeguards
 
@@ -333,7 +358,23 @@ Arguments:
 
 Returns: report with commits, documents changed, folders created, documents skipped, and
 open_reviews: suggestions and unresolved draft comments still in the changed documents.
-Documents that couldn't be checked are listed in open_reviews_unchecked.
+Documents that couldn't be checked are listed in open_reviews_unchecked. impact: what
+links to the changed documents (see analyze_impact); {"unchecked": true} if it failed.
+```
+
+#### suspend_work / list_work / resume_work
+```
+suspend_work arguments:
+- note: What's done and what's next, for whoever resumes
+
+resume_work arguments:
+- work_id: From list_work
+
+suspend_work commits anything open and releases every lock, so the paused work blocks
+no one. Up to 20 units of work can be suspended. resume_work returns the note, the
+commits so far, and changed_while_paused: documents this work changed that someone
+else changed since (by content checksum; metadata-only changes aren't detected), to read
+again before editing. Documents it couldn't read are listed in unavailable.
 ```
 
 #### begin_change / commit_change
@@ -590,6 +631,27 @@ Arguments:
 Returns: List of inbound links (where used)
 ```
 
+#### analyze_impact
+What else changing these documents affects. Heretto's where-used list doesn't say what
+kind of link each one is, so each linking document is read to classify it.
+```
+Arguments:
+- document_ids: Up to 20 documents changed, or about to be
+- depth: How many links out to follow, 1-3 (default: 1)
+
+Returns:
+- impacted: each linking document with its path, the document it links to (via), depth,
+  kinds (reuse: conref, so the change appears there too; map; reference; or unknown if it
+  couldn't be read), the elements it targets, broken_targets (targeted elements that no
+  longer exist, which break on publish), and writable (whether the policy lets you change it)
+- documents: per document analyzed, missing_targets: its elements others link to that
+  no longer exist
+- truncated: true if more than 50 documents were found; errors: documents not checked
+```
+Documents the policy hides aren't reported. Keys (keyref, conkeyref) are classified only
+as far as Heretto lists them as links. finish_work includes this analysis, as impact,
+for the documents the work changed.
+
 ### Version Control
 
 #### get_branches
@@ -657,12 +719,13 @@ Use the search tool with query "installation" and folder "master"
 
 ### Find where a document is used
 ```
-Use get_inbound_links with the document's UUID to see all places it's referenced
+Use analyze_impact with the document's UUID to see what reuses it, which maps include it,
+and what cross-references it; get_inbound_links gives Heretto's raw where-used list
 ```
 
 ## Roadmap
 
-Planned work is in [`docs/ROADMAP.md`](docs/ROADMAP.md): pausing and resuming work, content quality and preservation checks, and impact analysis.
+Planned work is in [`docs/ROADMAP.md`](docs/ROADMAP.md): content quality and preservation checks, impact analysis with semantic search, and the content model.
 
 ## Development
 

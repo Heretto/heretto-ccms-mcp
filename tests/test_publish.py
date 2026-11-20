@@ -11,6 +11,12 @@ import pytest
 from heretto_ccms_mcp import server as server_module
 from heretto_ccms_mcp.policy import Access, Policy
 
+
+@pytest.fixture(autouse=True)
+def publishing_turned_on(settings):
+    """The publishing tools are beta: off unless turned on."""
+    settings.heretto_enable_tools = ",".join(sorted(server_module.PUBLISH_TOOLS))
+
 V2 = "/ezdnxtgen/api/v2"
 MAP = "0f8e2a10-1d2c-11f1-8000-0000000000aa"
 JOB = "850c75a3-45f0-4178-8773-b80b8e152e92"

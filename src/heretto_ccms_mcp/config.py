@@ -62,6 +62,11 @@ class Settings(BaseSettings):
     # scenarios deploy content, so they're allowed one by one.
     heretto_publish_scenarios: Optional[str] = None
 
+    # Tool switches, by tool name. Disabled tools are hidden and refused; beta
+    # tools stay off unless enabled. Neither can grant what the policy denies.
+    heretto_enable_tools: Optional[str] = None
+    heretto_disable_tools: Optional[str] = None
+
     model_config = SettingsConfigDict(
         env_file=None,
         env_file_encoding="utf-8",

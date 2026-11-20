@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import itertools
 import json
 import uuid
@@ -49,6 +50,7 @@ class FakeHeretto:
         self.docs: dict[str, Doc] = {}
         self.commits: dict[str, Commit] = {}
         self.revisions: list[dict] = []  # {"doc", "commit", "message"}
+        self.links: list[tuple[str, str, str]] = []  # (source, target, link-target)
         self.requests: list[httpx.Request] = []
         self._ids = itertools.count(1)
 
@@ -82,7 +84,12 @@ class FakeHeretto:
                 "Encountered an unexpected element: x" if invalid else ""
             ),
             "__has_broken_links": "true" if b"BROKEN" in content else "false",
+            "normalized-checksum": hashlib.md5(content).hexdigest(),
         }
+
+    def link(self, source: str, target: str, link_target: str = "") -> None:
+        """Record that ``source`` links to ``target`` (Heretto's where-used)."""
+        self.links.append((source, target, link_target))
 
     def lock(self, doc_id: str, kind: str, user: str) -> None:
         self.docs[doc_id].lock = (kind, user)
@@ -156,6 +163,18 @@ class FakeHeretto:
             return httpx.Response(201, text=f'<{el.tag} id="{new_id}"/>')
         if sub == "lock":
             return self._lock(request, doc, user)
+        if sub == "links" and rest[2:] == ["inbound"] and method == "GET":
+            links = "".join(
+                f'<link source-file-id="{s}" '
+                f'source-file-uri="{self.docs[s].path}" link-target="{t}"/>'
+                for s, target, t in self.links
+                if target == doc.id and s in self.docs
+            )
+            return httpx.Response(
+                200,
+                text=f'<incoming-links target-resource-id="{doc.id}" '
+                f'target-resource-uri="{doc.path}">{links}</incoming-links>',
+            )
         if sub == "content" and method == "GET":
             return httpx.Response(200, content=doc.content)
         if sub in ("content", "metadata") and method == "PUT":
