@@ -43,6 +43,7 @@ from heretto_ccms_mcp.backoff import BackoffClient
 from heretto_ccms_mcp.docmodel import DocSession
 from heretto_ccms_mcp.editing import suggest
 from heretto_ccms_mcp.reviews import draft_comments, reviews
+from heretto_ccms_mcp.server import BETA_TOOLS
 from heretto_ccms_mcp.state import now
 from heretto_ccms_mcp.xmltree import serialize
 
@@ -124,6 +125,8 @@ class Run:
             "HERETTO_AGENT_ID": f"scenario-{role}",
             "HERETTO_STATE_DIR": str(self.dir / f"state-{role}"),
             "HERETTO_STYLE_GUIDE": str(STYLE_GUIDE),
+            # The scenarios exercise the beta review and publishing tools.
+            "HERETTO_ENABLE_TOOLS": ",".join(sorted(BETA_TOOLS)),
             **extra,
         }
         env_file = self.dir / f"{role}.env"
@@ -162,14 +165,18 @@ class Run:
         workdir = self.dir / f"cwd-{phase}"
         workdir.mkdir()
         started, started_at = time.time(), now()
-        done = subprocess.run(
-            self.command(prompt, mcp, role),
-            cwd=workdir,
-            capture_output=True,
-            text=True,
-            timeout=PHASE_TIMEOUT,
-            env=self.environment(role),
-        )
+        try:
+            done = subprocess.run(
+                self.command(prompt, mcp, role),
+                cwd=workdir,
+                capture_output=True,
+                text=True,
+                timeout=PHASE_TIMEOUT,
+                env=self.environment(role),
+            )
+        finally:
+            # The env file holds a live token: keep it only while the agent runs.
+            (self.dir / f"{role}.env").unlink(missing_ok=True)
         (self.dir / f"{phase}.json").write_text(done.stdout)
         (self.dir / f"{phase}.stderr").write_text(done.stderr)
         result = self.parse_result(done.stdout)

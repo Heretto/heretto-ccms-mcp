@@ -136,6 +136,7 @@ def test_read_upload_refuses_relative_and_outside_paths(uploads, tmp_path):
         read_upload(str(uploads / ".." / "secret.png"), [uploads])
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file modes, links and FIFOs")
 def test_read_upload_refuses_symlinks_out_of_the_folder(uploads, tmp_path):
     (tmp_path / "secret.png").write_bytes(PNG)
     os.symlink(tmp_path / "secret.png", uploads / "link.png")
@@ -168,3 +169,10 @@ def test_read_upload_refuses_files_over_the_limit(uploads, monkeypatch):
     with pytest.raises(ContentError, match="too large"):
         read_upload(str(uploads / "logo.png"), [uploads])
     assert MAX_UPLOAD_BYTES >= 10 * 1024 * 1024
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file modes, links and FIFOs")
+def test_read_upload_refuses_a_fifo_without_hanging(uploads):
+    os.mkfifo(uploads / "pipe.png")
+    with pytest.raises(ContentError, match="not a file"):
+        read_upload(str(uploads / "pipe.png"), [uploads])

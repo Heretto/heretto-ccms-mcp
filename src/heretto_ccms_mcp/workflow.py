@@ -21,6 +21,7 @@ from typing import Any, Awaitable, Callable, Optional
 
 import httpx
 
+from .backoff import NOT_SENT, Paused
 from .client import PartialCreateError
 from .content import (
     ContentError,
@@ -202,6 +203,12 @@ def _regressed(before: dict, after: dict) -> bool:
     )
 
 
+def _baseline(work: dict) -> dict:
+    """Each changed document's checksum after this work's last write to it."""
+    known = work.get("checksums") or {}
+    return {d: known.get(d) for d in work.get("documents_changed") or []}
+
+
 def _flat_metadata(info: dict) -> dict[str, str]:
     metas = (info.get("metadata") or {}).get("meta") or []
     if isinstance(metas, dict):
@@ -343,7 +350,7 @@ class WorkManager:
         }
 
     @_serialized
-    async def finish_work(self, summary: str) -> dict:
+    async def finish_work(self, summary: str, impact: bool = True) -> dict:
         work = self._require_work()
         if self._change:
             await self._commit_change()
@@ -361,7 +368,7 @@ class WorkManager:
                 "restart"
             )
         reviews_open, unchecked = await self._open_reviews(work["documents_changed"])
-        impact = await self._impact(work["documents_changed"])
+        impact = await self._impact(work["documents_changed"]) if impact else None
         report = {
             "work_id": work["id"],
             "title": work["title"],
@@ -374,7 +381,12 @@ class WorkManager:
             "open_reviews": reviews_open,
             "open_reviews_unchecked": unchecked,
             "scopes": work.get("scopes", []),
-            "impact": impact,
+            **({"impact": impact} if impact is not None else {}),
+            **(
+                {"commits_abandoned": work["commits_abandoned"]}
+                if work.get("commits_abandoned")
+                else {}
+            ),
             **({"warning": warning} if warning else {}),
         }
         self._audit("finish_work", summary=summary, report=report)
@@ -416,7 +428,7 @@ class WorkManager:
             "note": note.strip(),
             "suspended_at": now(),
             "interrupted": False,
-            "checksums": await self._checksums(work["documents_changed"]),
+            "checksums": _baseline(work),
         }
         self._audit("suspend_work", note=entry["note"])
         self.state.suspend(entry)
@@ -488,7 +500,7 @@ class WorkManager:
         work = {
             k: v
             for k, v in entry.items()
-            if k not in ("note", "suspended_at", "interrupted", "checksums")
+            if k not in ("note", "suspended_at", "interrupted")
         }
         work.setdefault("scopes", [])
         self.state.resume(work_id, work)
@@ -507,6 +519,7 @@ class WorkManager:
             "note": entry.get("note"),
             "interrupted": bool(entry.get("interrupted")),
             "commits": work.get("commits", []),
+            "commits_abandoned": work.get("commits_abandoned", []),
             "documents_changed": work.get("documents_changed", []),
             "changed_while_paused": changed,
             "unavailable": unavailable,
@@ -517,18 +530,6 @@ class WorkManager:
                 else "Nothing this work changed was changed by anyone else"
             ),
         }
-
-    async def _checksums(self, document_ids: list[str]) -> dict:
-        """Each document's content checksum now, or None if it can't be read."""
-        checksums = {}
-        for document_id in document_ids:
-            try:
-                info = await self.client.get_document_info(document_id)
-                checksums[document_id] = _flat_metadata(info).get("normalized-checksum")
-            except Exception as e:
-                logger.warning(f"Could not read the checksum of {document_id}: {e}")
-                checksums[document_id] = None
-        return checksums
 
     async def _impact(self, document_ids: list[str]) -> dict:
         """What links to the changed documents, for the reviewer to consider."""
@@ -1146,6 +1147,9 @@ class WorkManager:
         check_name(name)
         if is_xml(mime_type, name):
             check_well_formed(content)  # also refuses empty content
+            # Review markup in new content must be the agent's own.
+            check_anchors(b"", content, self.account)
+            check_draft_comments(b"", content, self.account)
         self._validate_metadata(metadata or {})
         await self._expire_change()
         await self._check_unique(folder_id, name)
@@ -1178,9 +1182,9 @@ class WorkManager:
                 self._save_work()
                 self._audit("partial_create", document_id=e.document_id, error=str(e))
                 raise
-            after = _signals(
-                _flat_metadata(await self.client.get_document_info(document_id))
-            )
+            metadata = _flat_metadata(await self.client.get_document_info(document_id))
+            after = _signals(metadata)
+            self._remember_checksum(document_id, metadata)
         except BaseException as e:
             error = e
             raise
@@ -1302,10 +1306,13 @@ class WorkManager:
                 self._touch_change(document_id)
             self._record_change(document_id)
             try:
-                after = _signals(
-                    _flat_metadata(await self.client.get_document_info(document_id))
+                metadata = _flat_metadata(
+                    await self.client.get_document_info(document_id)
                 )
+                after = _signals(metadata)
+                self._remember_checksum(document_id, metadata)
             except Exception as e:
+                self._remember_checksum(document_id, {})
                 logger.warning(f"Validity read-back failed for {document_id}: {e}")
                 warnings.append("Could not read the validity flags after the write")
         except BaseException as e:
@@ -1538,6 +1545,12 @@ class WorkManager:
                 )
                 try:
                     await self.client.add_lock(document_id)
+                except (Paused, *NOT_SENT):
+                    # Never reached Heretto, so the lock isn't ours. Keep the
+                    # entry only for the commits it still protects.
+                    if not self._pins(document_id):
+                        self.state.remove_lock(document_id)
+                    raise
                 except httpx.HTTPStatusError as e:
                     conflicts += 1
                     if e.response.status_code in LOCK_CONFLICT_STATUSES:
@@ -1691,7 +1704,7 @@ class WorkManager:
         still need them.
         """
         finalized = released = errors = 0
-        abandoned = []
+        abandoned, finalized_ids = [], []
         for commit_id in list(self.state.open_commits):
             try:
                 await self.client.finalize_commit(commit_id)
@@ -1725,6 +1738,7 @@ class WorkManager:
                 continue
             self.state.remove_commit(commit_id)
             finalized += 1
+            finalized_ids.append(commit_id)
         for document_id, entry in list(self.state.locks.items()):
             no_pin_record = "pending_commits" not in entry and (
                 "pending_commit" not in entry
@@ -1754,17 +1768,45 @@ class WorkManager:
         if work:
             # Interrupted work stays resumable, with what it had changed.
             self.state.audit(
-                work["id"], {"event": "interrupted", "recovered_at": now()}
+                work["id"],
+                {
+                    "event": "interrupted",
+                    "recovered_at": now(),
+                    "commits_finalized": finalized_ids,
+                    "commits_abandoned": abandoned,
+                },
             )
+            recorded = {c.get("commit_id") for c in work.get("commits", [])}
+            work = {
+                **work,
+                "commits": [
+                    *work.get("commits", []),
+                    *(
+                        {
+                            "commit_id": c,
+                            "reason": "Finalized after a restart",
+                            "documents": [],
+                        }
+                        for c in finalized_ids
+                        if c not in recorded
+                    ),
+                ],
+                "commits_abandoned": [*work.get("commits_abandoned", []), *abandoned],
+            }
+            while len(self.state.suspended) >= MAX_SUSPENDED:
+                dropped = self.state.suspended.pop(0)
+                logger.warning(
+                    f"Dropping suspended work {dropped['id']} to stay within "
+                    f"{MAX_SUSPENDED}; its audit log is kept"
+                )
+                self.state.audit(dropped["id"], {"event": "dropped", "at": now()})
             self.state.suspend(
                 {
                     **work,
                     "note": None,
                     "suspended_at": now(),
                     "interrupted": True,
-                    "checksums": await self._checksums(
-                        work.get("documents_changed") or []
-                    ),
+                    "checksums": _baseline(work),
                 }
             )
         return {
@@ -1799,6 +1841,14 @@ class WorkManager:
         if document_id not in self._work["documents_changed"]:
             self._work["documents_changed"].append(document_id)
             self._save_work()
+
+    def _remember_checksum(self, document_id: str, metadata: dict) -> None:
+        """The content checksum just after our write, while we hold the lock:
+        resume_work compares against it. None if unknown."""
+        self._work.setdefault("checksums", {})[document_id] = metadata.get(
+            "normalized-checksum"
+        )
+        self._save_work()
 
     def _save_work(self) -> None:
         self.state.set_work(self._work)

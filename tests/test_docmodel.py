@@ -188,3 +188,38 @@ def test_xpath_has_a_time_limit():
     expensive = "count(//*[count(//*[count(//*) > 0]) > 0])"
     with pytest.raises(ContentError, match="too long"):
         asyncio.run(documents.find("d", xpath=expensive))
+
+
+def test_a_runaway_xpath_is_stopped_at_the_time_limit():
+    import multiprocessing
+    import threading
+    import time
+
+    doc = "<topic>" + "<p>x</p>" * 3000 + "</topic>"
+    s = DocSession(doc.encode())
+    threads = threading.active_count()
+    started = time.monotonic()
+    with pytest.raises(ContentError, match="too long"):
+        s.find_xpath("//*[count(//*[count(//*)>0])>0]", timeout=1)
+    assert time.monotonic() - started < 5
+    assert threading.active_count() == threads
+    assert multiprocessing.active_children() == []
+
+
+def test_xpath_errors_still_come_back_from_the_worker():
+    s = DocSession(b"<topic><p>x</p></topic>")
+    with pytest.raises(ContentError, match="Invalid XPath"):
+        s.find_xpath("//p[", timeout=10)
+
+
+def test_identical_elements_that_moved_go_stale():
+    old = b"<topic><sec><p>Note</p><p>A</p></sec><sec><p>B</p></sec></topic>"
+    new = b"<topic><sec><p>A</p></sec><sec><p>B</p><p>Note</p></sec></topic>"
+    # An identical <p>Note</p> exists elsewhere in both versions.
+    old = old.replace(b"</topic>", b"<p>Note</p></topic>")
+    new = new.replace(b"</topic>", b"<p>Note</p></topic>")
+    s = DocSession(old)
+    moved = s.find_xpath("/topic/sec[1]/p[1]")["elements"][0].handle
+    s.sync(new)
+    with pytest.raises(StaleHandle):
+        s.element(moved)

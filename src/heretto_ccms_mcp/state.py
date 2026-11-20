@@ -12,7 +12,6 @@ own. Sharing across machines can't be detected: use one account per agent.
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import os
@@ -30,9 +29,36 @@ class StateError(RuntimeError):
 WORK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,63}")
 
 
+if os.name == "nt":
+    import msvcrt
+
+    def _try_lock(handle) -> bool:
+        """Take an exclusive lock on the file without waiting; False if held."""
+        try:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            return False
+        return True
+
+else:
+    import fcntl
+
+    def _try_lock(handle) -> bool:
+        """Take an exclusive lock on the file without waiting; False if held."""
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        return True
+
+
 def _open_private(path: Path, flags: int):
-    """Open a state file for writing, mode 0600, never through a symlink."""
-    fd = os.open(path, flags | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    """Open a state file for writing, mode 0600, never through a symlink.
+
+    On Windows the mode isn't applied: privacy there comes from the user
+    profile's permissions, and symlinks need privileges to create."""
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags | os.O_CREAT | nofollow, 0o600)
     return os.fdopen(fd, "w")
 
 
@@ -118,9 +144,7 @@ class AgentState:
     def acquire_instance_lock(self) -> None:
         """Claim this account for this process, or raise StateError."""
         handle = _open_private(self.directory / f"{self.key}.lock", os.O_WRONLY)
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+        if not _try_lock(handle):
             handle.close()
             raise StateError(
                 "Another Heretto MCP server is already running with this account on "
@@ -129,6 +153,10 @@ class AgentState:
         handle.write(str(os.getpid()))
         handle.flush()
         self._instance_lock = handle
+        # Read the journal again: a process that held the lock until now may
+        # have changed it since this object first read it.
+        if self._path.exists():
+            self._load()
 
     def _save(self) -> None:
         tmp = self._path.with_suffix(".json.tmp")

@@ -597,7 +597,7 @@ SPLIT = "6d2300e0-2954-4c65-8394-a5e13ac57bdc"
 
 def split_doc(between=""):
     return (
-        f"<body><p>cc<?ezd-review-start {SPLIT}:ct-split:jian.he@heretto.com:1717593012098?>"
+        f"<body><p>cc<?ezd-review-start {SPLIT}:ct-split:reviewer@example.com:1717593012098?>"
         f"</p>{between}<p><?ezd-review-end {SPLIT}?> split into two</p></body>"
     )
 

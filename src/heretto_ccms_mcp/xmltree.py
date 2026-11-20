@@ -70,7 +70,13 @@ def _decode(raw: str, attribute: bool = False) -> str:
 
 
 def escape_text(value: str) -> str:
-    return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    # A raw CR would be read back as a line feed, so it's written as a reference.
+    return (
+        value.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\r", "&#13;")
+    )
 
 
 def escape_attr(value: str) -> str:
@@ -472,7 +478,8 @@ def insert_text(node: Text, offset: int, text: str) -> None:
     _check_offset(node, offset)
     if node.raw is not None:
         cut = _raw_cut(node.raw, offset)
-        node.raw = _safe(node.raw[:cut] + escape_text(text), node.raw[cut:])
+        left = _safe(node.raw[:cut], escape_text(text))
+        node.raw = None if left is None else _safe(left, node.raw[cut:])
     node.value = node.value[:offset] + text + node.value[offset:]
 
 
@@ -546,26 +553,26 @@ def _last_descendant(node: Node) -> Node:
     return node
 
 
+def _reversed_tree(node: Node) -> Iterator[Node]:
+    """A subtree in reverse document order: its content last-first, then itself."""
+    if isinstance(node, Element):
+        for child in reversed(node.children):
+            yield from _reversed_tree(child)
+    yield node
+
+
 def preceding_nodes(node: Node) -> Iterator[Node]:
     """Nodes before this one in reverse document order, including ancestors
-    (each ancestor comes after its earlier children's content)."""
+    (each ancestor comes after its earlier children's content).
+
+    Each level looks up the node's position once, so a full walk is linear."""
     current = node
     while current.parent is not None:
-        previous = current.previous
-        if previous is not None:
-            current = _last_descendant(previous)
-            yield current
-            # Walk back through this subtree in reverse document order.
-            while current is not previous:
-                sibling = current.previous
-                if sibling is not None:
-                    current = _last_descendant(sibling)
-                else:
-                    current = current.parent
-                yield current
-        else:
-            current = current.parent
-            yield current
+        parent = current.parent
+        for sibling in reversed(parent.children[: current.index]):
+            yield from _reversed_tree(sibling)
+        yield parent
+        current = parent
 
 
 def following_nodes(node: Node) -> Iterator[Node]:

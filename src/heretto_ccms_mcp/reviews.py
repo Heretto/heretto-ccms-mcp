@@ -28,6 +28,8 @@ from datetime import datetime, timezone
 from html import unescape
 from xml.parsers import expat
 
+from lxml import etree
+
 from .content import ContentError
 
 TYPES = {
@@ -286,35 +288,62 @@ def check_anchors(
             raise ContentError(f"New review anchor {id_}:{kind} is invalid: {problem}")
 
 
-_HIDDEN = re.compile(r"<!--.*?-->|<!\[CDATA\[.*?\]\]>", re.S)
-_DRAFT = re.compile(r"<draft-comment\b([^>]*)>(.*?)</draft-comment>", re.DOTALL)
 CLOSED_DISPOSITIONS = {"accepted", "completed", "duplicate", "rejected"}
-_ATTR = re.compile(r'([\w:-]+)="([^"]*)"')
-_ELEMENT_TAG = re.compile(r"<(?![?!])[^>]*>")
 CONTEXT_LIMIT = 100
+_PARSER = etree.XMLParser(
+    resolve_entities=False,
+    no_network=True,
+    load_dtd=False,
+    huge_tree=False,
+    strip_cdata=False,
+    remove_comments=False,
+)
+
+
+def _draft_elements(content: bytes) -> list:
+    """The <draft-comment> elements in ``content``, read with a real parser so
+    look-alikes in comments or CDATA, odd quoting and nesting can't hide one."""
+    try:
+        root = etree.fromstring(content, _PARSER)
+    except etree.XMLSyntaxError as e:
+        raise ContentError(f"The content can't be read as XML ({e})") from None
+    return [
+        e
+        for e in root.iter(etree.Element)
+        if etree.QName(e).localname == "draft-comment"
+    ]
+
+
+def _identity(element) -> tuple:
+    """Everything about a draft comment except its disposition: resolving it is
+    the one change allowed to someone else's comment."""
+    attributes = tuple(
+        sorted((k, v) for k, v in element.attrib.items() if k != "disposition")
+    )
+    inner = (element.text or "") + "".join(
+        etree.tostring(child, encoding="unicode", with_tail=True) for child in element
+    )
+    return element.get("author") or "", attributes, inner
 
 
 def draft_comments(content: bytes) -> list[dict]:
     """The DITA draft comments in ``content``, with the text just before each."""
-    text = content.decode("utf-8", errors="replace")
-    # Blank out XML comments and CDATA, so look-alikes inside them don't count.
-    text = _HIDDEN.sub(lambda m: " " * len(m.group(0)), text)
     found = []
-    for m in _DRAFT.finditer(text):
-        attrs = {k: unescape(v) for k, v in _ATTR.findall(m.group(1))}
-        before = text[: m.start()]
-        last_tag = None
-        for last_tag in _ELEMENT_TAG.finditer(before):
-            pass
-        context = before[last_tag.end() if last_tag else 0 :]
-        context = " ".join(unescape(_TAG.sub("", context)).split())
+    for element in _draft_elements(content):
+        previous = element.getprevious()
+        if previous is not None:
+            context = previous.tail or ""
+        else:
+            parent = element.getparent()
+            context = (parent.text if parent is not None else None) or ""
+        context = " ".join(context.split())
         found.append(
             {
-                "id": attrs.get("id"),
-                "author": attrs.get("author"),
-                "time": attrs.get("time"),
-                "disposition": attrs.get("disposition"),
-                "text": " ".join(unescape(_TAG.sub("", m.group(2))).split()),
+                "id": element.get("id"),
+                "author": element.get("author"),
+                "time": element.get("time"),
+                "disposition": element.get("disposition"),
+                "text": " ".join("".join(element.itertext()).split()),
                 "after": context[-CONTEXT_LIMIT:],
             }
         )
@@ -340,18 +369,18 @@ def check_draft_comments(before: bytes, after: bytes, account: str) -> None:
 
     def others(content):
         return sorted(
-            (c["author"] or "", c["text"])
-            for c in draft_comments(content)
-            if (c["author"] or "").casefold() != account.casefold()
+            _identity(e)
+            for e in _draft_elements(content)
+            if (e.get("author") or "").casefold() != account.casefold()
         )
 
     remaining = others(after)
     lost = []
-    for item in others(before):
+    for item in others(before) if before else []:
         if item in remaining:
             remaining.remove(item)
         else:
-            lost.append(f"by {item[0] or 'unknown'}: {item[1][:80]!r}")
+            lost.append(f"by {item[0] or 'unknown'}: {item[2][:80]!r}")
     if lost:
         raise ContentError(
             "This change would remove or reword other people's draft comments "
@@ -359,7 +388,7 @@ def check_draft_comments(before: bytes, after: bytes, account: str) -> None:
             "disposition."
         )
     if remaining:
-        names = sorted({author or "unknown" for author, _ in remaining})
+        names = sorted({author or "unknown" for author, _, _ in remaining})
         raise ContentError(
             f"New draft comments must be by this agent's account ({account}), not "
             f"{', '.join(names)}"

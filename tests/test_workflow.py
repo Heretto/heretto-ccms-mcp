@@ -1788,3 +1788,61 @@ async def test_precise_edits_need_xml_documents(manager, fake, folder):
     await begin(manager)
     with pytest.raises(ContentError, match="XML"):
         await manager.suggest_change(notes, "three", "five", "r")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        httpx.ConnectError("down"),
+        "paused",
+    ],
+)
+async def test_a_lock_request_never_sent_is_not_journaled_as_ours(
+    manager, fake, folder, state, error
+):
+    from heretto_ccms_mcp.backoff import Paused
+
+    doc = fake.add_doc(folder, "a.dita")
+    await begin(manager)
+    original = manager.client.add_lock
+
+    async def unsent(document_id):
+        if error == "paused":
+            raise Paused(5, httpx.Request("POST", "https://example.invalid/"))
+        raise error
+
+    manager.client.add_lock = unsent
+    with pytest.raises(httpx.TransportError):
+        await manager.update_content(doc, b"<topic>a</topic>", reason="x")
+    manager.client.add_lock = original
+    assert doc not in state.locks
+    # Someone else on the same account locks it: it isn't treated as ours.
+    fake.lock(doc, "exclusive", ME)
+    result = await manager.update_content(doc, b"<topic>b</topic>", reason="y")
+    assert result["status"] != "committed"
+
+
+@pytest.mark.parametrize(
+    "content,message",
+    [
+        (
+            b"<topic><p><?ezd-review-start 11111111-1111-4111-8111-111111111111:"
+            b"ct-ins:ceo@example.com:1717593012098?>x"
+            b"<?ezd-review-end 11111111-1111-4111-8111-111111111111?></p></topic>",
+            "review anchor",
+        ),
+        (
+            b'<topic><p>x<draft-comment author="ceo@example.com">LGTM'
+            b"</draft-comment></p></topic>",
+            "must be by this agent",
+        ),
+    ],
+    ids=["suggestion", "draft-comment"],
+)
+async def test_new_documents_cant_carry_markup_in_someone_elses_name(
+    manager, fake, folder, content, message
+):
+    await begin(manager)
+    with pytest.raises(ContentError, match=message):
+        await manager.create_document(folder, "x.dita", content, reason="New")
+    assert fake.writes() == []

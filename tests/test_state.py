@@ -2,6 +2,7 @@
 
 import json
 import multiprocessing
+import os
 
 import pytest
 
@@ -87,6 +88,7 @@ def test_journal_with_wrong_shape_is_corrupt(tmp_path):
         AgentState(tmp_path, "k")
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file modes, links and FIFOs")
 def test_state_is_private_to_the_user(tmp_path):
     directory = tmp_path / "state"
     state = AgentState(directory, "k")
@@ -152,6 +154,7 @@ def test_finalize_failures_are_counted_and_cleared(tmp_path):
     assert AgentState(tmp_path, "k").finalize_failures == {}
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file modes, links and FIFOs")
 def test_existing_state_directory_is_made_private(tmp_path):
     directory = tmp_path / "state"
     directory.mkdir(mode=0o755)

@@ -32,7 +32,9 @@ class Scene:
         outcome = self.outcomes.pop(0) if len(self.outcomes) > 1 else self.outcomes[0]
         if isinstance(outcome, type):
             raise outcome("no", request=request)
-        return outcome if isinstance(outcome, httpx.Response) else httpx.Response(outcome)
+        return (
+            outcome if isinstance(outcome, httpx.Response) else httpx.Response(outcome)
+        )
 
     async def sleep(self, seconds):
         self.waits.append(seconds)

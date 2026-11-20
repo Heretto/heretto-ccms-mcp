@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import copy as copying
 import hashlib
+import multiprocessing
 from collections import OrderedDict
 from typing import Optional
 
@@ -35,6 +36,7 @@ from .xmltree import (
 )
 
 MAX_XPATH_LENGTH = 2000
+XPATH_TIMEOUT = 10  # seconds; the search process is killed after this
 IGNORED_ATTRIBUTES = ("class",)
 
 
@@ -163,10 +165,16 @@ class DocSession:
         after: dict[str, list[Element]] = {}
         for element in elements(new.root):
             after.setdefault(new_prints[id(element)], []).append(element)
+        old_paths, new_paths = _paths(self.doc.root), _paths(new.root)
         for fingerprint, olds in before.items():
             news = after.get(fingerprint, [])
             if len(news) == len(olds):
                 for old, fresh in zip(olds, news):
+                    # Identical elements are told apart only by where they are.
+                    if len(olds) > 1 and old_paths[id(old)] != new_paths[id(fresh)]:
+                        if old.handle:
+                            self.stale.add(old.handle)
+                        continue
                     fresh.handle = old.handle
             else:
                 self.stale.update(o.handle for o in olds if o.handle)
@@ -176,66 +184,57 @@ class DocSession:
     def render(self, node: Node, limit: Optional[int] = None) -> str:
         return render(node, limit)
 
-    def find_xpath(self, expression: str) -> dict:
+    def find_xpath(self, expression: str, timeout: float = XPATH_TIMEOUT) -> dict:
         """Evaluate XPath 1.0 against the document. Returns the matching
         elements, (element, attribute name) pairs, or a plain value. Text,
         comments and processing instructions are reported as the element
-        that contains them."""
+        that contains them.
+
+        It runs in a separate process that is killed at the time limit:
+        libxml2 can't be interrupted, so a thread would run on regardless.
+        """
         if len(expression) > MAX_XPATH_LENGTH:
             raise ContentError(
                 f"The XPath is too long (over {MAX_XPATH_LENGTH} characters)"
             )
-        parser = etree.XMLParser(
-            resolve_entities=False, no_network=True, load_dtd=False, huge_tree=False
+        context = multiprocessing.get_context("spawn")
+        receiver, sender = context.Pipe(duplex=False)
+        worker = context.Process(
+            target=_xpath_worker, args=(sender, self.stored, expression), daemon=True
         )
+        worker.start()
+        sender.close()
         try:
-            tree = etree.fromstring(self.stored, parser).getroottree()
-        except etree.XMLSyntaxError as e:
-            raise ContentError(
-                f"The document can't be searched with XPath ({e})"
-            ) from None
+            if not receiver.poll(timeout):
+                raise ContentError(
+                    f"The XPath took too long (over {timeout:g} seconds); make it "
+                    "more specific"
+                )
+            try:
+                status, payload = receiver.recv()
+            except EOFError:
+                raise ContentError("The XPath search failed") from None
+        finally:
+            receiver.close()
+            if worker.is_alive():
+                worker.kill()
+            worker.join()
+        if status == "error":
+            raise ContentError(payload)
+        if "value" in payload:
+            return payload
         ours = list(elements(self.doc.root))
-        theirs = list(tree.getroot().iter(etree.Element))
-        if len(ours) != len(theirs):
+        if len(ours) != payload["count"]:
             raise ContentError("The document can't be searched with XPath")
-        position = {element: i for i, element in enumerate(theirs)}
-        try:
-            result = tree.xpath(expression)
-        except (etree.XPathError, TypeError) as e:
-            raise ContentError(
-                f"Invalid XPath ({e}). Use XPath 1.0 with unprefixed element names "
-                "(or local-name() for namespaced ones)."
-            ) from None
-        if not isinstance(result, list):
-            return {"value": result}
         found: list[Element] = []
-        attributes: list[tuple[Element, str]] = []
-        values: list[str] = []
-
-        def owner(item) -> Optional[Element]:
-            index = position.get(item)
-            return ours[index] if index is not None else None
-
-        for item in result:
-            if isinstance(item, etree._Element):
-                target = item if isinstance(item.tag, str) else item.getparent()
-                element = owner(target) if target is not None else None
-                if element is not None and element not in found:
-                    found.append(element)
-            elif getattr(item, "is_attribute", False):
-                element = owner(item.getparent())
-                if element is not None:
-                    attributes.append((element, item.attrname))
-            elif getattr(item, "is_text", False) or getattr(item, "is_tail", False):
-                parent = item.getparent()
-                if getattr(item, "is_tail", False):
-                    parent = parent.getparent()
-                element = owner(parent) if parent is not None else None
-                if element is not None and element not in found:
-                    found.append(element)
-            else:
-                values.append(str(item))
-        return {"elements": found, "attributes": attributes, "values": values}
+        for index in payload["elements"]:
+            if ours[index] not in found:
+                found.append(ours[index])
+        return {
+            "elements": found,
+            "attributes": [(ours[i], name) for i, name in payload["attributes"]],
+            "values": payload["values"],
+        }
 
     def find_text(
         self, needle: str, match_case: bool = False
@@ -305,3 +304,61 @@ class Sessions:
 
     def drop(self, document_id: str) -> None:
         self._items.pop(document_id, None)
+
+
+def _xpath_worker(connection, stored: bytes, expression: str) -> None:
+    """Runs in a child process: send back ("ok", positions) or ("error", text)."""
+    try:
+        connection.send(("ok", _xpath_positions(stored, expression)))
+    except ContentError as e:
+        connection.send(("error", str(e)))
+    finally:
+        connection.close()
+
+
+def _xpath_positions(stored: bytes, expression: str) -> dict:
+    """XPath results as document-order element positions, so the parent can
+    map them back to its own elements and handles."""
+    parser = etree.XMLParser(
+        resolve_entities=False, no_network=True, load_dtd=False, huge_tree=False
+    )
+    try:
+        tree = etree.fromstring(stored, parser).getroottree()
+    except etree.XMLSyntaxError as e:
+        raise ContentError(f"The document can't be searched with XPath ({e})") from None
+    theirs = list(tree.getroot().iter(etree.Element))
+    position = {element: i for i, element in enumerate(theirs)}
+    try:
+        result = tree.xpath(expression)
+    except (etree.XPathError, TypeError) as e:
+        raise ContentError(
+            f"Invalid XPath ({e}). Use XPath 1.0 with unprefixed element names "
+            "(or local-name() for namespaced ones)."
+        ) from None
+    if not isinstance(result, list):
+        return {"value": result}
+    found: list[int] = []
+    attributes: list[tuple[int, str]] = []
+    values: list[str] = []
+    for item in result:
+        if isinstance(item, etree._Element):
+            target = item if isinstance(item.tag, str) else item.getparent()
+            if target is not None and target in position:
+                found.append(position[target])
+        elif getattr(item, "is_attribute", False):
+            if item.getparent() in position:
+                attributes.append((position[item.getparent()], str(item.attrname)))
+        elif getattr(item, "is_text", False) or getattr(item, "is_tail", False):
+            parent = item.getparent()
+            if getattr(item, "is_tail", False) and parent is not None:
+                parent = parent.getparent()
+            if parent is not None and parent in position:
+                found.append(position[parent])
+        else:
+            values.append(str(item))
+    return {
+        "count": len(theirs),
+        "elements": found,
+        "attributes": attributes,
+        "values": values,
+    }

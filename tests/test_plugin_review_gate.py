@@ -309,3 +309,35 @@ def test_only_the_latest_edit_is_flagged(state):
     log(state, {"event": "edit", "document_id": "d", "rewrites_document": True})
     log(state, {"event": "edit", "document_id": "d", "rewrites_document": False})
     assert flag(state) == {}
+
+
+# The agent's workspace can't switch the gate off
+
+
+def test_a_workspace_config_is_ignored(state):
+    begin(state)
+    write(state)
+    (state / ".claude").mkdir()
+    (state / ".claude" / "heretto-dita.json").write_text('{"enabled": false}')
+    assert "deny" in json.dumps(finish(state))
+
+
+@pytest.mark.parametrize("config", [[], {"enabled": "no"}, {"max_rounds": 0}])
+def test_malformed_settings_fall_back_to_the_defaults(state, config):
+    begin(state)
+    write(state)
+    assert "deny" in json.dumps(finish(state, config=config))
+
+
+def test_the_state_folder_is_read_like_the_server_reads_it(state, tmp_path):
+    env_file = tmp_path / "heretto.env"
+    env_file.write_text(f"HERETTO_STATE_DIR={state}  # where the journal lives\n")
+    begin(state)
+    write(state)
+    done = run(
+        state,
+        "check",
+        {"hook_event_name": "PreToolUse", "tool_name": FINISH, "tool_input": {}},
+        env={"HERETTO_STATE_DIR": "", "HERETTO_ENV_FILE": str(env_file)},
+    )
+    assert "deny" in done.stdout

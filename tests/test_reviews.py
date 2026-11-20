@@ -154,6 +154,42 @@ def test_removing_or_rewording_someone_elses_draft_comment_is_refused(after):
         check_draft_comments(DRAFT, after, ME)
 
 
+@pytest.mark.parametrize(
+    "after",
+    [
+        # Heretto shows CDATA as part of the comment's text.
+        DRAFT.replace(b"ZERO?", b"ZERO?<ph><![CDATA[ -- approved]]></ph>"),
+        DRAFT.replace(b'id="dc1"', b'id="dc9"'),
+        DRAFT.replace(b"Is it", b"<!-- note -->Is it"),
+    ],
+    ids=["cdata", "id", "xml-comment"],
+)
+def test_any_change_to_someone_elses_draft_comment_is_refused(after):
+    with pytest.raises(ContentError, match="draft comments"):
+        check_draft_comments(DRAFT, after, ME)
+
+
+@pytest.mark.parametrize(
+    "forged",
+    [
+        b"<draft-comment id='x' author='pat@example.com' "
+        b'note=\'" author="' + ME.encode() + b"\"'>I approve</draft-comment>",
+        b'<draft-comment author="' + ME.encode() + b'">Mine<draft-comment '
+        b'author="pat@example.com">Nested as Pat</draft-comment></draft-comment>',
+    ],
+    ids=["single-quoted", "nested"],
+)
+def test_draft_comments_in_someone_elses_name_are_refused(forged):
+    before = b"<p>Press CAL.</p>"
+    with pytest.raises(ContentError, match="must be by this agent"):
+        check_draft_comments(before, b"<p>Press CAL." + forged + b"</p>", ME)
+
+
+def test_draft_comment_text_includes_cdata():
+    content = b'<p><draft-comment author="a">Hi <![CDATA[there]]></draft-comment></p>'
+    assert draft_comments(content)[0]["text"] == "Hi there"
+
+
 def test_an_agent_may_remove_its_own_draft_comment():
     mine = DRAFT.replace(b"pat@example.com", ME.encode())
     check_draft_comments(mine, b"<p>Press CAL.</p>", ME)

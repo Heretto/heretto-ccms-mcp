@@ -110,7 +110,7 @@ class Settings(BaseSettings):
         if value is None:
             return None
         items = [item.strip() for item in value.split(",") if item.strip()]
-        if not items or not all(item.isdigit() for item in items):
+        if not items or not all(item.isascii() and item.isdigit() for item in items):
             raise ValueError(
                 "HERETTO_PUBLISH_SCENARIOS must list publishing scenario IDs "
                 "(numbers), comma-separated"
@@ -205,7 +205,9 @@ def _known_variables() -> set[str]:
 
 def _env_file() -> Optional[Path]:
     named = os.environ.get(ENV_FILE_VARIABLE)
-    if named is not None:
+    # Empty is what a launcher passes for an unset variable (the DITA plugin
+    # does): use the default file, which is the user's, not the workspace's.
+    if named is not None and named.strip():
         path = Path(named).expanduser()
         if not path.is_absolute() or not path.is_file():
             raise ConfigError(

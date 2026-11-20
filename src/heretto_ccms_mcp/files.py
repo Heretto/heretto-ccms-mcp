@@ -154,7 +154,11 @@ def read_upload(path: str, upload_dirs: Sequence[Path]) -> tuple[str, bytes]:
     if any(part.startswith(".") for part in real.relative_to(root).parts):
         raise ContentError(f"Hidden files and folders can't be uploaded: {path}")
     try:
-        fd = os.open(real, os.O_RDONLY | os.O_NOFOLLOW)
+        # Non-blocking, so a FIFO can't hang the server before the check below.
+        flags = (
+            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        )
+        fd = os.open(real, flags)
     except FileNotFoundError:
         raise ContentError(f"No such file: {path}") from None
     if not stat.S_ISREG(os.fstat(fd).st_mode):

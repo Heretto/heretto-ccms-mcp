@@ -817,7 +817,17 @@ class HerettoCCMSClient:
         return response.json()
 
     async def get_publish_output(self, map_id: str, job_id: str) -> bytes:
-        """All of a job's output files, as a zip."""
+        """All of a job's output files, as a zip.
+
+        Output holds everything the map pulls in, from anywhere, so like
+        get_published_document it is refused while content reads depend on
+        the path.
+        """
+        if self.policy.path_sensitive("get_document_content"):
+            raise PolicyDenied(
+                "Publish output can't be downloaded while content reads are limited "
+                "by path: it can include content from outside the readable scope"
+            )
         decision = await self._authorize("download_publish_output", map_id)
         response = await self._request(
             decision,

@@ -141,9 +141,7 @@ class AsyncBackoffClient(httpx.AsyncClient):
                 response = await super().send(request, **kwargs)
             except httpx.TransportError as e:
                 error = e
-            next_try = self.backoff.retry_in(
-                request, attempt, started, response, error
-            )
+            next_try = self.backoff.retry_in(request, attempt, started, response, error)
             if next_try is None:
                 if error:
                     raise error
@@ -171,9 +169,7 @@ class BackoffClient(httpx.Client):
                 response = super().send(request, **kwargs)
             except httpx.TransportError as e:
                 error = e
-            next_try = self.backoff.retry_in(
-                request, attempt, started, response, error
-            )
+            next_try = self.backoff.retry_in(request, attempt, started, response, error)
             if next_try is None:
                 if error:
                     raise error

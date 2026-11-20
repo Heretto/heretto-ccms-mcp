@@ -822,3 +822,93 @@ def test_namespace_declarations_cant_be_changed_through_replacement():
             "e2",
             track=True,
         )
+
+
+# Review operations are confined to the scope too
+
+REVIEWED_TASK = (
+    '<task id="cal"><title>Calibrating</title><taskbody><steps>'
+    '<step><cmd>Wait.<draft-comment id="dc1" author="pat@example.com" '
+    'disposition="open">How long?</draft-comment></cmd></step>'
+    f"<step><cmd>Press CAL <?ezd-review-start {OTHER}:ct-ins:{PAT}:1717593012098?>"
+    f"again<?ezd-review-end {OTHER}?>.</cmd></step>"
+    "</steps></taskbody></task>"
+).encode()
+# task e1, title e2, taskbody e3, steps e4, step e5, cmd e6, draft-comment e7,
+# step e8, cmd e9
+
+RESOLVE_SUGGESTION = {
+    "op": "resolve_suggestion",
+    "suggestion_id": OTHER,
+    "action": "accept",
+}
+RESOLVE_COMMENT = {
+    "op": "resolve_comment",
+    "comment_id": "dc1",
+    "disposition": "completed",
+}
+
+
+@pytest.mark.parametrize(
+    "op,inside,outside",
+    [(RESOLVE_SUGGESTION, "e9", "e6"), (RESOLVE_COMMENT, "e6", "e9")],
+    ids=["suggestion", "comment"],
+)
+def test_review_operations_must_be_in_scope(op, inside, outside):
+    run([op], inside, doc=REVIEWED_TASK)
+    with pytest.raises(ScopeError, match="outside the declared scope"):
+        run([op], outside, doc=REVIEWED_TASK)
+
+
+def test_replace_all_is_capped(monkeypatch):
+    import heretto_ccms_mcp.editing as editing
+
+    monkeypatch.setattr(editing, "MAX_REPLACEMENTS", 2)
+    with pytest.raises(ContentError, match="at most 2"):
+        run(
+            [
+                {
+                    "op": "replace_text",
+                    "target": "e5",
+                    "find": "e",
+                    "replace_with": "E",
+                    "all": True,
+                }
+            ],
+            "e5",
+        )
+
+
+def test_replace_all_on_a_large_document_is_quick():
+    import time
+
+    doc = "<topic>" + "".join(f"<p>foo bar {i}</p>" for i in range(1000)) + "</topic>"
+    started = time.monotonic()
+    out, results, _ = run(
+        [
+            {
+                "op": "replace_text",
+                "target": "e1",
+                "find": "foo",
+                "replace_with": "baz",
+                "all": True,
+            }
+        ],
+        "e1",
+        doc=doc.encode(),
+    )
+    assert results[0]["replaced"] == 1000
+    assert time.monotonic() - started < 0.5
+
+
+def test_edits_cant_nest_the_document_too_deeply():
+    doc = ("<topic>" + "<ph>" * 50 + "x" + "</ph>" * 50 + "</topic>").encode()
+    deep = "<b>" * 60 + "y" + "</b>" * 60
+    insert = {
+        "op": "insert_element",
+        "target": "e51",
+        "position": "last_child",
+        "xml": deep,
+    }
+    with pytest.raises(ContentError, match="nested too deeply"):
+        run([insert], "e1", doc=doc)

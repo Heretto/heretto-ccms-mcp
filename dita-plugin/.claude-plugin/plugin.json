@@ -7,6 +7,6 @@
     "url": "https://heretto.com"
   },
   "repository": "https://github.com/Heretto/heretto-ccms-mcp",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "keywords": ["dita", "heretto", "ccms", "technical-writing", "structured-content"]
 }

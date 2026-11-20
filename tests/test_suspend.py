@@ -172,3 +172,104 @@ def test_a_corrupt_suspended_entry_stops_startup(tmp_path):
     )
     with pytest.raises(StateError, match="corrupt"):
         AgentState(tmp_path, "acct")
+
+
+async def test_an_edit_after_our_write_but_before_suspending_is_reported(
+    manager, fake, folder
+):
+    doc = fake.add_doc(folder, "a.dita")
+    work = await begin(manager)
+    await manager.update_content(doc, b"<topic>mine</topic>", reason="Edit")
+    # Our lock is released after the write; someone edits before we pause.
+    fake.docs[doc].content = b"<topic>theirs</topic>"
+    fake.docs[doc].meta.update(fake._signals(fake.docs[doc].content))
+    await manager.suspend_work("Paused")
+
+    resumed = await manager.resume_work(work["work_id"])
+    assert [d["document_id"] for d in resumed["changed_while_paused"]] == [doc]
+
+
+async def test_an_edit_while_the_server_was_down_is_reported(
+    manager, make_manager, fake, folder
+):
+    doc = fake.add_doc(folder, "a.dita")
+    work = await begin(manager)
+    await manager.update_content(doc, b"<topic>mine</topic>", reason="Edit")
+    fake.docs[doc].content = b"<topic>theirs</topic>"  # before the restart
+    fake.docs[doc].meta.update(fake._signals(fake.docs[doc].content))
+
+    restarted = make_manager()
+    await restarted.recover()
+    resumed = await restarted.resume_work(work["work_id"])
+    assert [d["document_id"] for d in resumed["changed_while_paused"]] == [doc]
+
+
+async def test_pausing_twice_keeps_the_baseline(manager, fake, folder):
+    doc = fake.add_doc(folder, "a.dita")
+    work = await begin(manager)
+    await manager.update_content(doc, b"<topic>mine</topic>", reason="Edit")
+    await manager.suspend_work("Paused")
+    await manager.resume_work(work["work_id"])
+    await manager.suspend_work("Paused again")
+    resumed = await manager.resume_work(work["work_id"])
+    assert resumed["changed_while_paused"] == []
+
+
+def test_the_journal_is_read_again_once_the_instance_lock_is_held(tmp_path):
+    starting = AgentState(tmp_path, "acct")  # read while the old process runs
+    old = AgentState(tmp_path, "acct")
+    old.suspend({"id": "w-1", "title": "Saved by the old process"})
+    starting.acquire_instance_lock()
+    assert [w["id"] for w in starting.suspended] == ["w-1"]
+
+
+async def test_commits_recovery_finalizes_appear_in_the_report(
+    manager, make_manager, fake, folder, state
+):
+    doc = fake.add_doc(folder, "a.dita")
+    work = await begin(manager)
+    await manager.begin_change("Group")
+    await manager.update_content(doc, b"<topic>a</topic>", reason="Edit")
+    open_commit = state.open_commits[0]  # the process dies with the group open
+
+    restarted = make_manager()
+    await restarted.recover()
+    await restarted.resume_work(work["work_id"])
+    report = await restarted.finish_work("Done")
+    assert open_commit in [c["commit_id"] for c in report["commits"]]
+
+
+async def test_commits_recovery_abandons_are_reported(
+    manager, make_manager, fake, folder, state
+):
+    doc = fake.add_doc(folder, "a.dita")
+    work = await begin(manager)
+    await manager.begin_change("Group")
+    await manager.update_content(doc, b"<topic>a</topic>", reason="Edit")
+    lost = state.open_commits[0]
+    del fake.commits[lost]  # Heretto no longer knows it
+    state.note_finalize_failure(lost)  # two earlier starts failed too
+    state.note_finalize_failure(lost)
+
+    restarted = make_manager()
+    await restarted.recover()
+    resumed = await restarted.resume_work(work["work_id"])
+    assert resumed["commits_abandoned"] == [lost]
+    report = await restarted.finish_work("Done")
+    assert report["commits_abandoned"] == [lost]
+
+
+async def test_recovery_keeps_the_suspended_list_within_its_cap(
+    manager, make_manager, state
+):
+    for n in range(MAX_SUSPENDED):
+        await begin(manager, title=f"Work {n}")
+        await manager.suspend_work("Paused")
+    oldest = state.suspended[0]["id"]
+    work = await begin(manager, title="Interrupted")
+
+    restarted = make_manager()
+    await restarted.recover()
+    ids = [w["id"] for w in state.suspended]
+    assert len(ids) == MAX_SUSPENDED
+    assert oldest not in ids and work["work_id"] in ids

@@ -76,21 +76,26 @@ class Documents:
             if xpath is not None:
                 # Off the event loop and time-limited: an expensive expression
                 # on a large document mustn't stall the server.
-                try:
-                    found = await asyncio.wait_for(
-                        asyncio.to_thread(session.find_xpath, xpath), self.xpath_timeout
-                    )
-                except asyncio.TimeoutError:
-                    raise ContentError(
-                        f"The XPath took too long (over {self.xpath_timeout} seconds); "
-                        "make it more specific"
-                    ) from None
+                found = await asyncio.to_thread(
+                    session.find_xpath, xpath, self.xpath_timeout
+                )
                 if "value" in found:
-                    return {**result, "value": found["value"]}
+                    value = found["value"]
+                    if isinstance(value, str) and len(value) > limit:
+                        return {**result, "value": value[:limit], "truncated": True}
+                    return {**result, "value": value}
                 hits = [(e, None, None) for e in found["elements"]]
                 hits += [(e, name, None) for e, name in found["attributes"]]
                 if found["values"]:
-                    result["values"] = found["values"][:max_results]
+                    each = max(
+                        500, limit // max(1, min(len(found["values"]), max_results))
+                    )
+                    values = found["values"][:max_results]
+                    if any(isinstance(v, str) and len(v) > each for v in values):
+                        result["truncated"] = True
+                    result["values"] = [
+                        v[:each] if isinstance(v, str) else v for v in values
+                    ]
             else:
                 hits = [(e, None, n) for e, n in session.find_text(text, match_case)]
             each = max(500, limit // max(1, min(len(hits), max_results)))

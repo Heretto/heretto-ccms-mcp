@@ -39,20 +39,39 @@ DEFAULTS = {
 VERDICT = re.compile(r"^\W*VERDICT:\s*(APPROVED|CHANGES REQUESTED)\b", re.M | re.I)
 
 
+def _valid(name: str, value) -> bool:
+    if name in ("enabled", "require_approval"):
+        return isinstance(value, bool)
+    if name == "max_rounds":
+        return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+    if name == "reviewer":
+        return isinstance(value, str) and bool(value)
+    if name == "ignore_kinds":
+        return isinstance(value, list) and all(isinstance(k, str) for k in value)
+    return False
+
+
 def config() -> dict:
-    """Settings from DITA_REVIEW_GATE_CONFIG, then the working folder's
-    .claude/heretto-dita.json, over the defaults."""
-    candidates = [
-        os.environ.get("DITA_REVIEW_GATE_CONFIG"),
-        Path.cwd() / ".claude" / "heretto-dita.json",
-    ]
-    for candidate in candidates:
-        if candidate and Path(candidate).is_file():
-            try:
-                return {**DEFAULTS, **json.loads(Path(candidate).read_text())}
-            except (OSError, ValueError):
-                break
-    return dict(DEFAULTS)
+    """Settings from the file DITA_REVIEW_GATE_CONFIG names, over the defaults.
+
+    Only the environment can name it, never the working folder: an agent can
+    write files there, and must not be able to switch its own review off.
+    Values of the wrong type keep their defaults."""
+    settings = dict(DEFAULTS)
+    candidate = os.environ.get("DITA_REVIEW_GATE_CONFIG")
+    if not candidate or not Path(candidate).is_file():
+        return settings
+    try:
+        loaded = json.loads(Path(candidate).read_text())
+    except (OSError, ValueError):
+        return settings
+    if isinstance(loaded, dict):
+        settings.update(
+            (name, value)
+            for name, value in loaded.items()
+            if name in DEFAULTS and _valid(name, value)
+        )
+    return settings
 
 
 def state_dir() -> Path:
@@ -63,7 +82,12 @@ def state_dir() -> Path:
         for line in Path(env_file).read_text().splitlines():
             name, _, value = line.strip().partition("=")
             if name == "HERETTO_STATE_DIR":
-                configured = value.strip().strip("'\"")
+                value = value.strip()
+                if value[:1] in ("'", '"'):
+                    value = value[1 : value.find(value[0], 1)]
+                else:  # an unquoted value ends at an inline comment
+                    value = re.split(r"\s+#", value, maxsplit=1)[0]
+                configured = value.strip()
     return Path(configured or "~/.heretto-ccms-mcp").expanduser()
 
 

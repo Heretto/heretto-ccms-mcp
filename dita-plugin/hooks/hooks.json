@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/review_gate.py\" check"
+            "command": "\"${DITA_PLUGIN_PYTHON:-python3}\" \"${CLAUDE_PLUGIN_ROOT}/hooks/review_gate.py\" check"
           }
         ]
       },
@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/review_gate.py\" flag-rewrite"
+            "command": "\"${DITA_PLUGIN_PYTHON:-python3}\" \"${CLAUDE_PLUGIN_ROOT}/hooks/review_gate.py\" flag-rewrite"
           }
         ]
       }
@@ -37,7 +37,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/review_gate.py\" record"
+            "command": "\"${DITA_PLUGIN_PYTHON:-python3}\" \"${CLAUDE_PLUGIN_ROOT}/hooks/review_gate.py\" record"
           }
         ]
       }

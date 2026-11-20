@@ -278,3 +278,27 @@ def test_style_guide_must_be_an_existing_absolute_file(tmp_path):
     for bad in ("guide.md", str(tmp_path / "missing.md"), str(tmp_path)):
         with pytest.raises(ValidationError, match="HERETTO_STYLE_GUIDE"):
             Settings(_env_file=None, heretto_style_guide=bad, **_creds())
+
+
+@pytest.mark.parametrize("value", ["²", "١٢", "5,²"])
+def test_publish_scenarios_must_be_ascii_digits(value):
+    with pytest.raises(ValueError, match="HERETTO_PUBLISH_SCENARIOS"):
+        Settings(
+            _env_file=None,
+            heretto_org="o",
+            heretto_account="a@example.com",
+            heretto_api_token="t",
+            heretto_publish_scenarios=value,
+        )
+
+
+def test_an_empty_env_file_setting_means_the_default_file(monkeypatch, tmp_path):
+    # Launchers such as the DITA plugin pass an empty value when it isn't set.
+    home = tmp_path / "home"
+    (home / ".heretto-ccms-mcp").mkdir(parents=True)
+    (home / ".heretto-ccms-mcp" / ".env").write_text("HERETTO_ORG=from-default\n")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("HERETTO_ENV_FILE", "")
+    from heretto_ccms_mcp.config import _env_file
+
+    assert _env_file() == home / ".heretto-ccms-mcp" / ".env"

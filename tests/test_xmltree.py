@@ -214,3 +214,20 @@ def test_a_byte_order_mark_is_kept():
 def test_very_deep_nesting_is_refused_clearly():
     with pytest.raises(ContentError, match="nested"):
         parse("<a>" * 300 + "</a>" * 300)
+
+
+@pytest.mark.parametrize(
+    "source,offset,text",
+    [
+        ("<p>a\rb</p>", 2, "\n"),  # a newline right after a literal CR
+        ("<p>a&#13;b</p>", 1, "x"),  # a CR character reference
+        ("<p>ab</p>", 1, "\r"),  # a CR inserted
+    ],
+)
+def test_carriage_returns_survive_text_edits(source, offset, text):
+    from heretto_ccms_mcp.xmltree import insert_text, parse, serialize, text_content
+
+    doc = parse(source)
+    node = doc.root.children[0]
+    insert_text(node, offset, text)
+    assert text_content(parse(serialize(doc)).root) == text_content(doc.root)

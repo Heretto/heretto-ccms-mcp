@@ -77,6 +77,8 @@ def live_settings(live_config) -> Settings:
         heretto_account=live_config.account,
         heretto_api_token=live_config.api_token,
         heretto_base_url=live_config.base_url,
+        # The live suite exercises every tool, beta ones included.
+        heretto_enable_tools=",".join(sorted(server_module.BETA_TOOLS)),
     )
 
 

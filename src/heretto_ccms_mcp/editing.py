@@ -30,6 +30,7 @@ from .tracking import (
     wrapping_change,
 )
 from .xmltree import (
+    MAX_DEPTH,
     PI,
     Attr,
     CData,
@@ -68,6 +69,7 @@ OPERATIONS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "resolve_suggestion": (("suggestion_id", "action"), ()),
 }
 REVIEW_OPS = ("comment", "resolve_comment", "resolve_suggestion")
+MAX_REPLACEMENTS = 1000
 
 
 class ScopeError(ContentError):
@@ -204,6 +206,9 @@ class _Editor:
         self.plain = PlainMutator()
         self.mutator = TrackingMutator(account) if track else self.plain
         self.resolved: set[str] = set()  # suggestion ids accepted/rejected here
+        # Whether the document has any review markup; worked out when first
+        # needed. Untracked edits can't add any (new content may not carry it).
+        self._review_markup: Optional[bool] = None
 
     # Scope
 
@@ -251,6 +256,13 @@ class _Editor:
     # Guards for untracked edits (the tracking mutator has its own)
 
     def _not_inside_others(self, node: Node) -> None:
+        if self._review_markup is None:
+            self._review_markup = any(
+                isinstance(n, PI) and n.target.startswith("ezd-review-")
+                for n in iter_tree(self.session.doc.root)
+            )
+        if not self._review_markup:  # nothing to be inside: skip the walk
+            return
         rng = wrapping_change(node)
         if rng is not None and rng.user.casefold() != self.account.casefold():
             raise ContentError(
@@ -576,6 +588,11 @@ class _Editor:
         if find == replacement:
             raise ContentError("The replacement is the same as the original text")
         hits = self._find(target, find, every)
+        if len(hits) > MAX_REPLACEMENTS:
+            raise ContentError(
+                f"That would make {len(hits)} replacements; one operation can make at "
+                f"most {MAX_REPLACEMENTS}. Target smaller elements."
+            )
         head, removed, added, _ = _split_words(find, replacement)
         for node, at in reversed(hits):
             if not self.track:
@@ -703,6 +720,7 @@ class _Editor:
             if len(matches) != 1:
                 raise ContentError(f"No draft comment with id {op['comment_id']!r}")
             element = matches[0]
+        self._require(element, what="Resolving this draft comment")
         element.set("disposition", disposition)
         return {"comment_id": element.get("id"), "disposition": disposition}
 
@@ -710,6 +728,15 @@ class _Editor:
         action = op["action"]
         if action not in ("accept", "reject"):
             raise ContentError("action must be accept or reject")
+        # Every anchor of the suggestion must be inside the scope.
+        for node in iter_tree(self.session.doc.root):
+            if (
+                isinstance(node, PI)
+                and node.target.startswith("ezd-review-")
+                and node.data.startswith(op["suggestion_id"])
+                and node.parent is not None
+            ):
+                self._require(node.parent, what="Resolving this suggestion")
         resolve(self.session.doc.root, op["suggestion_id"], action == "accept")
         self.resolved.add(op["suggestion_id"])
         return {"suggestion_id": op["suggestion_id"], "action": action}
@@ -796,7 +823,23 @@ def apply_operations(
             if points & set(result["suggestion_ids"]):
                 result["note"] = ATTRIBUTE_NOTE
         results.append(result)
+    if _depth(edited.doc.root) > MAX_DEPTH:
+        raise ContentError(
+            f"The result would be nested too deeply (more than {MAX_DEPTH} levels), "
+            "and couldn't be read again"
+        )
     return edited, results
+
+
+def _depth(root: Element) -> int:
+    deepest, stack = 0, [(root, 1)]
+    while stack:
+        node, level = stack.pop()
+        deepest = max(deepest, level)
+        stack.extend(
+            (child, level + 1) for child in node.children if isinstance(child, Element)
+        )
+    return deepest
 
 
 # Precise edits named by text: suggestions and draft comments

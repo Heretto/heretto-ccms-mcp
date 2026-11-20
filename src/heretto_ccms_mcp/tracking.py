@@ -29,6 +29,7 @@ the editor.
 
 from __future__ import annotations
 
+import itertools
 import time
 import uuid
 from dataclasses import dataclass
@@ -165,7 +166,7 @@ def wrapping_change(node: Node) -> Optional[Range]:
     with no tracked end in between. Comments, attribute changes and other
     processing instructions are skipped (the editor stops at them)."""
     comments = None
-    for candidate in [node, *preceding_nodes(node)]:
+    for candidate in itertools.chain((node,), preceding_nodes(node)):
         if not isinstance(candidate, PI):
             continue
         found = as_range(candidate)

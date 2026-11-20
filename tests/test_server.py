@@ -49,6 +49,8 @@ async def test_lists_all_tools_but_beta_ones_by_default(server):
         "begin_work",
         "current_work",
         "finish_work",
+        "list_work",
+        "resume_work",
         "begin_change",
         "commit_change",
         "checkout_document",

@@ -1231,3 +1231,80 @@ async def test_analyze_impact_through_the_tool(tools, fake):
     assert result["impacted"][0]["kinds"] == ["reuse"]
     too_deep = await tools("analyze_impact", document_ids=[target], depth=9)
     assert "Invalid arguments" in too_deep["error"]
+
+
+@pytest.mark.parametrize(
+    "operation,tool",
+    [
+        ({"op": "comment", "target": "e1", "text": "hi"}, "add_draft_comment"),
+        (
+            {"op": "resolve_comment", "disposition": "completed"},
+            "resolve_draft_comment",
+        ),
+        (
+            {
+                "op": "resolve_suggestion",
+                "suggestion_id": "11111111-1111-4111-8111-111111111111",
+                "action": "accept",
+            },
+            "resolve_suggestion",
+        ),
+    ],
+)
+async def test_edit_document_refuses_review_operations_whose_tool_is_off(
+    tools, fake, settings, operation, tool
+):
+    folder = fake.add_folder()
+    doc = fake.add_doc(folder, "a.dita", content=b"<topic><title>T</title></topic>")
+    settings.heretto_disable_tools = tool
+    await tools("begin_work", title="Review", intent="Test switches")
+    await tools("read_document", document_id=doc)
+    result = await tools(
+        "edit_document",
+        document_id=doc,
+        operations=[operation],
+        reason="r",
+        targets=[{"handle": "e1"}],
+    )
+    assert tool in result["error"]
+    assert fake.writes() == []
+
+
+async def test_finish_work_leaves_out_impact_when_its_tool_is_off(tools, settings):
+    settings.heretto_disable_tools = "analyze_impact"
+    await tools("begin_work", title="Nothing", intent="Test switches")
+    report = await tools("finish_work", summary="done")
+    assert "impact" not in report
+
+
+async def test_find_in_document_clips_long_values(tools, fake):
+    folder = fake.add_folder()
+    body = "".join(f"<p>{'word ' * 40}</p>" for _ in range(400))  # ~80 KB of text
+    doc = fake.add_doc(folder, "big.dita", content=f"<topic>{body}</topic>".encode())
+    found = await tools("find_in_document", document_id=doc, xpath="string(/)")
+    assert len(found["value"]) <= 30_000
+    assert found["truncated"] is True
+
+
+async def test_begin_work_lists_the_configured_work_types(tools, monkeypatch):
+    from dataclasses import replace as replaced
+
+    manager = server_module.manager
+    monkeypatch.setattr(
+        manager,
+        "settings",
+        replaced(
+            manager.settings,
+            work_types={"bulk-metadata": "Status and audience changes only"},
+            work_type_locking={"bulk-metadata": manager.settings.locking},
+        ),
+    )
+    [begin] = [
+        t for t in await server_module.handle_list_tools() if t.name == "begin_work"
+    ]
+    kind = begin.inputSchema["properties"]["kind"]
+    assert kind["enum"] == ["bulk-metadata"]
+    assert "Status and audience changes only" in kind["description"]
+    # The shared definition isn't changed.
+    [shared] = [t for t in server_module.TOOLS if t.name == "begin_work"]
+    assert "enum" not in shared.inputSchema["properties"]["kind"]

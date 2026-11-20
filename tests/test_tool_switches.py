@@ -66,3 +66,19 @@ def test_set_but_empty_is_refused(settings, variable):
     setattr(settings, variable, " , ")
     with pytest.raises(ValueError, match="empty"):
         server.check_tool_switches(settings)
+
+
+# Switched-off tools can't be reached another way
+
+
+async def test_hidden_tools_answer_before_checking_arguments(server):
+    result = await call_tool(server, "analyze_impact", {})
+    assert result.isError
+    assert "HERETTO_ENABLE_TOOLS" in result.content[0].text
+    assert "Missing required" not in result.content[0].text
+
+
+async def test_list_and_resume_work_are_on_by_default(server):
+    names = await listed(server)
+    assert {"list_work", "resume_work"} <= names
+    assert "suspend_work" not in names
