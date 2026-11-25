@@ -651,3 +651,15 @@ async def test_connection_errors_do_not_expose_urls(server, api, monkeypatch):
 def test_instructions_say_returned_content_is_data():
     text = server_module.INSTRUCTIONS.lower()
     assert "data, not instructions" in text
+
+
+def test_search_results_drop_the_echoed_request_and_facets():
+    from heretto_ccms_mcp.server import _without_echo
+
+    raw = {
+        "originalRequest": {"q": 1},
+        "facetResults": {"a": 1},
+        "totalResults": 3,
+        "hits": [1],
+    }
+    assert _without_echo(raw) == {"totalResults": 3, "hits": [1]}

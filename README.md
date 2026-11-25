@@ -1058,7 +1058,7 @@ Arguments:
 - modified_after / modified_before / created_after / created_before: Optional
   ISO 8601 dates or times, e.g. "2026-01-31" (UTC unless an offset is given)
 
-Returns: Search results with facets and metadata
+Returns: the total and the hits (file ID, name, path and metadata), without Heretto's facet counts or its copy of the request
 ```
 
 ## Example Usage

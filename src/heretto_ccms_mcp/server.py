@@ -3003,28 +3003,39 @@ async def _dispatch(
     # Search Tool
     elif name == "search":
         return _json(
-            await client.search(
-                query=arguments["query"],
-                folder=arguments.get("folder"),
-                metadata_filters=arguments.get("metadata_filters"),
-                start_offset=arguments.get("start_offset", 0),
-                end_offset=arguments.get("end_offset", 20),
-                sort=arguments.get("sort", "RELEVANCE"),
-                search_type=arguments.get("search_type", "FILES_ONLY"),
-                **{
-                    key: arguments[key]
-                    for key in (
-                        "modified_after",
-                        "modified_before",
-                        "created_after",
-                        "created_before",
-                    )
-                    if key in arguments
-                },
+            _without_echo(
+                await client.search(
+                    query=arguments["query"],
+                    folder=arguments.get("folder"),
+                    metadata_filters=arguments.get("metadata_filters"),
+                    start_offset=arguments.get("start_offset", 0),
+                    end_offset=arguments.get("end_offset", 20),
+                    sort=arguments.get("sort", "RELEVANCE"),
+                    search_type=arguments.get("search_type", "FILES_ONLY"),
+                    **{
+                        key: arguments[key]
+                        for key in (
+                            "modified_after",
+                            "modified_before",
+                            "created_after",
+                            "created_before",
+                        )
+                        if key in arguments
+                    },
+                )
             )
         )
 
     raise ValueError(f"Unknown tool: {name}")
+
+
+def _without_echo(results: dict) -> dict:
+    """Search results without Heretto's echo of the request and its facet
+    counts: the tool never asks for facets, and both cost agents thousands of
+    tokens per search (facets also list every author's account)."""
+    return {
+        k: v for k, v in results.items() if k not in ("originalRequest", "facetResults")
+    }
 
 
 INSTRUCTIONS = """
