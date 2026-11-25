@@ -142,6 +142,31 @@ async def test_editing_rule_per_status_and_tool(manager, fake, doc_with, status,
         assert fake.docs[doc].content == TOPIC
 
 
+OWN = "5d0c2a8e-6c1e-4d8e-9d55-0a4c4f7e2b10"
+SUGGESTED = (
+    f"<topic><title>T</title><p><?ezd-review-start {OWN}:ct-ins:{ME}:1?>Old"
+    f"<?ezd-review-end {OWN}?> text here</p></topic>"
+).encode()
+
+
+@pytest.mark.parametrize("status", sorted(MODES))
+async def test_replying_on_a_suggestion_follows_the_editing_rule(
+    manager, fake, doc_with, status
+):
+    """Giving our suggestion a card writes its markers: a comment-level
+    change, allowed wherever comments are."""
+    doc = doc_with(status, content=SUGGESTED)
+    await begin(manager)
+    if ALLOWED["reply_to_comment"][MODES[status]]:
+        result = await manager.reply_to_comment(doc, OWN, "Why", reason="r")
+        assert result["reply_id"]
+    else:
+        with pytest.raises(PolicyDenied, match=RULE):
+            await manager.reply_to_comment(doc, OWN, "Why", reason="r")
+        assert fake.writes() == []
+        assert fake.docs[doc].content == SUGGESTED
+
+
 @pytest.mark.parametrize("status", [None, "", "approved", "Draft", "x"])
 async def test_no_rule_without_a_configured_restrictive_status(
     manager, fake, doc_with, status

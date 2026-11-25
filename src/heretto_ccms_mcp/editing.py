@@ -22,10 +22,12 @@ from .tracking import (
     START,
     PlainMutator,
     TrackingMutator,
+    as_point,
     as_range,
     attached_points,
     change_ids,
     changes_inside,
+    is_end,
     points_inside,
     resolve,
     split_markup,
@@ -849,19 +851,22 @@ def _depth(root: Element) -> int:
 DISPOSITIONS = ("open", "accepted", "rejected", "completed", "deferred", "duplicate")
 
 
-def _locate_once(root: Element, find: Any) -> tuple[Text, int]:
+def _locate_once(
+    root: Element, find: Any, commenting: bool = False
+) -> tuple[Text, int]:
     """The one place ``find`` occurs in the document's text, within a single
     text node and outside tracked changes."""
     if not isinstance(find, str) or not find.strip():
         raise ContentError("The text to find must not be empty")
-    hits, in_changes = [], 0
+    hits, changes = [], []
     for node in iter_tree(root):
         if not isinstance(node, Text):
             continue
         at = node.value.find(find)
         while at >= 0:
-            if wrapping_change(node) is not None:
-                in_changes += 1
+            change = wrapping_change(node)
+            if change is not None:
+                changes.append(change)
             else:
                 hits.append((node, at))
             at = node.value.find(find, at + 1)
@@ -872,7 +877,16 @@ def _locate_once(root: Element, find: Any) -> tuple[Text, int]:
             f"{find!r} was found {len(hits)} times; include more surrounding text "
             "so it matches exactly once"
         )
-    if in_changes:
+    if changes and commenting:
+        # Heretto's editor refuses a comment that starts or ends inside a
+        # suggestion; people comment on one by replying to its card.
+        raise ContentError(
+            f"{find!r} is inside a suggestion, {changes[0].describe()}. Heretto "
+            "doesn't allow a comment inside a suggestion: to comment on it, reply "
+            f"to the suggestion with reply_to_comment, comment_id {changes[0].id}. "
+            "Or anchor the comment on text outside the suggestion"
+        )
+    if changes:
         raise ContentError(
             f"{find!r} is inside an existing tracked change (review anchor); it "
             "can't be changed again until that one is accepted or rejected"
@@ -931,7 +945,7 @@ def add_draft_comment(
     if not isinstance(comment, str) or not comment.strip():
         raise ContentError("The comment must not be empty")
     edited = session.copy()
-    node, at = _locate_once(edited.doc.root, find)
+    node, at = _locate_once(edited.doc.root, find, commenting=True)
     after = split_text(node, at + len(find))
     element = Element(
         "draft-comment",
@@ -954,13 +968,32 @@ def anchor_comment(
 ) -> DocSession:
     """Mark ``find`` as the text a Review panel comment is about."""
     edited = session.copy()
-    node, at = _locate_once(edited.doc.root, find)
+    node, at = _locate_once(edited.doc.root, find, commenting=True)
     parent = node.parent
     middle = split_text(node, at) if at else node
     after = split_text(middle, len(find))
     parent.insert(middle.index, PI(START, f"{comment_id}:comment:{author}:{millis}"))
     parent.insert(after.index, PI(END, comment_id))
     merge_text(parent)
+    edited._assign()
+    return edited
+
+
+def relabel_change(session: DocSession, change_id: str, new_id: str) -> DocSession:
+    """Give one tracked change a new ID, changing nothing else: every start,
+    end and attribute-change marker carrying it. Its Review panel card in
+    Heretto's store must have the same ID, and the store chooses card IDs."""
+    edited = session.copy()
+    found = False
+    for node in iter_tree(edited.doc.root):
+        marker = as_range(node) or as_point(node)
+        if marker is not None and marker.id == change_id and marker.kind != "comment":
+            node.set_data(new_id + node.data.strip()[len(change_id) :])
+            found = True
+        elif is_end(node) and node.data.strip() == change_id:
+            node.set_data(new_id)
+    if not found:
+        raise ContentError(f"No suggestion with id {change_id!r}")
     edited._assign()
     return edited
 

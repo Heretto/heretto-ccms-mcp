@@ -18,7 +18,7 @@ import httpx
 
 from . import __version__
 from .backoff import REPEATABLE, AsyncBackoffClient
-from .comments import STATUSES, parse_record, parse_records, parse_reply
+from .comments import CARD, STATUSES, parse_record, parse_records, parse_reply
 from .config import Settings
 from .content import ContentError
 from .orgconfig import (
@@ -998,13 +998,17 @@ class HerettoCCMSClient:
         return parse_records(response.text)
 
     async def add_comment(
-        self, document_id: str, text: str, quote: str
+        self, document_id: str, text: str, quote: str, record_type: str = "comment"
     ) -> Dict[str, Any]:
-        """Create a comment in the store. Heretto chooses its ID, and anchoring
-        it in the content is up to the caller."""
+        """Create a comment in the store, or with ``record_type``
+        "tracked_change" a suggestion's card. Heretto chooses its ID (it
+        ignores one sent), and anchoring it in the content is up to the
+        caller. The record is always by this account: no user is sent."""
+        if record_type not in ("comment", CARD):
+            raise ContentError(f"Unknown review record type {record_type!r}")
         decision = await self._authorize("add_comment", document_id)
         body = (
-            f'<record type="comment"><comment>{escape(text)}</comment>'
+            f'<record type="{record_type}"><comment>{escape(text)}</comment>'
             f"<original_text>{escape(quote)}</original_text></record>"
         )
         response = await self._request(

@@ -34,7 +34,10 @@ async def test_suspend_commits_releases_locks_and_frees_the_slot(
     assert not any(c.open for c in fake.commits.values())
     assert fake.docs[doc].lock is None
     assert state.work is None and state.locks == {}
-    assert (await manager.current_work()) == {"active": False}
+    current = await manager.current_work()
+    assert current["active"] is False
+    assert [w["work_id"] for w in current["paused"]] == [work["work_id"]]
+    assert "resume_work" in current["note"]
     await begin(manager, title="Something urgent")  # the slot is free
 
 

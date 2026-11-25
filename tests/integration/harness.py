@@ -72,6 +72,22 @@ def load_config() -> tuple[Optional[LiveConfig], str]:
     return LiveConfig(**values), ""
 
 
+def load_reviewer() -> tuple[Optional[str], Optional[str]]:
+    """The second test account (HERETTO_TEST_REVIEWER_ACCOUNT and _TOKEN),
+    which plays a person reviewing the agent's work, or (None, None)."""
+    names = ("HERETTO_TEST_REVIEWER_ACCOUNT", "HERETTO_TEST_REVIEWER_TOKEN")
+    values = [os.environ.get(name) for name in names]
+    env_file = Path(os.environ.get("HERETTO_TEST_ENV_FILE", REPO_ROOT / "testing.env"))
+    if not all(values) and env_file.is_file():
+        found = {}
+        for line in env_file.read_text().splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                key, _, value = line.partition("=")
+                found[key.strip()] = value.strip()
+        values = [v or found.get(name) for v, name in zip(values, names)]
+    return values[0] or None, values[1] or None
+
+
 def safe_name(text: str, limit: int = 60) -> str:
     """A folder/file-name-safe version of ``text``."""
     return re.sub(r"[^A-Za-z0-9_.-]+", "-", text).strip("-")[:limit] or "x"

@@ -26,7 +26,7 @@ import httpx
 
 from .backoff import NOT_SENT, Paused
 from .client import CredentialsRefused, PartialCreateError
-from .comments import open_comments
+from .comments import CARD, card_text, open_comments, read_threads
 from .content import (
     DITA_EXTENSIONS,
     ContentError,
@@ -46,6 +46,7 @@ from .editing import (
     add_draft_comment,
     anchor_comment,
     apply_operations,
+    relabel_change,
     set_disposition,
     suggest,
 )
@@ -54,7 +55,7 @@ from .impact import MAX_DOCUMENTS, analyze_impact
 from .locks import Lock, LockKind, classify
 from .orgconfig import fill_template
 from .policy import PolicyConfig, PolicyDenied, PolicyError, is_within
-from .reviews import check_anchors, check_draft_comments, open_reviews
+from .reviews import check_anchors, check_draft_comments, open_reviews, reviews
 from .state import BUSY, AgentState, now
 from .tracking import resolve
 from .xmltree import serialize
@@ -300,6 +301,10 @@ def _flat_metadata(info: dict) -> dict[str, str]:
 
 
 class WorkManager:
+    # Set by the server: one line naming the account, settings and write
+    # scope, added to refusals about where the agent may work.
+    identity: Optional[Callable[[], str]] = None
+
     """Runs agent edits as units of work made of short, attributed commits.
 
     Every write: check the document's rules, take (or confirm) our exclusive
@@ -483,7 +488,24 @@ class WorkManager:
     @_serialized
     async def current_work(self) -> dict:
         if not self._work:
-            return {"active": False}
+            if not self.state.holds_lock:
+                self.state.reload()  # another session may have paused work since
+            paused = [
+                {
+                    "work_id": w["id"],
+                    "title": w.get("title"),
+                    "interrupted": bool(w.get("interrupted")),
+                }
+                for w in self.state.suspended
+            ]
+            if not paused:
+                return {"active": False}
+            return {
+                "active": False,
+                "paused": paused,
+                "note": "Paused or interrupted work can be continued with "
+                "resume_work (list_work has details)",
+            }
         await self._expire_change()
         work = self._work
         return {
@@ -1330,7 +1352,7 @@ class WorkManager:
     # the content
 
     async def list_comments(self, document_id: str) -> list[dict]:
-        return await self.client.get_comments(document_id)
+        return await read_threads(self.client, document_id)
 
     @_serialized
     async def add_comment(
@@ -1399,13 +1421,30 @@ class WorkManager:
 
     @_serialized
     async def reply_to_comment(
-        self, document_id: str, comment_id: str, text: str, reason: str
+        self,
+        document_id: str,
+        comment_id: str,
+        text: str,
+        reason: str,
+        if_locked: Optional[str] = None,
     ) -> dict:
+        """Reply to a comment or a suggestion. In Heretto a suggestion's
+        Review panel card has the suggestion's ID, and people comment on it by
+        replying there. Our own suggestion with no card gets one first."""
         self._require_work()
         reason = _require_reason(reason)
         if not isinstance(text, str) or not text.strip():
             raise ContentError("The reply must not be empty")
         await self._check_editing_rule(document_id, "comment")
+        result: dict = {"status": "done"}
+        records = await self.client.get_comments(document_id)
+        if not any(r["id"] == comment_id for r in records):
+            result = await self._suggestion_card(
+                document_id, comment_id, reason, if_locked
+            )
+            if result.get("status") in ("blocked", "needs_decision"):
+                return result
+            comment_id = result["suggestion_id"]
         reply = await self.client.add_comment_reply(document_id, comment_id, text)
         self._audit(
             "comment",
@@ -1415,7 +1454,76 @@ class WorkManager:
             reply_id=reply["id"],
             reason=reason,
         )
-        return {"status": "done", "comment_id": comment_id, "reply_id": reply["id"]}
+        return {**result, "comment_id": comment_id, "reply_id": reply["id"]}
+
+    async def _suggestion_card(
+        self, document_id: str, change_id: str, reason: str, if_locked: Optional[str]
+    ) -> dict:
+        """Give our own suggestion that has no Review panel card one, as
+        Heretto's editor does when it makes a suggestion. The store chooses
+        the card's ID, so the suggestion's markers take that ID; the card is
+        withdrawn if they aren't written."""
+        anchors = reviews(await self.client.get_document_content(document_id))
+        parts = [a for a in anchors if a["id"] == change_id]
+        if not parts:
+            raise ContentError(
+                f"{change_id} isn't a comment or suggestion on {document_id}: use "
+                "an id from list_comments"
+            )
+        if parts[0]["type"] == "comment":
+            raise ContentError(
+                f"Comment {change_id} has no record in Heretto's review store, so "
+                "it has no thread to reply to. Add a new comment with add_comment"
+            )
+        author = parts[0]["author"] or "unknown"
+        if author.casefold() != self.account.casefold():
+            raise ContentError(
+                f"{author}'s suggestion {change_id} has no Review panel card in "
+                "Heretto (it wasn't made in Heretto's editor), so it has no thread "
+                "to reply to, and only its author can give it one. Comment on "
+                "text next to it with add_comment, saying which suggestion you mean"
+            )
+        label, excerpt = card_text(anchors, change_id)
+        await self._document(document_id, "comment")
+        record = await self.client.add_comment(
+            document_id, label, excerpt, record_type=CARD
+        )
+        card_id = record["id"]
+        try:
+            if record["type"] != CARD:
+                raise ContentError("Heretto didn't record the card as a suggestion's")
+            result = await self._edit_tree(
+                document_id,
+                reason,
+                if_locked,
+                "comment",
+                lambda session: (
+                    relabel_change(session, change_id, card_id),
+                    {"suggestion_id": card_id, "previous_suggestion_id": change_id},
+                ),
+                action="comment",
+            )
+        except BaseException:
+            await self._withdraw_comment(document_id, card_id, unless_anchored=True)
+            raise
+        if result.get("status") in ("blocked", "needs_decision"):
+            await self._withdraw_comment(document_id, card_id)
+            return result
+        self._audit(
+            "comment",
+            action="card",
+            document_id=document_id,
+            comment_id=card_id,
+            previous_suggestion_id=change_id,
+            reason=reason,
+        )
+        return {
+            **result,
+            "note": (
+                f"Suggestion {change_id} had no Review panel card, so it has one "
+                f"now, and its id is {card_id}"
+            ),
+        }
 
     @_serialized
     async def set_comment_status(
@@ -2369,6 +2477,9 @@ class WorkManager:
 
     # Bookkeeping
 
+    def _identity_note(self) -> str:
+        return f" {self.identity()}" if self.identity else ""
+
     async def _choose_branch(self, branch: Optional[str]) -> Optional[str]:
         """The branch this work changes: the one asked for, if the agent may
         change content there, or the only one it may change content in."""
@@ -2391,12 +2502,12 @@ class WorkManager:
             if branch not in names:
                 raise WorkError(
                     f"There's no branch {branch!r} you can read. Branches you "
-                    f"can change content in: {shown}"
+                    f"can change content in: {shown}.{self._identity_note()}"
                 )
             if branch not in changeable:
                 raise WorkError(
                     f"You can't change content in branch {branch!r}. Branches you "
-                    f"can change content in: {shown}"
+                    f"can change content in: {shown}.{self._identity_note()}"
                 )
             return branch
         if len(changeable) == 1:

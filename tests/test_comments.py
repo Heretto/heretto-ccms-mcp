@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from heretto_ccms_mcp.client import CredentialsRefused, HerettoCCMSClient
-from heretto_ccms_mcp.comments import parse_records
+from heretto_ccms_mcp.comments import card_text, parse_records, threads
 from heretto_ccms_mcp.content import ContentError
 from heretto_ccms_mcp.policy import Access, Policy, PolicyDenied
 from heretto_ccms_mcp.reviews import reviews
@@ -16,6 +16,7 @@ from heretto_ccms_mcp.workflow import WorkError
 
 from .test_server_workflow import tools  # noqa: F401
 from .test_workflow import (  # noqa: F401
+    ME,
     STEP,
     begin,
     ccms,
@@ -470,3 +471,270 @@ async def test_set_comment_status_takes_only_known_statuses(tools, fake, folder)
         reason="r",
     )
     assert "Invalid arguments" in result["error"]
+
+
+# Suggestions: in Heretto a suggestion is a card in the review store with the
+# suggestion's ID, and people comment on it by replying to the card.
+
+THEIRS = "5d0c2a8e-6c1e-4d8e-9d55-0a4c4f7e2b10"
+JANE = "jane@acme.com"
+
+
+def suggested_by(user: str, change_id: str = THEIRS) -> bytes:
+    """STEP with "three" replaced by "five" as a suggestion by ``user``."""
+    marked = (
+        f"<?ezd-review-start {change_id}:ct-ins:{user}:1793808077060?>five"
+        f"<?ezd-review-end {change_id}?>"
+        f"<?ezd-review-start {change_id}:ct-del:{user}:1793808077060?>three"
+        f"<?ezd-review-end {change_id}?> seconds"
+    )
+    return STEP.replace(b"three seconds", marked.encode())
+
+
+def card(change_id: str = THEIRS, user: str = JANE, replies=()) -> dict:
+    """A suggestion's card, as Heretto's editor makes one."""
+    return {
+        "id": change_id,
+        "type": "tracked_change",
+        "user": user,
+        "text": "Add:",
+        "quote": "five",
+        "history": ["open"],
+        "replies": list(replies),
+    }
+
+
+def test_threads_join_a_suggestion_to_its_card():
+    anchors = reviews(suggested_by(JANE))
+    record = {
+        **parse_records(RECORDS)[0],
+        "id": THEIRS,
+        "type": "tracked_change",
+        "text": "Add:",
+        "quote": "five",
+    }
+    [thread] = threads([record], anchors)
+    assert thread["kind"] == "suggestion"
+    assert thread["id"] == THEIRS
+    assert thread["change"] == "replacement"
+    assert thread["author"] == JANE
+    assert (thread["suggested_text"], thread["deleted_text"]) == ("five", "three")
+    assert thread["has_card"] is True and thread["in_content"] is True
+    assert [r["text"] for r in thread["replies"]] == ["Five, per the SME."]
+
+
+def test_threads_list_suggestions_without_cards_and_cards_without_content():
+    gone = "0b7f3c55-1d2e-4f60-8a9b-c0d1e2f3a4b5"
+    record = {
+        **parse_records(RECORDS)[0],
+        "id": gone,
+        "type": "tracked_change",
+        "quote": "old words",
+    }
+    comment = parse_records(RECORDS)[0]
+    found = threads([comment, record], reviews(suggested_by(JANE)))
+    assert [(t["kind"], t["id"]) for t in found] == [
+        ("comment", comment["id"]),
+        ("suggestion", THEIRS),
+        ("suggestion", gone),
+    ]
+    assert found[1]["has_card"] is False and found[1]["replies"] == []
+    assert found[2]["in_content"] is False
+    assert found[2]["suggested_text"] == "old words"
+    # Content that couldn't be checked: the store's cards alone.
+    assert [t["id"] for t in threads([comment, record], None)] == [
+        comment["id"],
+        gone,
+    ]
+
+
+def test_card_text_is_what_the_editor_writes():
+    anchors = reviews(suggested_by(JANE))
+    assert card_text(anchors, THEIRS) == ("Add:", "five")
+    deletion = STEP.replace(
+        b"three",
+        f"<?ezd-review-start {THEIRS}:ct-del:{JANE}:1?>three"
+        f"<?ezd-review-end {THEIRS}?>".encode(),
+    )
+    assert card_text(reviews(deletion), THEIRS) == ("Delete:", "three")
+
+
+async def test_list_comments_shows_suggestions(manager, fake, folder):
+    doc = fake.add_doc(folder, "a.dita", content=suggested_by(JANE))
+    fake.comments[doc] = [card(replies=[{"id": "r1", "user": JANE, "text": "Why?"}])]
+    [thread] = await manager.list_comments(doc)
+    assert (thread["kind"], thread["id"], thread["author"]) == (
+        "suggestion",
+        THEIRS,
+        JANE,
+    )
+    assert [r["text"] for r in thread["replies"]] == ["Why?"]
+
+
+async def test_a_reply_on_a_suggestion_goes_on_its_card(manager, fake, folder):
+    content = suggested_by(JANE)
+    doc = fake.add_doc(folder, "a.dita", content=content)
+    fake.comments[doc] = [card()]
+    await begin(manager)
+    result = await manager.reply_to_comment(doc, THEIRS, "Five is right.", "Agree")
+    assert result["status"] == "done"
+    assert result["comment_id"] == THEIRS
+    [thread] = await manager.list_comments(doc)
+    assert [(r["author"], r["text"]) for r in thread["replies"]] == [
+        (ME, "Five is right.")
+    ]
+    assert fake.docs[doc].content == content  # the content isn't touched
+    assert not [r for r in fake.writes() if "/lock" in r.url.path]
+
+
+async def test_our_suggestion_without_a_card_gets_one(manager, fake, state, doc):
+    work = await begin(manager)
+    made = await manager.suggest_change(doc, "three seconds", "five seconds", "Fix")
+    old = made["suggestion_id"]
+    suggested = fake.docs[doc].content
+    [before] = await manager.list_comments(doc)
+    assert (before["id"], before["has_card"]) == (old, False)
+
+    result = await manager.reply_to_comment(doc, old, "Per the SME.", "Explain")
+    new = result["suggestion_id"]
+    assert new != old
+    assert result["comment_id"] == new
+    assert result["previous_suggestion_id"] == old
+    assert result["status"] == "committed"
+    assert old in result["note"] and new in result["note"]
+    # The card is the suggestion's, as the editor writes it, and is ours.
+    [record] = fake.comments[doc]
+    assert (record["id"], record["type"], record["user"]) == (
+        new,
+        "tracked_change",
+        ME,
+    )
+    assert (record["text"], record["quote"]) == ("Add:", "five")
+    # Every marker of the suggestion now has the card's ID; nothing else moved.
+    content = fake.docs[doc].content
+    assert old.encode() not in content
+    assert [(a["id"], a["type"], a["text"]) for a in reviews(content)] == [
+        (new, "insertion", "five"),
+        (new, "deletion", "three"),
+    ]
+    assert content.replace(new.encode(), old.encode()) == suggested
+    [thread] = await manager.list_comments(doc)
+    assert thread["has_card"] is True
+    assert [r["text"] for r in thread["replies"]] == ["Per the SME."]
+    # The new ID still resolves the suggestion.
+    await manager.resolve_suggestion(doc, new, True, "Accepted")
+    assert b"five seconds" in fake.docs[doc].content
+    log = (state.directory / "work" / f"{work['work_id']}.jsonl").read_text()
+    assert '"action": "card"' in log and '"action": "reply"' in log
+
+
+async def test_another_persons_suggestion_without_a_card_is_refused(
+    manager, fake, folder
+):
+    content = suggested_by(JANE)
+    doc = fake.add_doc(folder, "a.dita", content=content)
+    await begin(manager)
+    with pytest.raises(ContentError, match="no Review panel card") as refused:
+        await manager.reply_to_comment(doc, THEIRS, "Hi", "Asking")
+    assert JANE in str(refused.value) and "add_comment" in str(refused.value)
+    assert store_writes(fake) == [] and fake.docs[doc].content == content
+
+
+async def test_an_unknown_id_is_refused(manager, fake, doc):
+    await begin(manager)
+    with pytest.raises(ContentError, match="list_comments"):
+        await manager.reply_to_comment(doc, THEIRS, "Hi", "Asking")
+    assert store_writes(fake) == []
+
+
+async def test_a_failed_marker_write_withdraws_the_card(
+    manager, fake, doc, monkeypatch
+):
+    await begin(manager)
+    made = await manager.suggest_change(doc, "three seconds", "five seconds", "Fix")
+    content = fake.docs[doc].content
+
+    async def fail(*args, **kwargs):
+        raise RuntimeError("write failed")
+
+    monkeypatch.setattr(manager.client, "update_document_content", fail)
+    with pytest.raises(RuntimeError, match="write failed"):
+        await manager.reply_to_comment(doc, made["suggestion_id"], "Hi", "Explain")
+    assert fake.comments[doc] == []
+    assert fake.docs[doc].content == content
+
+
+async def test_a_locked_document_gets_no_card(manager, fake, folder):
+    content = suggested_by(ME)
+    doc = fake.add_doc(folder, "a.dita", content=content)
+    fake.lock(doc, "exclusive", JANE)
+    await begin(manager)
+    result = await manager.reply_to_comment(doc, THEIRS, "Hi", "Why")
+    assert result["status"] == "blocked"
+    assert "reply_id" not in result
+    assert fake.comments[doc] == [] and fake.docs[doc].content == content
+
+
+async def test_a_card_the_store_doesnt_type_as_a_suggestion_is_withdrawn(
+    manager, fake, doc, monkeypatch
+):
+    await begin(manager)
+    made = await manager.suggest_change(doc, "three seconds", "five seconds", "Fix")
+    add = manager.client.add_comment
+
+    async def as_comment(document_id, text, quote, record_type="comment"):
+        return await add(document_id, text, quote)
+
+    monkeypatch.setattr(manager.client, "add_comment", as_comment)
+    with pytest.raises(ContentError, match="didn't record the card"):
+        await manager.reply_to_comment(doc, made["suggestion_id"], "Hi", "Why")
+    assert fake.comments[doc] == []
+    assert made["suggestion_id"].encode() in fake.docs[doc].content
+
+
+async def test_a_reply_on_a_suggestion_needs_write_access(make_manager, ccms, fake):
+    manager = make_manager()
+    folder_id = fake.add_folder()
+    doc = fake.add_doc(folder_id, "a.dita", content=suggested_by(ME))
+    await begin(manager)
+    ccms.policy = Policy(Access.READ, Access.READ)
+    with pytest.raises(PolicyDenied):
+        await manager.reply_to_comment(doc, THEIRS, "Hi", "Explain")
+    assert store_writes(fake) == []
+
+
+@pytest.mark.parametrize("tool", ["add_comment", "add_draft_comment"])
+async def test_a_comment_inside_a_suggestion_points_to_replying(
+    manager, fake, folder, tool
+):
+    content = suggested_by(JANE)
+    doc = fake.add_doc(folder, "a.dita", content=content)
+    await begin(manager)
+    with pytest.raises(ContentError, match="inside a suggestion") as refused:
+        await getattr(manager, tool)(doc, "five", "Why five?", "Asking")
+    assert f"reply_to_comment, comment_id {THEIRS}" in str(refused.value)
+    assert JANE in str(refused.value)
+    assert store_writes(fake) == [] and fake.docs[doc].content == content
+
+
+async def test_suggestion_threads_through_the_tools(tools, fake, folder):
+    doc = fake.add_doc(folder, "a.dita", content=STEP)
+    await tools("begin_work", title="t", intent="i")
+    made = await tools(
+        "suggest_change",
+        document_id=doc,
+        find="three seconds",
+        replace_with="five seconds",
+        reason="Fix",
+    )
+    reply = await tools(
+        "reply_to_comment",
+        document_id=doc,
+        comment_id=made["suggestion_id"],
+        text="Per the SME.",
+        reason="Explain",
+    )
+    assert reply["comment_id"] == reply["suggestion_id"] != made["suggestion_id"]
+    [thread] = (await tools("list_comments", document_id=doc))["comments"]
+    assert (thread["kind"], thread["id"]) == ("suggestion", reply["suggestion_id"])
+    assert [r["text"] for r in thread["replies"]] == ["Per the SME."]

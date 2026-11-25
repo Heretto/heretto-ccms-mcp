@@ -225,6 +225,12 @@ def _env_file() -> Optional[Path]:
     return default if default.is_file() else None
 
 
+def settings_source() -> str:
+    """Where the settings came from, for telling the agent (no values)."""
+    path = _env_file()
+    return str(path) if path else "environment variables only"
+
+
 def get_settings() -> Settings:
     """Load settings from the environment and, if present, the user's env file,
     with the API token from the system keychain if they don't set it."""

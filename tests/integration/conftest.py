@@ -24,6 +24,7 @@ from .harness import (
     Tools,
     check_account,
     load_config,
+    load_reviewer,
     run_id,
     safe_name,
 )
@@ -145,6 +146,35 @@ async def scoped_client(live_settings, live_config, run_folder):
     """Reads and writes only inside this run's folder."""
     client = await make_client(
         live_settings,
+        live_config.org,
+        {
+            "access": "write",
+            "default_access": "none",
+            "scope": [{"folder": run_folder[0], "access": "write"}],
+        },
+    )
+    yield client
+    await client.aclose()
+
+
+@session_fixture
+async def reviewer_client(live_config, run_folder, tmp_path_factory):
+    """The second test account, playing a person reviewing the agent's work:
+    it writes only inside this run's folder."""
+    account, token = load_reviewer()
+    if not (account and token):
+        pytest.skip("no reviewer account (HERETTO_TEST_REVIEWER_ACCOUNT, _TOKEN)")
+    check_account(live_config.base_url, account, token, "reviewer")
+    settings = Settings(
+        _env_file=None,
+        heretto_org=live_config.org,
+        heretto_account=account,
+        heretto_api_token=token,
+        heretto_base_url=live_config.base_url,
+        heretto_state_dir=str(tmp_path_factory.mktemp("reviewer-state")),
+    )
+    client = await make_client(
+        settings,
         live_config.org,
         {
             "access": "write",

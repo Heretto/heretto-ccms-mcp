@@ -5,7 +5,9 @@
   lock gives 405.
 * Writes attached to a commit become a revision only when it is finalized.
 * The review store keeps comment records by document. Like the real API, it
-  answers a write to a comment it doesn't know with an empty 200.
+  answers a write to a comment it doesn't know with an empty 200. A record's
+  type is "comment" or "tracked_change" (a suggestion's card); Heretto picks
+  every record's ID.
 * Localization follows the v2 API as recorded live (localization_examples.json):
   a translation is current while the source's normalized checksum matches the
   one it was translated from; the per-locale dependency list leaves out
@@ -343,7 +345,8 @@ class FakeHeretto:
             )
             return (
                 f'<record archived="false" created-dateTime="t" id="{record["id"]}" '
-                f'status="{record["history"][-1]}" type="comment" '
+                f'status="{record["history"][-1]}" '
+                f'type="{record.get("type", "comment")}" '
                 f'user="{record["user"]}"><comment>{escape(record["text"])}</comment>'
                 f"<history>{history}</history><inContent>true</inContent>"
                 f'<original_text>{escape(record["quote"])}</original_text>'
@@ -363,9 +366,12 @@ class FakeHeretto:
                 body = "".join(xml(r) for r in records)
                 return httpx.Response(200, text=f"<records>{body}</records>")
             root = ET.fromstring(request.content)
+            # Like the real API: Heretto picks the ID (one sent is ignored),
+            # and a user sent is taken as the author.
             record = {
                 "id": str(uuid.uuid4()),
-                "user": user,
+                "type": root.get("type") or "comment",
+                "user": root.get("user") or user,
                 "text": root.findtext("comment"),
                 "quote": root.findtext("original_text") or "",
                 "history": ["open"],

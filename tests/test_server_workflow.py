@@ -1416,3 +1416,64 @@ async def test_refusal_by_status_through_the_tools(tools, fake):
         track_changes=True,
     )
     assert tracked["status"] == "committed"
+
+
+# Saying who the agent is connected as (found in the first infodev trial: a
+# session with the wrong settings only showed up as a puzzling refusal).
+
+
+async def test_begin_and_current_work_name_the_connection(tools, settings):
+    started = await tools("begin_work", title="t", intent="i")
+    connection = started["connection"]
+    assert connection["account"] == settings.heretto_account
+    assert connection["instance"] == settings.base_url
+    assert connection["settings"]  # a file path, or "environment variables only"
+    assert connection["changes"] == "anywhere the account can"
+    assert (await tools("current_work"))["connection"] == connection
+    assert "api_token" not in json.dumps(connection).lower()
+
+
+async def test_policy_refusals_name_the_connection(tools, fake, settings):
+    from heretto_ccms_mcp.policy import Scope
+
+    folder = fake.add_folder()
+    doc = fake.add_doc(folder, "a.txt", content=b"x", mime_type="text/plain")
+    await tools("begin_work", title="t", intent="i")
+    server_module.client.policy = Policy(
+        Access.WRITE,
+        Access.READ,
+        scopes=(Scope(("dev", "docs", "documents", "elsewhere"), Access.WRITE),),
+    )
+    refused = await tools(
+        "update_document_content", document_id=doc, content="y", reason="r"
+    )
+    message = refused["error"]
+    assert f"Connected as {settings.heretto_account}" in message
+    assert "changes allowed only in dev/docs/documents/elsewhere" in message
+
+
+async def test_a_branch_refusal_names_the_connection(tools, fake, settings):
+    from heretto_ccms_mcp.policy import Scope
+
+    fake.add_folder()
+    fake.extra_branches = ["other"]
+    server_module.client.policy = Policy(
+        Access.WRITE,
+        Access.READ,
+        scopes=(Scope(("dev",), Access.WRITE),),
+    )
+    server_module.manager.identity = server_module._identity
+    refused = await tools("begin_work", title="t", intent="i", branch="other")
+    assert "can't change content in branch 'other'" in refused["error"]
+    assert f"Connected as {settings.heretto_account}" in refused["error"]
+    assert "changes allowed only in dev" in refused["error"]
+
+
+async def test_current_work_points_to_paused_work(tools):
+    work = await tools("begin_work", title="Paused", intent="i")
+    await tools("suspend_work", note="later")
+    current = await tools("current_work")
+    assert current["active"] is False
+    assert current["paused"] == [
+        {"work_id": work["work_id"], "title": "Paused", "interrupted": False}
+    ]

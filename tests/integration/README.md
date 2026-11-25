@@ -16,6 +16,7 @@ Set these environment variables, or put them in a git-ignored env file. The defa
 | `HERETTO_TEST_ORG` | Organization id (the `{org}` in `/db/organizations/{org}/...`) |
 | `HERETTO_TEST_ACCOUNT` / `HERETTO_TEST_API_TOKEN` | A dedicated test account and its API token |
 | `HERETTO_TEST_FOLDER_UUID` | The sandbox folder. **All writes go under it.** |
+| `HERETTO_TEST_REVIEWER_ACCOUNT` / `HERETTO_TEST_REVIEWER_TOKEN` | Optional: a second account that plays a person reviewing the agent's work (`reviewer_client` fixture, writes only in the run folder). Tests that need it are skipped without it. |
 
 If anything is missing, every integration test is skipped with the reason. The instance must be on the `2026.xx.xx` platform.
 
