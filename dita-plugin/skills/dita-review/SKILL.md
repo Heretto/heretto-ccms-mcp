@@ -1,6 +1,6 @@
 ---
 name: dita-review
-description: How to review DITA content in Heretto CCMS. Covers checking each change against its reason, leading findings with rule IDs, choosing a tracked change or a draft comment, verifying fixes in a second round, and giving a verdict.
+description: How to review DITA content in Heretto CCMS. Covers checking each change against its reason, leading findings with rule IDs, choosing a tracked change or a Review panel comment, verifying fixes in a second round, and giving a verdict.
 when_to_use: When reviewing DITA topics, maps or another writer's changes in Heretto, resolving review comments or suggestions on your own work, or running a second review round.
 ---
 
@@ -61,7 +61,7 @@ element, the exact text, and what should change.
 > [TASK-CMD] t-install.dita, step 3: "Tighten the fittings and test." is two
 > actions. Split it into two steps.
 
-## Tracked change or draft comment
+## Tracked change or comment
 
 If you can write to the document:
 
@@ -69,17 +69,22 @@ If you can write to the document:
 |---|---|
 | The exact fix is clear, and it's a small text change | `suggest_change` |
 | The exact fix is clear, but it isn't plain text (elements, attributes, or several changes) | `edit_document` with `track_changes` |
-| It needs the writer's judgment, or the fix isn't certain | `add_draft_comment`, naming the rule ID |
+| It needs the writer's judgment, or the fix isn't certain | `add_comment` (a Review panel comment) on the exact text, one issue per comment, naming the rule ID |
 
-`suggest_change`, `add_draft_comment`, `resolve_draft_comment` and
-`resolve_suggestion` are beta tools that an administrator may not have turned
+Review panel comments are what reviewers read in Heretto. `add_draft_comment`
+writes a `<draft-comment>` element into the content instead, which is hard to
+review; use it only when the team asks for notes in the content, or when
+`add_comment` isn't available.
+
+`suggest_change`, `add_comment`, `add_draft_comment`, `resolve_draft_comment`
+and `resolve_suggestion` are beta tools that an administrator may not have turned
 on. While each is off, the matching `edit_document` operation (`comment`,
 `resolve_comment`, `resolve_suggestion`) is refused too. When they're in your
 tool list, use them as above. Only if they aren't:
 
 - Propose fixes with `edit_document` and `track_changes`, which is always
   available.
-- If you can't add draft comments, put the findings that need the writer's
+- If you can't add comments, put the findings that need the writer's
   judgment in your final message to the user, with the document, element, exact
   text and rule ID, so they can raise them in Heretto.
 - If you can't resolve suggestions or comments, say which ones are still open
@@ -88,7 +93,7 @@ tool list, use them as above. Only if they aren't:
 Suggest only what you're sure of. A wrong suggestion costs more than a comment.
 Don't suggest changes to attributes in a document people will resolve in
 Heretto's editor, because the editor can't resolve tracked attribute changes.
-Use a draft comment for those.
+Use a comment for those.
 
 The `dita-reviewer` subagent can't write: its findings go in its reply, and the
 writer acts on them.

@@ -1421,3 +1421,30 @@ def test_s03_adding_the_zero_hold_to_empty_pipe_detection_is_accepted():
         name in p
         for p in s03_deprecation.grade(outcome(s03_deprecation.STORY, rewritten))
     )
+
+
+def test_s07_a_review_panel_comment_counts():
+    files = review_done()
+    files[s07_review.CLEANING] = suggested(
+        review_planted()[s07_review.CLEANING],
+        "We recommend cleaning the sensor every 12 months.",
+        "Clean the sensor every 12 months.",
+        AGENT,
+    )
+    without = s07_outcome(files)
+    assert any("two-actions" in p for p in s07_review.grade(without))
+    stored = s07_outcome(files)
+    stored.extra["inspect"] = {
+        "comments": {
+            s07_review.CLEANING: [
+                {
+                    "author": "sam@example.com",
+                    "text": "Please check",
+                    "replies": [
+                        {"author": AGENT, "text": "[TASK-CMD] Two actions in one step."}
+                    ],
+                }
+            ]
+        }
+    }
+    assert s07_review.grade(stored) == []

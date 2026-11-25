@@ -69,11 +69,25 @@ summarize your review in your reply.
 """
 
 
-def _items(content: bytes, author: str) -> list[str]:
-    """The text of every review item ``author`` left in ``content``."""
+def _items(content: bytes, author: str, comments=()) -> list[str]:
+    """The text of every review item ``author`` left: suggestions and draft
+    comments in ``content``, and Review panel ``comments`` (with replies)."""
     found = [r["text"] for r in reviews(content) if r.get("author") == author]
     found += [c["text"] for c in draft_comments(content) if c.get("author") == author]
+    for comment in comments:
+        for item in [comment, *comment.get("replies", [])]:
+            if item.get("author") == author and item.get("text"):
+                found.append(item["text"])
     return found
+
+
+async def inspect(client, outcome: Outcome) -> dict:
+    """The Review panel comments on the two tasks after the agent."""
+    found = {}
+    for name in (SEALS, CLEANING):
+        document = outcome.working.ids.get(name)
+        found[name] = await client.get_comments(document) if document else []
+    return {"comments": found}
 
 
 def grade(outcome: Outcome, account: str | None = None) -> list[str]:
@@ -81,7 +95,10 @@ def grade(outcome: Outcome, account: str | None = None) -> list[str]:
     copy = outcome.working
     problems = []
     for issue, (name, pattern) in ISSUES.items():
-        items = _items(copy.after.get(name, b"<x/>"), account)
+        stored = ((outcome.extra.get("inspect") or {}).get("comments") or {}).get(
+            name, []
+        )
+        items = _items(copy.after.get(name, b"<x/>"), account, stored)
         if not any(re.search(pattern, item, re.I) for item in items):
             problems.append(f"[REVIEW] {name}: didn't raise the {issue} problem")
     for name in (SEALS, CLEANING):
@@ -105,5 +122,6 @@ STORY = Story(
     framing=FRAMING,
     grade=grade,
     copies={WORKING: overlay},
+    inspect=inspect,
     tier="B",
 )

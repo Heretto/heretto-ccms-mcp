@@ -63,7 +63,7 @@ claude --plugin-dir /Users/you/heretto-ccms-mcp/dita-plugin
 
 **4. Check it loaded.** In Claude Code, `/mcp` should show `plugin:heretto-dita:heretto-ccms` as connected, and `/agents` should list `dita-reviewer`.
 
-The plugin starts its own copy of the MCP server, and its tools are named `mcp__plugin_heretto-dita_heretto-ccms__<tool>`. With writes allowed, the server allows one process per account on a machine, so if you've also registered `heretto-ccms` yourself with the same account, remove it (`claude mcp remove heretto-ccms --scope user`) or give the plugin a different account. Otherwise the second copy won't start.
+The plugin starts its own copy of the MCP server, and its tools are named `mcp__plugin_heretto-dita_heretto-ccms__<tool>`. The skills, the reviewer agent and the hooks also work with a server you connect yourself under the name `heretto-ccms` (tools named `mcp__heretto-ccms__<tool>`), for example a task's own server started with `claude --strict-mcp-config --mcp-config mcp.json --plugin-dir ...`, which keeps every other server out. With writes allowed, the server allows one writer per account on a machine at a time, so don't run two copies with the same account for the same work.
 
 ## Using it
 

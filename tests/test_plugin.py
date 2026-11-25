@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "dita-plugin"
 NAME = "heretto-dita"
 PREFIX = f"mcp__plugin_{NAME}_heretto-ccms__"
+PLAIN = "mcp__heretto-ccms__"
 TOOL_NAMES = {tool.name for tool in TOOLS}
 SKILLS = ["dita-authoring", "dita-review", "dita-reference"]
 WRITE_TOOLS = {
@@ -143,8 +144,12 @@ def test_reviewer_agent_cannot_change_content():
     meta, body = front_matter(PLUGIN / "agents" / "dita-reviewer.md")
     assert meta["name"] == "dita-reviewer"
     tools = {t.strip() for t in meta["tools"].split(",")}
-    bare = {t.removeprefix(PREFIX) for t in tools}
-    assert all(t.startswith(PREFIX) for t in tools)
+    # Each tool under both names: the plugin's own server, and a server the
+    # user connects as heretto-ccms (e.g. --strict-mcp-config).
+    plugin = {t.removeprefix(PREFIX) for t in tools if t.startswith(PREFIX)}
+    plain = {t.removeprefix(PLAIN) for t in tools if t.startswith(PLAIN)}
+    assert plugin == plain and len(tools) == 2 * len(plugin)
+    bare = plugin
     assert bare <= TOOL_NAMES
     assert not bare & WRITE_TOOLS
     assert "read_document" in bare and "list_reviews" in bare
@@ -165,16 +170,24 @@ def matchers(event: str) -> list[str]:
     return [group.get("matcher", "") for group in hooks()[event]]
 
 
-def test_review_gate_hook_uses_the_namespaced_tool_name():
-    assert f"{PREFIX}finish_work" in matchers("PreToolUse")
+def _matches(event: str, tool: str) -> list[str]:
+    return [m for m in matchers(event) if m and re.search(m, tool)]
 
 
-def test_validation_hook_uses_the_namespaced_tool_name():
-    assert f"{PREFIX}create_document" in matchers("PreToolUse")
-
-
-def test_rewrite_flag_hook_uses_the_namespaced_tool_name():
-    assert f"{PREFIX}edit_document" in matchers("PostToolUse")
+@pytest.mark.parametrize(
+    "event,tool",
+    [
+        ("PreToolUse", "finish_work"),
+        ("PreToolUse", "create_document"),
+        ("PostToolUse", "edit_document"),
+    ],
+)
+def test_hooks_match_the_tool_under_either_server_name(event, tool):
+    assert _matches(event, f"{PREFIX}{tool}")
+    assert _matches(event, f"{PLAIN}{tool}")
+    # ...and nothing else: not another tool, nor another server's.
+    assert not _matches(event, f"{PLAIN}{tool}_extra")
+    assert not _matches(event, f"mcp__other__{tool}")
 
 
 def test_reviews_are_recorded_when_the_subagent_stops():

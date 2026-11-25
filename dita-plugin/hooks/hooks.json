@@ -3,7 +3,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "mcp__plugin_heretto-dita_heretto-ccms__finish_work",
+        "matcher": "^mcp__(plugin_heretto-dita_)?heretto-ccms__finish_work$",
         "hooks": [
           {
             "type": "command",
@@ -12,7 +12,7 @@
         ]
       },
       {
-        "matcher": "mcp__plugin_heretto-dita_heretto-ccms__create_document",
+        "matcher": "^mcp__(plugin_heretto-dita_)?heretto-ccms__create_document$",
         "hooks": [
           {
             "type": "command",
@@ -23,7 +23,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "mcp__plugin_heretto-dita_heretto-ccms__edit_document",
+        "matcher": "^mcp__(plugin_heretto-dita_)?heretto-ccms__edit_document$",
         "hooks": [
           {
             "type": "command",
