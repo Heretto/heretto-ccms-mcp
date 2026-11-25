@@ -385,6 +385,8 @@ Refusals are normal; nothing in Heretto changed. The message says why:
 | `is a beta tool and isn't turned on` | Add the tool to `HERETTO_ENABLE_TOOLS` if you want it |
 | `edit_document's comment operation is off` (or `resolve_comment`, `resolve_suggestion`) | Adding or resolving draft comments, or accepting suggestions, needs the matching review tool turned on |
 | `is protected` | The document's status is protected from changes |
+| `which in Heretto allows only suggestions` (or `only comments`, `no changes at all`) | The document's status limits editing in Heretto (for example, In Review allows only suggestions), and Claude follows the same rule. Ask for tracked changes or comments instead, or change the status first |
+| `Heretto has no such status` | Claude tried to set a status your organization doesn't have; the message lists the ones it has |
 | `Another Claude session on this computer is working with this Heretto account` | Another chat, Cowork or Code session is in the middle of a task with the same account. Let it finish (or ask it to pause), then try again |
 | `Heretto isn't responding, so calls are paused` | Heretto didn't answer. Wait the time it says |
 

@@ -75,6 +75,12 @@ OPERATIONS: dict[str, OperationSpec] = {
     "get_branches": OperationSpec(Access.READ, "anywhere"),
     "search": OperationSpec(Access.READ, "anywhere"),
     "get_published_document": OperationSpec(Access.READ, "global"),
+    # The organization's statuses, content types and template list, and a
+    # listed template's content. Templates usually sit outside the folders an
+    # agent reads, so reading one isn't tied to its path: the client reads
+    # only the files Heretto lists as templates.
+    "get_configuration": OperationSpec(Access.READ, "anywhere"),
+    "get_template": OperationSpec(Access.READ, "anywhere"),
     "create_document": OperationSpec(Access.WRITE, "path"),
     "create_folder": OperationSpec(Access.WRITE, "path"),
     "update_document_content": OperationSpec(Access.WRITE, "path"),

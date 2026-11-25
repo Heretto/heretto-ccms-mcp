@@ -53,6 +53,7 @@ from .editing import DISPOSITIONS, MAX_OPERATIONS, POSITIONS
 from .files import check_file, image_type, read_upload, text_type
 from .impact import analyze_impact
 from .locks import LockKind, classify
+from .orgconfig import fills, placeholders
 from .policy import (
     OPERATIONS,
     Access,
@@ -117,6 +118,7 @@ TOOL_OPERATIONS = {
     "get_content_overview": "get_quality_report",
     "get_insights_report": "get_quality_report",
     "upload_file": "create_document",
+    "list_templates": "get_configuration",
     "replace_file": "update_document_content",
     "choose_access": "get_branches",
     "access_find_folders": "get_branches",
@@ -164,6 +166,7 @@ READ_TOOLS = {
     "export_quality_report",
     "get_content_overview",
     "get_insights_report",
+    "list_templates",
     "choose_access",
     "access_find_folders",
 }
@@ -323,7 +326,9 @@ TOOLS: list[types.Tool] = [
             "Start a unit of work before changing anything: a set of related "
             "changes, like a pull request being assembled. Every change you make "
             "is attributed to it. Returns the rules in force (lock handling, "
-            "protected documents, allowed metadata values)."
+            "protected documents, allowed metadata values), the organization's "
+            "statuses with what each allows (editing: full, suggesting, "
+            "commenting or viewing) and the content types you can create."
         ),
         inputSchema={
             "type": "object",
@@ -520,8 +525,12 @@ TOOLS: list[types.Tool] = [
         name="create_document",
         description=(
             "Create a new text document (DITA, XML, SVG, Markdown, plain text) in "
-            "Heretto CCMS. Its type comes from the name's extension. For images, "
-            "PDFs and other binary files, use upload_file"
+            "Heretto CCMS. Its type comes from the name's extension. Give its "
+            "content, or a template from list_templates: the server then uses the "
+            "template's content, filling placeholders such as [RANDOM] and the "
+            "title from the name as Heretto does, and refuses it if any are left "
+            "for a person to fill. For images, PDFs and other binary files, use "
+            "upload_file"
         ),
         inputSchema={
             "type": "object",
@@ -534,7 +543,25 @@ TOOLS: list[types.Tool] = [
                 "content": {
                     "type": "string",
                     "maxLength": 5_000_000,
-                    "description": "The document content",
+                    "description": "The document content (or give a template)",
+                },
+                "template": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "description": (
+                        "Instead of content: a template's label or template_id "
+                        "from list_templates"
+                    ),
+                },
+                "template_values": {
+                    "type": "object",
+                    "maxProperties": 50,
+                    "additionalProperties": {"type": "string", "maxLength": 1000},
+                    "description": (
+                        "With template: values for the placeholders the server "
+                        "can't fill (get_template lists them as for_you_to_fill), "
+                        'keyed by the exact tag, e.g. {"[CURRENT_USER_FIRSTNAME]": "Sam"}'
+                    ),
                 },
                 "metadata": {
                     "type": "object",
@@ -543,7 +570,35 @@ TOOLS: list[types.Tool] = [
                 },
                 "reason": REASON_PROPERTY,
             },
-            "required": ["folder_id", "name", "content", "reason"],
+            "required": ["folder_id", "name", "reason"],
+        },
+    ),
+    types.Tool(
+        name="list_templates",
+        description=(
+            "List the templates Heretto offers for new documents: label, "
+            "description, content type and template_id. Use one for a new "
+            "document of a specialized type (create_document with template)"
+        ),
+        inputSchema={"type": "object", "properties": {}},
+    ),
+    types.Tool(
+        name="get_template",
+        description=(
+            "Read a template's XML, with the placeholder tags it contains and "
+            "which of them create_document fills itself. The rest you fill in "
+            "before passing the content to create_document"
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "template": {
+                    "type": "string",
+                    "maxLength": 255,
+                    "description": "The template's label or template_id",
+                },
+            },
+            "required": ["template"],
         },
     ),
     types.Tool(
@@ -2705,15 +2760,52 @@ async def _dispatch(
         return _json(await _require_manager().release(arguments["document_id"]))
 
     elif name == "create_document":
+        content = arguments.get("content")
         return _json(
             await _require_manager().create_document(
                 arguments["folder_id"],
                 arguments["name"],
-                arguments["content"].encode("utf-8"),
+                None if content is None else content.encode("utf-8"),
                 arguments["reason"],
                 mime_type=text_type(arguments["name"]),
                 metadata=arguments.get("metadata"),
+                template=arguments.get("template"),
+                template_values=arguments.get("template_values"),
             )
+        )
+
+    elif name == "list_templates":
+        return _json(
+            [
+                {
+                    "label": t.label,
+                    "description": t.description,
+                    "content_type": t.content_type,
+                    "template_id": t.id,
+                }
+                for t in await client.list_templates()
+            ]
+        )
+
+    elif name == "get_template":
+        template, content = await client.get_template(arguments["template"])
+        try:
+            text = _limit(content, "Template").decode("utf-8")
+        except UnicodeDecodeError:
+            raise ValueError("The template isn't UTF-8 text") from None
+        tags = placeholders(text)
+        return _json(
+            {
+                "label": template.label,
+                "description": template.description,
+                "content_type": template.content_type,
+                "template_id": template.id,
+                "file_name": template.file_name,
+                "content": text,
+                "placeholders": tags,
+                "filled_by_create_document": [t for t in tags if fills(t)],
+                "for_you_to_fill": [t for t in tags if not fills(t)],
+            }
         )
 
     elif name == "upload_file":
@@ -2897,6 +2989,8 @@ MAKING CHANGES (when writes are allowed):
    (for example <!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN"
    "concept.dtd">): Heretto types, validates and publishes by it. For other
    document types, copy the DOCTYPE from an existing document of that type.
+   For a new document of a specialized type, use list_templates and
+   create_document with its template.
    Existing XML documents are never rewritten whole. Instead:
    a. read_document or find_in_document to see the part you'll change;
    b. edit_document with atomic operations on elements by handle (insert,
@@ -2920,6 +3014,7 @@ MAKING CHANGES (when writes are allowed):
    commit_change for edits that must land together, and commit promptly:
    changes are live immediately but have no history entry until committed.
 5. Use only the metadata values listed by begin_work; others are rejected.
+   The statuses begin_work lists say what each allows in a document with it.
    Content must be well-formed XML. Write special characters as numeric
    references (&#160; for a non-breaking space, &#8212; for an em dash):
    named entities like &nbsp; are refused.

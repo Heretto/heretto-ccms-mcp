@@ -14,6 +14,11 @@
 * Validity metadata is set on save: content containing ``INVALID`` is
   invalid, content containing ``BROKEN`` has broken links. Any content is
   stored, so the server's own checks are what's tested.
+* The organization's configuration (editor-config, create-files-config) is the
+  test tenant's as recorded live on 2026-11-22: its eight statuses with their
+  editing modes, some content types, and templates kept outside the documents
+  folder, in ``dev/__configuration``. ``config_status`` makes both endpoints
+  answer with another status instead.
 """
 
 from __future__ import annotations
@@ -36,11 +41,73 @@ from xml.sax.saxutils import escape
 import httpx
 
 ORG_ROOT = "dev/docs/documents"
+TEMPLATE_ROOT = "dev/__configuration/documents/templates"
 ORG = "test-org"
 L10N = ["ezdnxtgen", "api", "v2", "localization-jobs"]
 EXAMPLES = json.loads(
     (pathlib.Path(__file__).parent / "localization_examples.json").read_text()
 )
+
+
+def _status(name, label, mode=None):
+    return {
+        "@class": "com.jorsek.api.shared.metadata.impl.StatusImpl",
+        "name": name,
+        "displayName": label,
+        "color": "#142FB2",
+        "settingsMap": {"editing.max-editing-mode": mode} if mode else {},
+    }
+
+
+# The test tenant's statuses, in configured order.
+STATUSES = [
+    _status("draft", "Draft"),
+    _status("in_progress", "In Progress"),
+    _status("in_review", "In Review", "suggesting"),
+    _status("ready_publishing", "Ready for Publishing", "suggesting"),
+    _status("published", "Published", "suggesting"),
+    _status("needs_reevaluation", "Needs Reevaluation"),
+    _status("archived", "Archived", "commenting"),
+    _status("obsoleted", "Obsolete", "viewing"),
+]
+CONTENT_TYPES = [
+    {"name": name, "grammarURI": f"/db/sdk2/{name}.scm", "isCreateable": creatable}
+    for name, creatable in [
+        ("Concept", True),
+        ("Task", True),
+        ("Troubleshooting Topic", True),
+        ("Map", True),
+        ("Glossary Group", False),
+    ]
+]
+# Template contents, with the placeholders Heretto's own templates use.
+TEMPLATES = {
+    "tpl-task": (
+        "Task",
+        "A procedure",
+        "Task",
+        "task.dita",
+        b'<?xml version="1.0" encoding="UTF-8"?>\n'
+        b'<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">\n'
+        b'<task id="task-[RANDOM]"><title>[REQUESTED_FILE_NAME_WITHOUT_EXTENSION]'
+        b"</title><prolog><author>[CURRENT_USERNAME]</author><critdates>"
+        b'<created date="[CURRENT_DATETIME_FORMATTED_BY_yyyy-MM-dd]"/></critdates>'
+        b'<resourceid appid="[FILE_UUID]"/><data name="u" value="[RANDOM_UUID]"/>'
+        b"</prolog><taskbody><steps><step><cmd/></step></steps></taskbody></task>",
+    ),
+    "tpl-trouble": (
+        "Troubleshooting",
+        "Symptom, cause and remedy",
+        "Troubleshooting Topic",
+        "troubleshooting.dita",
+        b'<!DOCTYPE troubleshooting PUBLIC "-//OASIS//DTD DITA Troubleshooting//EN"'
+        b' "troubleshooting.dtd">\n<troubleshooting id="t-[RANDOM]"><title>'
+        b"[REQUESTED_FILE_NAME_WITHOUT_EXTENSION]</title><prolog><author>"
+        b"[CURRENT_USER_FIRSTNAME] [CURRENT_USER_LASTNAME]</author></prolog>"
+        b"<troublebody><condition><p>[PRODUCT_NAME]</p></condition></troublebody>"
+        b"</troubleshooting>",
+    ),
+}
 
 
 @dataclass
@@ -85,6 +152,29 @@ class FakeHeretto:
         # (document id, locale) -> the checksum it was translated from, and when
         self.translations: dict[tuple[str, str], tuple[str, int]] = {}
         self.l10n_jobs: list[dict] = []  # LocalizationJobDto, plus "_status"
+        self.config_status = 200
+        self.statuses = copy.deepcopy(STATUSES)
+        self.content_types = copy.deepcopy(CONTENT_TYPES)
+        self.templates = []
+        for tid, (label, desc, ctype, name, content) in TEMPLATES.items():
+            self.docs[tid] = Doc(tid, f"{TEMPLATE_ROOT}/{name}", content)
+            self.templates.append(
+                {
+                    "@class": "com.jorsek.datamodels.document.TemplateImpl",
+                    "label": label,
+                    "desc": desc,
+                    "canRead": False,
+                    "instance": {
+                        "name": name,
+                        "canRead": True,
+                        "contentTypeName": ctype,
+                        "ID": tid,
+                        "URI": f"/db/organizations/{ORG}/repositories/"
+                        f"{TEMPLATE_ROOT}/{name}",
+                    },
+                    "ID": None,
+                }
+            )
 
     # Setup helpers
 
@@ -153,6 +243,8 @@ class FakeHeretto:
             return self._localization(request, parts[4:], user)
         if parts[:2] == ["ezdnxtgen", "api"] and parts[2] == "version-info":
             return httpx.Response(200, json={"implementationVersion": "2026.10.23"})
+        if parts[:3] == ["ezdnxtgen", "api", "config"] and request.method == "GET":
+            return self._config(parts[3:])
         if parts[:5] == ["ezdnxtgen", "api", "turbo", "proxy", "insights"]:
             return self._insights(request, "/".join(parts[5:]))
         if parts[:2] == ["ezdnxtgen", "api"] and parts[2] in ("file", "comments"):
@@ -168,6 +260,32 @@ class FakeHeretto:
             return self._files(request, parts[2:], user)
         if parts[:2] == ["rest", "branches"]:
             return self._branches()
+        return httpx.Response(404)
+
+    def _config(self, rest):
+        if self.config_status != 200:
+            return httpx.Response(self.config_status)
+        if rest == ["editor-config"]:
+            return httpx.Response(
+                200,
+                json={
+                    "statuses": self.statuses,
+                    "statusByName": {s["name"]: s for s in self.statuses},
+                    "contentTypes": self.content_types,
+                    "contentTypesByName": {c["name"]: c for c in self.content_types},
+                },
+            )
+        if rest == ["create-files-config"]:
+            return httpx.Response(
+                200,
+                json={
+                    "fileNameScript": "return data.title.trim();",
+                    "replaceableTagsConfiguration": {"tags": []},
+                    "customReplaceableTags": {"tags": []},
+                    "customReplaceableTagsByName": None,
+                    "templates": self.templates,
+                },
+            )
         return httpx.Response(404)
 
     def _branches(self):

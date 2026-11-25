@@ -21,7 +21,8 @@ This MCP server provides comprehensive access to Heretto CCMS functionality. Too
 - **get_document_content** - Retrieve raw content (images come back as images the agent can see); for XML, use read_document
 - **read_document** - Read an XML document (or one element) with a handle on every element; large documents come back as an outline
 - **find_in_document** - Find elements by XPath or text, with their handles
-- **create_document** - Create new text documents (DITA, XML, SVG, Markdown, text) with metadata
+- **create_document** - Create new text documents (DITA, XML, SVG, Markdown, text) with metadata, from content or from one of the organization's templates
+- **list_templates** / **get_template** - The templates Heretto offers for new documents, and a template's XML with its placeholders
 - **edit_document** - Change an XML document with atomic operations on elements by handle (insert, replace, remove, move, rename; text and attribute edits; and review actions), tracked or direct, all or none. Everything not targeted stays byte-for-byte unchanged
 - **declare_scope** - Optional: reserve a change scope across several edit_document calls (one call takes `targets` inline instead)
 - **update_document_content** - Replace a non-XML text file whole (XML documents use edit_document)
@@ -292,6 +293,8 @@ The policy works on **operations**, not tool names. Deny and allow lists (`HERET
 | `finalize_commit` | Every write |
 | `list_publishing_scenarios`, `publish`, `get_publish_job`, `download_publish_output` | The tool of the same name |
 | `list_locales`, `get_localization_status`, `list_localization_jobs`, `create_localization_job` | The tool of the same name |
+| `get_configuration` | `list_templates` (the server reads statuses and templates for its own rules whatever the policy says) |
+| `get_template` | `get_template`, and `create_document` with a template. Reads only the files Heretto lists as templates, wherever they are |
 | `get_published_document` | No tool yet |
 
 So denying `update_document_content` turns off `edit_document` and all the review tools. Don't deny `get_document`, `get_lock`, `add_lock`, `remove_lock`, `open_commit` or `finalize_commit` on a server that should write, and include them in an `allow` list: writes need them. To turn off one tool, use [`HERETTO_DISABLE_TOOLS`](#turning-tools-on-and-off) instead.
@@ -342,7 +345,25 @@ These go in the same policy file (see [`examples/policy.toml`](examples/policy.t
 
 Breaking someone else's lock isn't possible through this server.
 
-By default agents may set `status` only to `draft` or `in_review`, so they can't approve or publish their own work. These are the values stored on the document, which can differ from the labels people see. Status values vary between organizations, so set `[metadata.allowed]` to match yours. Field names are matched case-insensitively.
+By default agents may set `status` only to `draft` or `in_review`, so they can't approve or publish their own work. These are the values stored on the document, which can differ from the labels people see. Status values vary between organizations, so set `[metadata.allowed]` to match yours. Field names are matched case-insensitively, and status values too, as Heretto compares them. `begin_work` warns about an allowed status Heretto doesn't have.
+
+### Following Heretto's statuses and templates
+
+The server reads the organization's own configuration from Heretto (the statuses, content types and templates its editor uses) when it first needs it, keeps it while it runs, and loads it again at each `begin_work`:
+
+- **Each status's editing rule is followed.** Heretto can limit what a person may do in a document with a given status: suggest only, comment only, or only view. Agents get the same limit, judged by the document's stored status before anything is locked or sent, and again after the lock is taken:
+
+  | Status allows | Agents may | Refused |
+  |---|---|---|
+  | full editing (no rule) | everything the policy allows | — |
+  | suggesting | `edit_document` with `track_changes`, `suggest_change`, draft comments and Review panel comments | untracked edits, `update_document_content`, `replace_file`, `resolve_suggestion` (accepting or rejecting applies an edit) |
+  | commenting | draft comments (`add_draft_comment`, `resolve_draft_comment`, `edit_document`'s comment operations) and Review panel comments | any edit, tracked or not |
+  | viewing | nothing | every content or comment write, `checkout_document` and `declare_scope` |
+
+  `update_metadata` isn't governed by this rule: statuses are governed by `[metadata.allowed]` and `[protect]`, which still apply. A document whose status Heretto doesn't configure (such as an old `approved`) has no rule. `begin_work` lists each status with its rule (`editing`) and whether the agent may set it.
+- **Only configured statuses can be set.** A `status` given to `update_metadata` or `create_document` must be one of Heretto's, matched ignoring case, and is stored as Heretto spells it. Others are refused with the list. Search filters are unaffected.
+- **Templates.** `list_templates` and `get_template` show the templates Heretto offers for new documents, and `create_document` can create from one: the server fills the placeholders Heretto would (`[RANDOM]`, `[RANDOM_UUID]`, `[FILE_UUID]`, `[CURRENT_USERNAME]`, the title from the file name, dates) and the agent gives values for the rest, such as the author's first and last name or the organization's own tags, in `template_values` (`get_template` lists them under `for_you_to_fill`). A template with any left unfilled is refused, naming them. Templates usually live outside the folders an agent may read (in `master/__configuration`), so the template files Heretto lists, and only those, can be read wherever they are.
+- **If the configuration can't be read** (Heretto answers 403 or 404, as older or restricted accounts may), these checks are skipped, and `begin_work` says so in `configuration`. If Heretto can't be reached for it, a write to a document with a status is refused rather than made unchecked.
 
 ### Choosing where Claude works: the access picker
 
@@ -545,7 +566,13 @@ Arguments:
 - branch: The branch this work changes, such as master. Needed when the agent
   can change content in more than one branch; with only one, it's chosen
 
-Returns: work_id, the branch, and the rules in force (locking, protected documents, allowed metadata values)
+Returns: work_id, the branch, and the rules in force (locking, protected documents,
+allowed metadata values), plus from Heretto's configuration:
+  statuses: [{"name", "label", "editing": "full" | "suggesting" | "commenting" | "viewing",
+              "agent_may_set"}]
+  content_types: the creatable content types, each with "templates" (labels) if it has any
+  warnings: allowed statuses Heretto doesn't have
+  configuration: one line, only if the configuration couldn't be read
 Refused while another unit of work is active: finish it, or suspend it with suspend_work.
 While the work is active, changing content, taking locks and publishing outside
 its branch are refused, and search looks in the branch when no folder is given.
@@ -703,14 +730,34 @@ Arguments:
 - folder_id: UUID of parent folder
 - name: Document filename; its extension sets the type (.dita, .ditamap, .xml, .svg, .md, .txt, ...)
 - content: Document content (text; for binary files use upload_file)
+- template: Instead of content, a template's label or template_id from list_templates
 - metadata: Optional object of metadata key-value pairs, e.g. {"status": "draft"}
 - reason: Why the document is being created (the commit message)
 
 Returns: {"status", "document_id", "commit_id", "revision_recorded", "validation"}
   validation: Heretto's validity and broken-link flags for the new document
+  template: the template given, if any
 ```
 
+With `template`, the template's content is used with the placeholders the server can fill filled in, and `template_values` (keyed by the exact tag, such as `"[CURRENT_USER_FIRSTNAME]"`) fills the rest (see [Following Heretto's statuses and templates](#following-herettos-statuses-and-templates)); a placeholder left unfilled, or a value for one the template doesn't leave open, is refused. The content then goes through every check below.
+
 A `.dita` or `.ditamap` document needs a DOCTYPE with a public ID: Heretto uses it to know the document type, and without one it neither validates the file nor includes it when publishing. Content without one is refused, with the DOCTYPE to use for standard DITA types. Replacing a document's content (`update_document_content`) is refused if the new content drops the DOCTYPE the document has. If Heretto doesn't validate a DITA file after a write, the result's `validation.error` says so and it's listed in the work's `validation_issues`.
+
+#### list_templates
+The templates Heretto offers when creating a document.
+```
+Returns: [{"label", "description", "content_type", "template_id"}]
+```
+
+#### get_template
+A template's content and its placeholders. Reads only templates Heretto lists, even outside the folders the agent may read.
+```
+Arguments:
+- template: The template's label or template_id
+
+Returns: {"label", "description", "content_type", "template_id", "file_name", "content",
+          "placeholders", "filled_by_create_document", "for_you_to_fill"}
+```
 
 #### update_document_content
 Replace a non-XML text file whole (Markdown, CSS, plain text). XML documents (topics, maps) are changed with `edit_document`; images and binary files with `replace_file`.
@@ -754,7 +801,8 @@ Update document metadata fields.
 ```
 Arguments:
 - document_id: UUID of document
-- metadata: Object of metadata key-value pairs (values must be allowed by the policy)
+- metadata: Object of metadata key-value pairs (values must be allowed by the policy;
+  a status must also be one Heretto has, and is stored as Heretto spells it)
 - reason: Why this change is being made (the commit message)
 - if_locked: "wait" or "skip", only after a needs_decision result
 

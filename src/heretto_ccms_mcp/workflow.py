@@ -18,12 +18,14 @@ import re
 import time
 import uuid
 from dataclasses import asdict, dataclass, replace
+from datetime import datetime
 from typing import Any, Awaitable, Callable, Optional
+from xml.sax.saxutils import escape
 
 import httpx
 
 from .backoff import NOT_SENT, Paused
-from .client import PartialCreateError
+from .client import CredentialsRefused, PartialCreateError
 from .comments import open_comments
 from .content import (
     DITA_EXTENSIONS,
@@ -50,6 +52,7 @@ from .editing import (
 from .files import is_text, stored_type
 from .impact import MAX_DOCUMENTS, analyze_impact
 from .locks import Lock, LockKind, classify
+from .orgconfig import fill_template
 from .policy import PolicyConfig, PolicyDenied, PolicyError, is_within
 from .reviews import check_anchors, check_draft_comments, open_reviews
 from .state import BUSY, AgentState, now
@@ -217,6 +220,25 @@ def _require_reason(reason: Optional[str]) -> str:
     return check_reason(reason)
 
 
+# edit_document operations that only add or resolve draft comments.
+COMMENT_OPERATIONS = frozenset({"comment", "resolve_comment"})
+
+
+def _edit_action(operations: Any, track_changes: bool) -> str:
+    """What edit_document's operations amount to, for the status's editing
+    rule: comments only, suggestions, direct edits, or resolving a suggestion
+    (which applies or discards an edit)."""
+    action = "comment"
+    for op in operations if isinstance(operations, list) else []:
+        name = op.get("op") if isinstance(op, dict) else None
+        if name in COMMENT_OPERATIONS:
+            continue
+        if name == "resolve_suggestion":
+            return "resolve"
+        action = "suggest" if track_changes else "edit"
+    return action
+
+
 def _signals(metadata: dict[str, str]) -> dict:
     """Validity signals Heretto sets on save."""
     valid = metadata.get("is-valid")
@@ -359,7 +381,70 @@ class WorkManager:
             "allowed_metadata": {
                 k: sorted(v) for k, v in self.settings.allowed_metadata.items()
             },
+            **await self._configuration(),
         }
+
+    async def _configuration(self) -> dict:
+        """The organization's statuses and creatable content types for
+        begin_work, loaded afresh so a unit of work follows the current
+        configuration."""
+        try:
+            config = await self.client.org_config(refresh=True)
+        except CredentialsRefused:
+            raise
+        except Exception as e:
+            logger.warning(f"Couldn't load the organization's configuration: {e}")
+            return {
+                "configuration": (
+                    "Heretto's statuses and templates couldn't be loaded just now; "
+                    "they'll be tried again when needed"
+                )
+            }
+        result: dict = {}
+        if config.unavailable:
+            result["configuration"] = (
+                f"Heretto's statuses and templates aren't available ("
+                f"{config.unavailable}), so its per-status editing rules and status "
+                "names aren't checked"
+            )
+        allowed = self._allowed_statuses()
+        if config.statuses:
+            result["statuses"] = [
+                {
+                    "name": s.name,
+                    "label": s.label,
+                    "editing": s.editing,
+                    "agent_may_set": allowed is None or s.name.casefold() in allowed,
+                }
+                for s in config.statuses
+            ]
+            unknown = sorted(v for v in allowed or () if config.status(v) is None)
+            if unknown:
+                result["warnings"] = [
+                    f"The policy allows status {v!r}, but Heretto has no such "
+                    "status; setting it is refused"
+                    for v in unknown
+                ]
+        if config.content_types:
+            labels: dict[str, list[str]] = {}
+            for t in config.templates:
+                labels.setdefault(t.content_type or "", []).append(t.label)
+            result["content_types"] = [
+                {
+                    "name": c.name,
+                    **({"templates": labels[c.name]} if c.name in labels else {}),
+                }
+                for c in config.content_types
+                if c.creatable
+            ]
+        return result
+
+    def _allowed_statuses(self) -> Optional[set[str]]:
+        """The statuses the policy lets agents set, case-folded; None if any."""
+        for field, values in self.settings.allowed_metadata.items():
+            if field.casefold() == "status":
+                return {v.strip().casefold() for v in values}
+        return None
 
     @_serialized
     async def current_work(self) -> dict:
@@ -755,7 +840,9 @@ class WorkManager:
     async def checkout(self, document_id: str, if_locked: Optional[str] = None) -> dict:
         """Take our lock on a document and return its current content."""
         self._require_work()
-        info = await self._document(document_id)
+        # A checkout locks the document for writing, so it needs a status that
+        # allows some change (viewing-only statuses allow none).
+        info = await self._document(document_id, "lock")
         # Before locking: a lock taken for a read the policy refuses would
         # lock everyone else out for nothing.
         await self.client.authorize("get_document_content", document_id)
@@ -876,6 +963,7 @@ class WorkManager:
             content=content,
             check=check,
             verify=keeps_reviews,
+            action="edit",
         )
 
     # Documents as trees: reading by handle, scoped edits, reviews
@@ -891,7 +979,7 @@ class WorkManager:
                 f"The scope's reason is too long (over {MAX_SCOPE_REASON} characters)"
             )
         _scope_targets(targets)  # validate shape before locking
-        info = await self._document(document_id)
+        info = await self._document(document_id, "lock")
         await self.client.authorize("update_document_content", document_id)
         session = await self.documents.session(document_id)
         scope_targets, shown = [], []
@@ -1011,7 +1099,14 @@ class WorkManager:
             }
             return edited, {"operations": results, "removable": removable}
 
-        result = await self._edit_tree(document_id, message, if_locked, "edit", make)
+        result = await self._edit_tree(
+            document_id,
+            message,
+            if_locked,
+            "edit",
+            make,
+            action=_edit_action(operations, track_changes),
+        )
         if result.get("status") not in ("committed", "staged"):
             return result
         session = self.sessions.current(document_id)
@@ -1077,6 +1172,7 @@ class WorkManager:
         kind: str,
         make: Callable[[DocSession], tuple[DocSession, dict]],
         removable: frozenset = frozenset(),
+        action: str = "edit",
     ) -> dict:
         """Edit the document as it is once locked, write it, and keep its
         session (and handles) in step with what Heretto stored."""
@@ -1118,7 +1214,7 @@ class WorkManager:
                 self.sessions.drop(document_id)
 
         result = await self._write(
-            document_id, reason, if_locked, write, kind, verify=prepare
+            document_id, reason, if_locked, write, kind, verify=prepare, action=action
         )
         return {**result, **edited.get("detail", {})}
 
@@ -1138,6 +1234,7 @@ class WorkManager:
             if_locked,
             "suggestion",
             lambda session: suggest(session, find, replace_with, self.account),
+            action="suggest",
         )
 
     @_serialized
@@ -1164,6 +1261,7 @@ class WorkManager:
             "suggestion",
             make,
             removable=frozenset({suggestion_id}),
+            action="resolve",
         )
 
     @_serialized
@@ -1188,6 +1286,7 @@ class WorkManager:
                 ),
                 {"comment_id": comment_id},
             ),
+            action="comment",
         )
 
     # Review panel comments: records in Heretto's review store, anchored in
@@ -1212,6 +1311,8 @@ class WorkManager:
         reason = _require_reason(reason)
         if not isinstance(comment, str) or not comment.strip():
             raise ContentError("The comment must not be empty")
+        # The document's rules first: nothing is created if it can't be changed.
+        await self._document(document_id, "comment")
         # Fail on text that can't be anchored before a record exists.
         anchor_comment(await self.documents.session(document_id), find, "", "", 0)
         record = await self.client.add_comment(document_id, comment, find)
@@ -1227,6 +1328,7 @@ class WorkManager:
                     anchor_comment(session, find, comment_id, self.account, millis),
                     {"comment_id": comment_id},
                 ),
+                action="comment",
             )
         except BaseException:
             await self._withdraw_comment(document_id, comment_id, unless_anchored=True)
@@ -1266,6 +1368,7 @@ class WorkManager:
         reason = _require_reason(reason)
         if not isinstance(text, str) or not text.strip():
             raise ContentError("The reply must not be empty")
+        await self._check_editing_rule(document_id, "comment")
         reply = await self.client.add_comment_reply(document_id, comment_id, text)
         self._audit(
             "comment",
@@ -1283,6 +1386,7 @@ class WorkManager:
     ) -> dict:
         self._require_work()
         reason = _require_reason(reason)
+        await self._check_editing_rule(document_id, "comment")
         record = await self.client.set_comment_status(document_id, comment_id, status)
         self._audit(
             "comment",
@@ -1317,6 +1421,7 @@ class WorkManager:
                 set_disposition(session, comment_id, disposition),
                 {"comment_id": comment_id, "disposition": disposition},
             ),
+            action="comment",
         )
 
     @_serialized
@@ -1327,6 +1432,8 @@ class WorkManager:
         reason: str,
         if_locked: Optional[str] = None,
     ) -> dict:
+        self._require_work()
+        metadata = await self._configured_status(metadata)
         self._validate_metadata(metadata)
 
         async def write(commit_id, info):
@@ -1341,20 +1448,39 @@ class WorkManager:
         self,
         folder_id: str,
         name: str,
-        content: bytes,
+        content: Optional[bytes],
         reason: str,
         mime_type: str = "application/xml",
         metadata: Optional[dict[str, str]] = None,
+        template: Optional[str] = None,
+        template_values: Optional[dict[str, str]] = None,
     ) -> dict:
+        """Create a document from ``content``, or with ``template`` (a label
+        or ID from list_templates) from that template, its placeholders filled
+        as Heretto fills them. ``template_values`` gives values for the
+        placeholders the server can't fill (such as the author's name)."""
         self._require_work()
         reason = _require_reason(reason)
         check_name(name)
+        if template is not None:
+            if content is not None:
+                raise ContentError(
+                    "Give content or template, not both. To change a template's "
+                    "content, read it with get_template and pass the result as "
+                    "content"
+                )
+            content = await self._from_template(template, name, template_values or {})
+        elif template_values:
+            raise ContentError("template_values only go with a template")
+        elif content is None:
+            raise ContentError("Give the new document's content, or a template")
         if is_xml(mime_type, name):
             check_well_formed(content)  # also refuses empty content
             # Review markup in new content must be the agent's own.
             check_anchors(b"", content, self.account)
             check_draft_comments(b"", content, self.account)
             check_doctype(content, name)
+        metadata = await self._configured_status(metadata or {}) or None
         self._validate_metadata(metadata or {})
         await self._expire_change()
         await self._check_unique(folder_id, name)
@@ -1366,7 +1492,13 @@ class WorkManager:
         try:
             try:
                 document_id = await self.client.create_document(
-                    folder_id, name, content, mime_type, metadata, commit_id=commit_id
+                    folder_id,
+                    name,
+                    content,
+                    mime_type,
+                    metadata,
+                    commit_id=commit_id,
+                    fill_file_uuid=template is not None,
                 )
                 created = True
                 # Recorded at once, so a later failure can't lose it.
@@ -1419,7 +1551,43 @@ class WorkManager:
             "commit_id": commit_id,
             "revision_recorded": change is None,
             "validation": validation,
+            **({"template": template} if template is not None else {}),
         }
+
+    async def _from_template(
+        self, wanted: str, name: str, given: dict[str, str]
+    ) -> bytes:
+        """A template's content with the placeholders filled: the server's
+        own, then ``given`` for the rest. Refuses it if any are left, or if
+        ``given`` names a placeholder the template doesn't leave to the agent."""
+        template, raw = await self.client.get_template(wanted)
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ContentError(
+                f"Template {template.label!r} isn't UTF-8 text"
+            ) from None
+        filled, unfilled = fill_template(text, name, self.account, datetime.now())
+        extra = sorted(set(given) - set(unfilled))
+        if extra:
+            raise ContentError(
+                f"template_values names placeholders the template doesn't leave "
+                f"for you to fill: {', '.join(extra)}. Yours to fill: "
+                f"{', '.join(unfilled) or 'none'}"
+            )
+        missing = [tag for tag in unfilled if tag not in given]
+        if missing:
+            raise ContentError(
+                f"Template {template.label!r} has placeholders the server can't "
+                f"fill: {', '.join(missing)}. Pass a value for each in "
+                "template_values (for example the author's name for "
+                "[CURRENT_USER_FIRSTNAME]), using the exact tag as the key"
+            )
+        for tag in unfilled:
+            filled = filled.replace(
+                tag, escape(given[tag], {'"': "&quot;", "'": "&apos;"})
+            )
+        return filled.encode("utf-8")
 
     @_serialized
     async def create_folder(
@@ -1486,11 +1654,12 @@ class WorkManager:
         content: Optional[bytes] = None,
         check: Optional[Callable[[dict], None]] = None,
         verify: Optional[Callable[[dict], Awaitable[None]]] = None,
+        action: Optional[str] = None,
     ) -> dict:
         self._require_work()
         reason = _require_reason(reason)
         await self._expire_change()
-        info = await self._document(document_id)
+        info = await self._document(document_id, action)
         if check:
             check(info)
         if content is not None and is_xml(info["mime_type"], info["name"]):
@@ -1509,7 +1678,7 @@ class WorkManager:
         try:
             # Re-read now that we hold the lock: while we waited, someone may
             # have approved or published the document.
-            info = await self._document(document_id)
+            info = await self._document(document_id, action)
             if verify:
                 await verify(info)
             commit_id = (
@@ -1695,7 +1864,9 @@ class WorkManager:
 
     # Rules
 
-    async def _document(self, document_id: str) -> dict:
+    async def _document(self, document_id: str, action: Optional[str] = None) -> dict:
+        """The document's details, refusing it if its rules forbid the change:
+        protection, and with ``action``, its status's editing rule."""
         info = await self.client.get_document_info(document_id)
         metadata = _flat_metadata(info)
         path = (info.get("xmldb-uri") or {}).get("_text")
@@ -1716,6 +1887,8 @@ class WorkManager:
                     f"{path or document_id} is protected ({field}={value!r}); "
                     "it can't be changed"
                 )
+        if action is not None:
+            await self._editing_rule(path or document_id, metadata, action)
         return {
             "path": path,
             "metadata": metadata,
@@ -1735,11 +1908,90 @@ class WorkManager:
                 raise ContentError(f"Metadata value for {field!r} must be text")
             # Match case-insensitively so "Status" can't slip past "status".
             allowed = allowed_by_field.get(field.casefold())
+            if field.casefold() == "status" and allowed is not None:
+                # Heretto compares statuses ignoring case.
+                if value.casefold() in {v.casefold() for v in allowed}:
+                    continue
             if allowed is not None and value not in allowed:
                 raise ContentError(
                     f"Invalid {field} {value!r}; allowed values: "
                     f"{', '.join(sorted(allowed))}"
                 )
+
+    async def _configured_status(self, metadata: dict) -> dict:
+        """``metadata`` with a status value spelled as Heretto configures it.
+        A status Heretto doesn't have is refused, listing the ones it has."""
+        fields = [
+            f for f, v in metadata.items() if isinstance(f, str) and isinstance(v, str)
+        ]
+        status_fields = [f for f in fields if f.casefold() == "status"]
+        if not status_fields:
+            return metadata
+        config = await self.client.org_config()
+        if config.unavailable:
+            return metadata
+        result = dict(metadata)
+        for field in status_fields:
+            found = config.status(metadata[field])
+            if found is None:
+                allowed = self._allowed_statuses()
+                may_set = ""
+                if allowed is not None:
+                    names = [
+                        s.name for s in config.statuses if s.name.casefold() in allowed
+                    ]
+                    may_set = f"; allowed values: {', '.join(names)}"
+                raise ContentError(
+                    f"Invalid {field} {metadata[field]!r}: Heretto has no such "
+                    "status. Use the name, not the label. Its statuses: "
+                    + ", ".join(f"{s.name} ({s.label})" for s in config.statuses)
+                    + may_set
+                )
+            result[field] = found.name
+        return result
+
+    async def _editing_rule(self, where: str, metadata: dict, action: str) -> None:
+        """Refuse ``action`` if the document's status allows less in Heretto's
+        editor (its "editing.max-editing-mode"). A document without a status,
+        or with one Heretto doesn't configure, has no such rule."""
+        value = next(
+            (v for k, v in metadata.items() if (k or "").casefold() == "status"), None
+        )
+        if not (value or "").strip():
+            return
+        config = await self.client.org_config()
+        status = config.status(value)
+        if status is None or status.allows(action):
+            return
+        shown = f"status {status.label!r} ({status.name})"
+        if status.editing == "suggesting":
+            allowed = "only suggestions (tracked changes) and comments"
+            hint = {
+                "edit": (
+                    "Propose it as tracked changes: set track_changes to true on "
+                    "edit_document, or use suggest_change"
+                ),
+                "resolve": (
+                    "Accepting or rejecting a suggestion applies an edit; leave it "
+                    "to a reviewer"
+                ),
+            }.get(action, "")
+        elif status.editing == "commenting":
+            allowed = "only comments"
+            hint = "Leave a comment (add_draft_comment or add_comment) instead"
+        else:
+            allowed = "no changes at all, not even comments"
+            hint = ""
+        raise PolicyDenied(
+            f"{where} has {shown}, which in Heretto allows {allowed}, so this "
+            f"isn't allowed." + (f" {hint}." if hint else "")
+        )
+
+    async def _check_editing_rule(self, document_id: str, action: str) -> None:
+        """The editing rule alone, for writes that aren't to the content."""
+        info = await self.client.get_document_info(document_id)
+        path = (info.get("xmldb-uri") or {}).get("_text")
+        await self._editing_rule(path or document_id, _flat_metadata(info), action)
 
     # Locks
 

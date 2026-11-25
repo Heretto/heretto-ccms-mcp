@@ -21,6 +21,13 @@ from .backoff import REPEATABLE, AsyncBackoffClient
 from .comments import STATUSES, parse_record, parse_records, parse_reply
 from .config import Settings
 from .content import ContentError
+from .orgconfig import (
+    FILE_UUID,
+    OrgConfig,
+    Template,
+    parse_create_files_config,
+    parse_editor_config,
+)
 from .policy import (
     BRANCH_OPERATIONS,
     OPERATIONS,
@@ -242,6 +249,9 @@ class HerettoCCMSClient:
         self.work_branch: Optional[str] = None
         # Set once Heretto refuses the credentials; nothing is sent after that.
         self._credentials_refused = False
+        # The organization's statuses, content types and templates, loaded on
+        # first need (org_config).
+        self._org_config: Optional[OrgConfig] = None
         self.auth = httpx.BasicAuth(settings.heretto_account, settings.api_token)
         self.headers = {
             "Accept": "application/xml",
@@ -478,13 +488,16 @@ class HerettoCCMSClient:
         mime_type: str = "application/xml",
         metadata: Optional[Dict[str, str]] = None,
         commit_id: Optional[str] = None,
+        fill_file_uuid: bool = False,
     ) -> str:
         """Create a document in a folder and upload its content.
 
         The new document's path is checked against the policy before anything is
         sent, so the content upload is covered by the same decision. With
         ``commit_id``, the content upload is attached to that commit; the create
-        itself is not tracked by commits.
+        itself is not tracked by commits. With ``fill_file_uuid`` (content from
+        a template), ``[FILE_UUID]`` becomes the new document's ID, as Heretto
+        fills it.
         """
         commit_params = _commit_params(commit_id)
         path = None
@@ -512,6 +525,8 @@ class HerettoCCMSClient:
             decision, "POST", url, headers=headers, data=xml_data.encode("utf-8")
         )
         doc_id = self._created_id(response)
+        if fill_file_uuid:
+            content = content.replace(FILE_UUID.encode(), doc_id.encode())
         if content:
             try:
                 await self._request(
@@ -1017,6 +1032,90 @@ class HerettoCCMSClient:
         )
         if any(c["id"] == comment_id for c in await self.get_comments(document_id)):
             raise ContentError(f"Heretto didn't remove comment {comment_id}")
+
+    # The organization's configuration: statuses, content types, templates
+
+    async def org_config(self, refresh: bool = False) -> OrgConfig:
+        """The organization's statuses, content types and templates, loaded
+        once and kept for the server process (``refresh`` loads them again).
+
+        The server follows these rules whatever the agent's policy, so they're
+        read like the policy's own lookups, not as an agent operation. An
+        endpoint that answers 4xx (an older or restricted account) or with
+        something unreadable leaves the configuration unavailable, and the
+        rules that need it are skipped. A refused sign-in (401) stops
+        everything, as for any request; other failures (no connection, 5xx)
+        are raised and nothing is cached, so the next use tries again.
+        """
+        if self._org_config is not None and not refresh:
+            return self._org_config
+        loaded = []
+        for name in ("editor-config", "create-files-config"):
+            response = await self._send(
+                "GET",
+                self._store_url("config", name),
+                headers={**self.headers, "Accept": "application/json"},
+            )
+            if 400 <= response.status_code < 500:
+                self._org_config = OrgConfig(
+                    unavailable=(
+                        f"Heretto's {name} answered HTTP {response.status_code}"
+                    )
+                )
+                return self._org_config
+            response.raise_for_status()
+            try:
+                loaded.append(response.json())
+            except ValueError:
+                loaded.append(None)
+        try:
+            statuses, types = parse_editor_config(loaded[0])
+            templates = parse_create_files_config(loaded[1])
+        except (ValueError, TypeError, AttributeError) as e:
+            self._org_config = OrgConfig(unavailable=f"unreadable configuration: {e}")
+            return self._org_config
+        if not statuses:
+            self._org_config = OrgConfig(
+                content_types=types,
+                templates=templates,
+                unavailable="Heretto listed no statuses",
+            )
+        else:
+            self._org_config = OrgConfig(statuses, types, templates)
+        return self._org_config
+
+    async def list_templates(self) -> List[Template]:
+        """The templates Heretto offers when creating a document."""
+        await self._authorize("get_configuration")
+        config = await self.org_config()
+        if config.unavailable and not config.templates:
+            raise ContentError(
+                f"The organization's templates can't be read ({config.unavailable})"
+            )
+        return list(config.templates)
+
+    async def get_template(self, wanted: str) -> tuple[Template, bytes]:
+        """A template, by label or ID, and its content.
+
+        Templates usually live outside the folders an agent may read (in
+        master/__configuration), so this reads only the exact files Heretto
+        lists as templates, whatever the policy's path scopes say; anything
+        else is refused before a request is sent.
+        """
+        decision = await self._authorize("get_template")
+        config = await self.org_config()
+        if config.unavailable and not config.templates:
+            raise ContentError(
+                f"The organization's templates can't be read ({config.unavailable})"
+            )
+        template = config.template(wanted)
+        # Only an ID Heretto listed, so no other file can be read this way.
+        if not any(t.id == template.id for t in config.templates):
+            raise PolicyDenied("Only templates Heretto lists can be read this way")
+        response = await self._request(
+            decision, "GET", self._file_url(template.id, "content")
+        )
+        return template, response.content
 
     # Quality and insights reports
 

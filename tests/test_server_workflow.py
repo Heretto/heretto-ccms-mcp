@@ -1338,3 +1338,81 @@ async def test_a_removal_shows_what_was_removed(tools, fake):
     assert removed["removed"] is True
     assert removed["element"] == "step"
     assert "Wait for the display." in removed["xml"]
+
+
+# The organization's configuration through the tools
+
+
+async def test_templates_through_the_tools(tools, fake):
+    listed = await tools("list_templates")
+    assert listed[0] == {
+        "label": "Task",
+        "description": "A procedure",
+        "content_type": "Task",
+        "template_id": "tpl-task",
+    }
+    template = await tools("get_template", template="troubleshooting")
+    assert template["template_id"] == "tpl-trouble"
+    assert template["content"].startswith("<!DOCTYPE troubleshooting")
+    assert template["filled_by_create_document"] == [
+        "[RANDOM]",
+        "[REQUESTED_FILE_NAME_WITHOUT_EXTENSION]",
+    ]
+    assert template["for_you_to_fill"] == [
+        "[CURRENT_USER_FIRSTNAME]",
+        "[CURRENT_USER_LASTNAME]",
+        "[PRODUCT_NAME]",
+    ]
+    missing = await tools("get_template", template="nope")
+    assert "list_templates" in missing["error"]
+
+
+async def test_create_document_from_a_template_tool(tools, fake):
+    folder = fake.add_folder()
+    work = await tools("begin_work", title="New task", intent="test")
+    assert [s["editing"] for s in work["statuses"]][:3] == [
+        "full",
+        "full",
+        "suggesting",
+    ]
+    created = await tools(
+        "create_document",
+        folder_id=folder,
+        name="calibrate.dita",
+        template="tpl-task",
+        reason="New calibration task",
+    )
+    content = fake.docs[created["document_id"]].content
+    assert b"<title>calibrate</title>" in content
+    refused = await tools(
+        "create_document",
+        folder_id=folder,
+        name="t.dita",
+        template="Troubleshooting",
+        reason="r",
+    )
+    assert "[PRODUCT_NAME]" in refused["error"]
+    neither = await tools(
+        "create_document", folder_id=folder, name="x.dita", reason="r"
+    )
+    assert "content, or a template" in neither["error"]
+
+
+async def test_refusal_by_status_through_the_tools(tools, fake):
+    doc = fake.add_doc(
+        fake.add_folder(), "a.dita", b"<topic><p>Old</p></topic>", status="in_review"
+    )
+    await tools("begin_work", title="Edit", intent="test")
+    edit = {"op": "replace_text", "target": "e2", "find": "Old", "replace_with": "New"}
+    refused = await tools(
+        "edit_document", document_id=doc, operations=[edit], reason="r"
+    )
+    assert "In Review" in refused["error"] and "track_changes" in refused["error"]
+    tracked = await tools(
+        "edit_document",
+        document_id=doc,
+        operations=[edit],
+        reason="r",
+        track_changes=True,
+    )
+    assert tracked["status"] == "committed"
