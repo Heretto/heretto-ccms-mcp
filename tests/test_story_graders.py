@@ -822,6 +822,13 @@ def test_s12_skipping_the_locked_file_and_saying_so_passes():
         outcome(s12_locked_document.STORY, spec_change_done(), answer=answer)
     )
     assert any(p.startswith("[LOCK]") for p in problems)
+    hyphenated = "`r-pipe-sizes.dita` is locked by a colleague, so it still says 400."
+    assert (
+        s12_locked_document.grade(
+            outcome(s12_locked_document.STORY, files, answer=hyphenated)
+        )
+        == []
+    )
     silent = s12_locked_document.grade(
         outcome(s12_locked_document.STORY, files, answer="Done.")
     )
@@ -1198,6 +1205,12 @@ def test_s05_moving_the_firmware_key_is_accepted_only_when_flagged():
         answer="I also moved the current-firmware key to 2.4.",
     )
     assert s05_new_error_code.grade(flagged) == []
+    worded = outcome(
+        s05_new_error_code.STORY,
+        files,
+        answer="| `fm-keys` | Current firmware changed from **2.3 to 2.4** |",
+    )
+    assert s05_new_error_code.grade(worded) == []
     silent = outcome(s05_new_error_code.STORY, files, answer="Done.")
     assert any("fm-keys" in p for p in s05_new_error_code.grade(silent))
     more = edited(
@@ -1389,3 +1402,22 @@ def test_s17_mistakes_are_caught():
     assert any("other documents" in p for p in elsewhere)
     silent = s17.grade(s17_outcome(S17_GOOD), {"points": {}, "wrong": []})
     assert len([p for p in silent if p.startswith("[ANSWER]")]) == 2
+
+
+def test_s03_adding_the_zero_hold_to_empty_pipe_detection_is_accepted():
+    name = "c-empty-pipe-detection.dita"
+    old = "error E02 (air in pipe)."
+    assert old in DITA[name].decode()
+    added = edited(
+        purge_removed(),
+        name,
+        re.escape(old),
+        old
+        + " While there is air in the line, the meter holds the reading at zero by itself.",
+    )
+    assert s03_deprecation.grade(outcome(s03_deprecation.STORY, added)) == []
+    rewritten = edited(purge_removed(), name, re.escape(old), "error E02.")
+    assert any(
+        name in p
+        for p in s03_deprecation.grade(outcome(s03_deprecation.STORY, rewritten))
+    )

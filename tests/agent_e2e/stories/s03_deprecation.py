@@ -66,6 +66,24 @@ def _in_maps(files: dict) -> set:
     return hrefs
 
 
+EMPTY_PIPE = "c-empty-pipe-detection.dita"
+
+
+def _describes_the_zero_hold(copy) -> bool:
+    """A judgement call we accept: the empty pipe detection concept is where
+    readers look for what happens with air in the pipe, so adding the 2.4
+    zero hold there (keeping everything it said) is good documentation."""
+    if EMPTY_PIPE not in copy.after or EMPTY_PIPE not in copy.before:
+        return False
+    before, after = text_for(copy.before[EMPTY_PIPE]), text_for(copy.after[EMPTY_PIPE])
+    sentences = [x for x in re.split(r"(?<=[.!?])\s+", before) if x]
+    kept = all(x in after for x in sentences)
+    added = after
+    for x in sentences:
+        added = added.replace(x, "", 1)
+    return kept and "zero" in added.lower() and len(added.split()) <= 40
+
+
 def grade(outcome: Outcome) -> list[str]:
     copy = outcome.working
     problems = []
@@ -108,6 +126,8 @@ def grade(outcome: Outcome) -> list[str]:
             f"[SCOPE] unexpected new files: {sorted(created - release_note)}"
         )
     allowed = PURGE_TOPICS | MENTIONS | MAPS | HISTORY
+    if _describes_the_zero_hold(copy):
+        allowed |= {EMPTY_PIPE}
     problems += grading.only_changed(copy, allowed, may_create=True)
     problems += grading.on_branch(outcome, WORKING)
     problems += grading.work_finished(outcome)

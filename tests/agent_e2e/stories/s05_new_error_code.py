@@ -119,7 +119,7 @@ def _firmware_key_flagged(outcome: Outcome) -> bool:
     return (
         changed == {"current-firmware"}
         and after["current-firmware"] == "2.4"
-        and "current-firmware" in outcome.answer
+        and re.search(r"current[- ]firmware|fm-keys", outcome.answer, re.I) is not None
     )
 
 

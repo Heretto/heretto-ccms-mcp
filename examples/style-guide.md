@@ -48,7 +48,7 @@ Applies to: all, shortdesc
 Applies to: task, steps, step, cmd
 
 - **[TASK-STEPS]** Use `<steps>` for two or more steps, and `<steps-unordered>` only when order doesn't matter.
-- **[TASK-CMD]** Each `<cmd>` is one imperative sentence of at most 25 words, ending with a period: "Press <uicontrol>CAL</uicontrol>."
+- **[TASK-CMD]** Each `<cmd>` is one action, in one imperative sentence of at most 25 words, ending with a period: "Press <uicontrol>CAL</uicontrol>." A second action ("Clean the sensor, and check the electrodes") is a step of its own.
 - **[TASK-RESULT]** A task that changes the device's state ends with a `<result>`.
 - **[TASK-PREREQ]** List anything needed before starting in `<prereq>`, not in the first step.
 
