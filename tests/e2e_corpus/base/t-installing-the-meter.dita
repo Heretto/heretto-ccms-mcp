@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-installing-the-meter">
+  <title>Installing the meter</title>
+  <shortdesc>Fit the meter between the pipe flanges with the flow arrow pointing in the direction of flow, and tighten the flange bolts to the correct torque.</shortdesc>
+  <taskbody>
+    <prereq>
+      <note conkeyref="warnings/pressure"/>
+    </prereq>
+    <steps>
+      <step conkeyref="common-steps/depressurize">
+        <cmd/>
+      </step>
+      <step>
+        <cmd>Place the meter between the pipe flanges with the flow direction arrow pointing in the direction of flow.</cmd>
+        <info>
+          <fig>
+            <title>Flow direction arrow</title>
+            <image keyref="img-flow-arrow">
+              <alt>The arrow on the meter body that shows the direction of flow.</alt>
+            </image>
+          </fig>
+        </info>
+      </step>
+      <step>
+        <cmd>Insert the flange bolts and tighten them by hand.</cmd>
+      </step>
+      <step>
+        <cmd>Tighten the flange bolts in a crosswise order to the torque for the pipe size.</cmd>
+        <info>
+          <simpletable id="flange-torque">
+            <sthead>
+              <stentry>Pipe size</stentry>
+              <stentry>Torque</stentry>
+            </sthead>
+            <strow>
+              <stentry>DN15–DN25</stentry>
+              <stentry>25 N·m</stentry>
+            </strow>
+            <strow>
+              <stentry>DN32–DN50</stentry>
+              <stentry>45 N·m</stentry>
+            </strow>
+            <strow product="fm300">
+              <stentry>DN65–DN100</stentry>
+              <stentry>80 N·m</stentry>
+            </strow>
+          </simpletable>
+        </info>
+      </step>
+      <step>
+        <cmd>Close the drain valve.</cmd>
+      </step>
+      <step>
+        <cmd>Open the upstream and downstream valves slowly.</cmd>
+      </step>
+      <step>
+        <cmd>Check the flanges for leaks.</cmd>
+      </step>
+    </steps>
+    <result>
+      <p>The meter is in the pipe and the line is under pressure again.</p>
+    </result>
+  </taskbody>
+</task>

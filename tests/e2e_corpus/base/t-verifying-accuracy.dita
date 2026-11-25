@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-verifying-accuracy">
+  <title>Verifying accuracy</title>
+  <shortdesc>Check the meter against a known reference volume every 12 months to confirm that it measures within its stated accuracy.</shortdesc>
+  <taskbody>
+    <prereq>
+      <p>You need a way to pass a known reference volume of fluid through the meter, such as a calibrated tank.</p>
+    </prereq>
+    <context>
+      <p>Verification checks the meter's readings; it doesn't change them. Compare the volume the <term keyref="totalizer">totalizer</term> counts with the reference volume. The meter is within tolerance when the difference is no larger than its accuracy:</p>
+      <ul>
+        <li product="fm200"><ph keyref="product-name-fm200"/>: ±0.5%</li>
+        <li product="fm300"><ph keyref="product-name-fm300"/>: ±0.3%</li>
+      </ul>
+    </context>
+    <steps>
+      <step><cmd>Press <uicontrol>MODE</uicontrol> until the display shows the total.</cmd></step>
+      <step><cmd>Write down the total.</cmd></step>
+      <step><cmd>Pass the reference volume through the meter.</cmd></step>
+      <step><cmd>Write down the new total and subtract the first total from it.</cmd>
+        <info><p>The difference is the volume the meter measured.</p></info>
+      </step>
+      <step><cmd>Compare the measured volume with the reference volume.</cmd>
+        <stepresult><p>If the difference is within the meter's accuracy, the meter needs no further action.</p></stepresult>
+      </step>
+    </steps>
+    <postreq>
+      <p>If the difference is outside the tolerance, contact <ph keyref="company-name"/> support at <xref keyref="support-url"/>.</p>
+    </postreq>
+  </taskbody>
+</task>

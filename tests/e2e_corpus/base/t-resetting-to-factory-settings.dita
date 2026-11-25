@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-resetting-to-factory-settings">
+  <title>Resetting to factory settings</title>
+  <shortdesc>Return every setting to its factory default, for example to recover from error E06 (memory error).</shortdesc>
+  <taskbody>
+    <context>
+      <p>This procedure applies to all 2.x firmware versions. A reset returns every setting to its factory default and removes the passcode, so write down any settings you want to set again afterwards. It keeps the <term keyref="zero-point">zero point</term>, the <term keyref="totalizer">totalizer</term> and the data log.</p>
+    </context>
+    <steps>
+      <step><cmd>Turn off the power.</cmd></step>
+      <step><cmd>Hold <uicontrol>MODE</uicontrol> and <uicontrol>CAL</uicontrol>.</cmd></step>
+      <step><cmd>Turn on the power while holding both buttons.</cmd></step>
+      <step><cmd>Release the buttons when the display shows <uicontrol>rSt</uicontrol>.</cmd></step>
+    </steps>
+    <result>
+      <p>All settings return to their factory defaults, and no passcode is set. The zero point, the totalizer and the data log are unchanged.</p>
+    </result>
+  </taskbody>
+</task>

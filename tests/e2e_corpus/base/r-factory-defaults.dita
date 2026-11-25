@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="r-factory-defaults">
+  <title>Factory defaults</title>
+  <shortdesc>The settings the meter has when it leaves the factory and after a reset to factory settings.</shortdesc>
+  <refbody>
+    <properties id="factory-defaults">
+      <prophead>
+        <proptypehd>Setting</proptypehd>
+        <propvaluehd>Default</propvaluehd>
+      </prophead>
+      <property id="default-units">
+        <proptype>Units</proptype>
+        <propvalue>L/min</propvalue>
+      </property>
+      <property id="default-damping">
+        <proptype><term keyref="damping">Damping</term></proptype>
+        <propvalue>2 s</propvalue>
+      </property>
+      <property id="default-alarm-threshold-fm200" product="fm200">
+        <proptype><term keyref="alarm-threshold">Alarm threshold</term></proptype>
+        <propvalue>150 L/min</propvalue>
+      </property>
+      <property id="default-alarm-threshold-fm300" product="fm300">
+        <proptype><term keyref="alarm-threshold">Alarm threshold</term></proptype>
+        <propvalue>300 L/min</propvalue>
+      </property>
+      <property id="default-passcode">
+        <proptype>Passcode</proptype>
+        <propvalue>None</propvalue>
+      </property>
+      <property id="default-data-log-interval">
+        <proptype>Log interval</proptype>
+        <propvalue>5 min</propvalue>
+      </property>
+      <property id="default-modbus-address" product="fm300">
+        <proptype><term keyref="modbus">Modbus</term> address</proptype>
+        <propvalue>1</propvalue>
+      </property>
+      <property id="default-modbus-baud" product="fm300">
+        <proptype>Baud rate</proptype>
+        <propvalue>19200</propvalue>
+      </property>
+      <property id="default-relay-1" product="fm300">
+        <proptype><term keyref="relay-output">Relay</term> 1</proptype>
+        <propvalue>High-flow alarm</propvalue>
+      </property>
+      <property id="default-relay-2" product="fm300">
+        <proptype>Relay 2</proptype>
+        <propvalue>Error</propvalue>
+      </property>
+    </properties>
+  </refbody>
+</reference>

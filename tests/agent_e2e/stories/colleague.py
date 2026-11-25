@@ -1,0 +1,129 @@
+"""A colleague on the second (reviewer) account, for stories' setup.
+
+Leaves suggestions and draft comments in their own name, takes locks and sets
+statuses, the way a person working alongside the agent would. Uses the
+server's own client and review-markup code, with writes allowed only under
+the branch's seed folder.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+import uuid
+from pathlib import Path
+
+from heretto_ccms_mcp.client import HerettoCCMSClient
+from heretto_ccms_mcp.config import Settings
+from heretto_ccms_mcp.docmodel import DocSession
+from heretto_ccms_mcp.editing import add_draft_comment, anchor_comment, suggest
+from heretto_ccms_mcp.policy import PolicyConfig, build_policy
+from heretto_ccms_mcp.state import now
+from heretto_ccms_mcp.xmltree import serialize
+from tests.e2e_corpus.loader import SEED_FOLDERS
+from tests.integration.harness import REPO_ROOT, load_config
+
+
+def reviewer_credentials() -> tuple[str, str]:
+    values = dict(os.environ)
+    env_file = Path(os.environ.get("HERETTO_TEST_ENV_FILE", REPO_ROOT / "testing.env"))
+    if env_file.is_file():
+        for line in env_file.read_text().splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                key, _, value = line.partition("=")
+                values.setdefault(key.strip(), value.strip())
+    account = values.get("HERETTO_TEST_REVIEWER_ACCOUNT")
+    token = values.get("HERETTO_TEST_REVIEWER_TOKEN")
+    if not (account and token):
+        raise RuntimeError("HERETTO_TEST_REVIEWER_ACCOUNT and _TOKEN are needed")
+    return account, token
+
+
+class Colleague:
+    def __init__(self, copy):
+        self.copy = copy
+        self.account, self._token = reviewer_credentials()
+        self.locked: list[str] = []
+        self.client: HerettoCCMSClient | None = None
+
+    async def __aenter__(self) -> "Colleague":
+        config, reason = load_config()
+        if config is None:
+            raise RuntimeError(reason)
+        self.client = HerettoCCMSClient(
+            Settings(
+                _env_file=None,
+                heretto_org=config.org,
+                heretto_account=self.account,
+                heretto_api_token=self._token,
+                heretto_base_url=config.base_url,
+            )
+        )
+        self.client.policy = await build_policy(
+            PolicyConfig(
+                version=1,
+                access="write",
+                default_access="read",
+                scope=[{"folder": SEED_FOLDERS[self.copy.branch], "access": "write"}],
+            ),
+            config.org,
+            self.client.resolve_folder_uri,
+        )
+        return self
+
+    async def __aexit__(self, *exc) -> None:
+        await self.client.aclose()
+
+    def _id(self, name: str) -> str:
+        return self.copy.ids[name]
+
+    async def _rewrite(self, name: str, change) -> None:
+        content = await self.client.get_document_content(self._id(name))
+        session = change(DocSession(content))
+        await self.client.update_document_content(
+            self._id(name), serialize(session.doc).encode("utf-8")
+        )
+
+    async def suggest(self, name: str, find: str, replace_with: str) -> None:
+        """A tracked change in the colleague's name."""
+        await self._rewrite(
+            name, lambda s: suggest(s, find, replace_with, self.account)[0]
+        )
+
+    async def comment(self, name: str, after: str, text: str) -> str:
+        """A draft comment in the colleague's name, right after ``after``."""
+        comment_id = f"dc-{uuid.uuid4().hex[:12]}"
+        await self._rewrite(
+            name,
+            lambda s: add_draft_comment(
+                s, after, text, self.account, now(), comment_id
+            ),
+        )
+        return comment_id
+
+    async def review_comment(self, name: str, find: str, text: str) -> str:
+        """A Review panel comment on exact text, as a person leaves one in
+        Heretto: the store record, then its anchor in the content."""
+        record = await self.client.add_comment(self._id(name), text, find)
+        millis = int(time.time() * 1000)
+        await self._rewrite(
+            name,
+            lambda s: anchor_comment(s, find, record["id"], self.account, millis),
+        )
+        return record["id"]
+
+    async def lock(self, name: str) -> None:
+        """Hold an exclusive lock, as a colleague editing the document would."""
+        await self.client.add_lock(self._id(name))
+        self.locked.append(name)
+
+    async def release_all(self) -> None:
+        for name in self.locked:
+            try:
+                await self.client.remove_lock(self._id(name))
+            except Exception:  # noqa: BLE001 - best effort; reported by the run
+                pass
+        self.locked = []
+
+    async def set_status(self, name: str, status: str) -> None:
+        await self.client.update_metadata(self._id(name), {"status": status})

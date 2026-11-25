@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="r-units-of-measure">
+  <title>Units of measure</title>
+  <shortdesc>The three flow rate units the meter can show, and the factors for converting between them and litres per minute.</shortdesc>
+  <refbody>
+    <section>
+      <p>The meter shows the <term keyref="flow-rate">flow rate</term> in L/min unless you choose another unit.</p>
+    </section>
+    <simpletable id="units" relcolwidth="2* 3* 3* 3*">
+      <sthead>
+        <stentry>Unit</stentry>
+        <stentry>Name</stentry>
+        <stentry>One unit in L/min</stentry>
+        <stentry>One L/min in this unit</stentry>
+      </sthead>
+      <strow id="unit-lpm">
+        <stentry>L/min</stentry>
+        <stentry>Litres per minute</stentry>
+        <stentry>1</stentry>
+        <stentry>1</stentry>
+      </strow>
+      <strow id="unit-m3h">
+        <stentry>m³/h</stentry>
+        <stentry>Cubic metres per hour</stentry>
+        <stentry>16.667</stentry>
+        <stentry>0.06</stentry>
+      </strow>
+      <strow id="unit-gpm">
+        <stentry>US gal/min</stentry>
+        <stentry>US gallons per minute</stentry>
+        <stentry>3.785</stentry>
+        <stentry>0.2642</stentry>
+      </strow>
+    </simpletable>
+  </refbody>
+</reference>

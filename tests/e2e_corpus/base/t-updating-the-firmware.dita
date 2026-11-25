@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-updating-the-firmware">
+  <title>Updating the firmware</title>
+  <shortdesc>Install new firmware from a USB stick; the meter keeps its settings through the update.</shortdesc>
+  <taskbody>
+    <prereq>
+      <p>You need a USB stick with the firmware file on it.</p>
+      <note conkeyref="warnings/electrical"/>
+    </prereq>
+    <context>
+      <p>This manual describes firmware <ph keyref="current-firmware"/>. Updating the firmware doesn't change your settings.</p>
+    </context>
+    <steps>
+      <step><cmd>Turn off the power.</cmd></step>
+      <step><cmd>Insert the USB stick into the meter's USB port.</cmd></step>
+      <step><cmd>Hold <uicontrol>UP</uicontrol> while you turn on the power.</cmd></step>
+      <step><cmd>When the update is complete, remove the USB stick.</cmd></step>
+    </steps>
+    <result>
+      <p>The meter runs the new firmware with the same settings as before.</p>
+    </result>
+  </taskbody>
+</task>

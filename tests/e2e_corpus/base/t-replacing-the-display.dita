@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-replacing-the-display">
+  <title>Replacing the display</title>
+  <shortdesc>Replace a failed display module by disconnecting its ribbon cable and connecting the new module in its place.</shortdesc>
+  <taskbody>
+    <prereq>
+      <p>You need a new display module.</p>
+      <note conkeyref="warnings/electrical"/>
+    </prereq>
+    <steps>
+      <step conkeyref="common-steps/isolate"><cmd/></step>
+      <step><cmd>Open the housing.</cmd></step>
+      <step><cmd>Disconnect the ribbon cable from the display.</cmd>
+        <info><note conkeyref="warnings/esd"/></info>
+      </step>
+      <step><cmd>Remove the old display.</cmd></step>
+      <step><cmd>Fit the new display and connect the ribbon cable to it.</cmd></step>
+      <step><cmd>Close the housing.</cmd></step>
+      <step><cmd>Turn on the power.</cmd>
+        <stepresult><p>The display shows the <term keyref="flow-rate">flow rate</term>.</p></stepresult>
+      </step>
+    </steps>
+    <result>
+      <p>The meter works with the new display.</p>
+    </result>
+  </taskbody>
+</task>

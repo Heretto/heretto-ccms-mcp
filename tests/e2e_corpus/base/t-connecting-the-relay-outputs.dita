@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-connecting-the-relay-outputs">
+  <title>Connecting the relay outputs</title>
+  <shortdesc>Connect your alarm or control circuits to relay 1 at terminals 6–7 and relay 2 at terminals 8–9.</shortdesc>
+  <taskbody>
+    <prereq>
+      <note conkeyref="warnings/electrical"/>
+      <p>Each <term keyref="relay-output">relay output</term> is rated 30 V DC, 1 A. Check that the circuit you connect stays within this rating.</p>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Open the meter housing.</cmd>
+        <info>
+          <fig>
+            <title>Wiring terminals</title>
+            <image keyref="img-terminals">
+              <alt>The numbered wiring terminals inside the meter housing.</alt>
+            </image>
+          </fig>
+        </info>
+      </step>
+      <step>
+        <cmd>Connect the circuit for relay 1 to terminals 6 and 7.</cmd>
+      </step>
+      <step>
+        <cmd>Connect the circuit for relay 2 to terminals 8 and 9.</cmd>
+      </step>
+      <step>
+        <cmd>Close the meter housing.</cmd>
+      </step>
+      <step>
+        <cmd>Turn on the power supply.</cmd>
+      </step>
+    </steps>
+    <result>
+      <p>The relays are wired. By default, relay 1 closes on the high-flow alarm and relay 2 closes on any error.</p>
+    </result>
+  </taskbody>
+</task>

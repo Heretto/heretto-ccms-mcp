@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="r-relay-output-ratings">
+  <title>Relay output ratings</title>
+  <shortdesc>The electrical ratings of the two <term keyref="relay-output">relay outputs</term>, which a connected load must not exceed.</shortdesc>
+  <refbody>
+    <properties id="relay-ratings">
+      <prophead>
+        <proptypehd>Rating</proptypehd>
+        <propvaluehd>Value</propvaluehd>
+      </prophead>
+      <property id="relay-count">
+        <proptype>Number of relays</proptype>
+        <propvalue>2</propvalue>
+      </property>
+      <property id="relay-voltage">
+        <proptype>Maximum voltage</proptype>
+        <propvalue>30 V DC</propvalue>
+      </property>
+      <property id="relay-current">
+        <proptype>Maximum current</proptype>
+        <propvalue>1 A</propvalue>
+      </property>
+      <property id="relay-load">
+        <proptype>Load type</proptype>
+        <propvalue>Resistive</propvalue>
+      </property>
+      <property id="relay-terminals">
+        <proptype>Terminals</proptype>
+        <propvalue>Relay 1: 6–7; relay 2: 8–9</propvalue>
+      </property>
+    </properties>
+  </refbody>
+</reference>

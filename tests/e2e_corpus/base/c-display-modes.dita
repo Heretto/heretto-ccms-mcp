@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-display-modes">
+  <title>Display modes</title>
+  <shortdesc>The display shows one of four screens, flow rate, total, status or purge, and <uicontrol>MODE</uicontrol> moves between them.</shortdesc>
+  <conbody>
+    <p>The meter starts on the flow rate screen. Each press of <uicontrol>MODE</uicontrol> moves the display to the next screen, in this order:</p>
+    <ul>
+      <li>The <uicontrol>Flow rate</uicontrol> screen shows the current <term keyref="flow-rate">flow rate</term> in the unit you set. The default unit is L/min.</li>
+      <li>The <uicontrol>Total</uicontrol> screen shows the <term keyref="totalizer">totalizer</term>, the volume in litres measured since the last reset.</li>
+      <li>The <uicontrol>Status</uicontrol> screen shows OK, or the code of the active error.</li>
+      <li>The <uicontrol>PUR</uicontrol> screen is for manual purge. Holding <uicontrol>UP</uicontrol> on this screen starts a purge.</li>
+    </ul>
+  </conbody>
+</concept>

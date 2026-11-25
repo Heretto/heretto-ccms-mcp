@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-installation-requirements">
+  <title>Installation requirements</title>
+  <shortdesc>Check that the installation site meets these requirements before you install the meter, so that it measures accurately.</shortdesc>
+  <conbody>
+    <p>The meter measures correctly only when the pipe is full and the fluid reaches it with an even flow. It must also stay within its pressure and temperature limits.</p>
+    <ul id="requirements">
+      <li id="full-pipe">The pipe is full of fluid whenever the meter measures.</li>
+      <li id="straight-runs">The pipe is straight for at least 10 × DN upstream and 5 × DN downstream of the meter.</li>
+      <li id="pressure">The pressure in the pipe stays at or below <ph product="fm200">10 bar</ph><ph product="fm300">16 bar</ph>.</li>
+      <li id="temperature">The operating temperature stays within <ph product="fm200">0–60 °C</ph><ph product="fm300">−20–70 °C</ph>.</li>
+      <li id="earth">The meter must be connected to protective earth at terminal 3.</li>
+    </ul>
+  </conbody>
+</concept>

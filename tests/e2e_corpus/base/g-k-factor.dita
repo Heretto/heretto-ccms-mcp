@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE glossentry PUBLIC "-//OASIS//DTD DITA Glossary Entry//EN" "glossentry.dtd">
+<glossentry id="g-k-factor">
+  <glossterm>K-factor</glossterm>
+  <glossdef>The number of pulses per litre the electronics produce from the sensor signal.</glossdef>
+</glossentry>

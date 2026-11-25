@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-calibrating-the-meter">
+  <title>Calibrating the meter</title>
+  <shortdesc>Set a new zero point so that the meter reads zero when the pipe is full and nothing flows.</shortdesc>
+  <taskbody>
+    <prereq>
+      <p>The pipe must be full of fluid.</p>
+    </prereq>
+    <context>
+      <p><term keyref="calibration">Calibration</term> sets the <term keyref="zero-point">zero point</term>: the reading the meter treats as no flow. Calibrate the meter when it shows error E07.</p>
+    </context>
+    <steps>
+      <step><cmd>Close the downstream valve so that the pipe is full and the flow stops.</cmd></step>
+      <step><cmd>Hold <uicontrol>CAL</uicontrol> for five seconds.</cmd></step>
+      <step><cmd>Wait until the <uicontrol>ZERO</uicontrol> light turns on.</cmd></step>
+      <step><cmd>Press <uicontrol>MODE</uicontrol> to save the zero point.</cmd></step>
+      <step conkeyref="common-steps/verify-zero"><cmd/></step>
+    </steps>
+    <result>
+      <p>The meter saves the new zero point and reads 0.0 when the pipe is full and nothing flows.</p>
+    </result>
+  </taskbody>
+</task>

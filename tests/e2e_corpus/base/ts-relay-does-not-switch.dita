@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE troubleshooting PUBLIC "-//OASIS//DTD DITA Troubleshooting//EN" "troubleshooting.dtd">
+<troubleshooting id="ts-relay-does-not-switch">
+  <title>A relay doesn't switch</title>
+  <shortdesc>What to check when a <term keyref="relay-output">relay output</term> doesn't switch on an alarm or error.</shortdesc>
+  <troublebody>
+    <condition>
+      <p>The meter shows an alarm or an error, but the device connected to a relay doesn't respond.</p>
+    </condition>
+    <troubleSolution id="relay-wrong-event">
+      <cause>
+        <p>The relay is assigned to a different event than you expect. Each relay closes either on the high-flow alarm or on any error. By default, relay 1 signals the high-flow alarm and relay 2 signals errors.</p>
+      </cause>
+      <remedy>
+        <steps-informal>
+          <p>In the settings menu, check <uicontrol>Relay 1</uicontrol> and <uicontrol>Relay 2</uicontrol>, and assign each relay to <uicontrol>High-flow alarm</uicontrol> or <uicontrol>Error</uicontrol>, as your installation needs.</p>
+        </steps-informal>
+      </remedy>
+    </troubleSolution>
+    <troubleSolution id="relay-wiring">
+      <cause>
+        <p>The relay wiring is loose or on the wrong terminals.</p>
+      </cause>
+      <remedy>
+        <steps>
+          <step conkeyref="common-steps/isolate"><cmd/></step>
+          <step><cmd>Check that relay 1 is wired to terminals 6 and 7, and relay 2 to terminals 8 and 9.</cmd></step>
+          <step><cmd>Tighten any loose wires.</cmd></step>
+          <step><cmd>Turn on the power supply.</cmd></step>
+        </steps>
+      </remedy>
+    </troubleSolution>
+    <troubleSolution id="relay-overload">
+      <cause>
+        <p>The load exceeds the relay rating of 30 V DC and 1 A, resistive, and has damaged the contacts.</p>
+      </cause>
+      <remedy>
+        <steps>
+          <step><cmd>Check that the connected load is resistive and within 30 V DC and 1 A.</cmd></step>
+          <step><cmd>Switch a larger load through an interposing relay.</cmd></step>
+          <step><cmd>If the relay still doesn't switch, contact support at <xref keyref="support-url"/>.</cmd></step>
+        </steps>
+      </remedy>
+    </troubleSolution>
+  </troublebody>
+</troubleshooting>

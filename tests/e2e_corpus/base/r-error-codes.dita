@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="r-error-codes">
+  <title>Error codes</title>
+  <shortdesc>The error codes the meter shows with firmware <ph keyref="current-firmware"/>, what each one means and what to do.</shortdesc>
+  <refbody>
+    <simpletable id="error-codes" relcolwidth="1* 3* 4* 3*">
+      <sthead>
+        <stentry>Code</stentry>
+        <stentry>Meaning</stentry>
+        <stentry>Action</stentry>
+        <stentry>Clearing</stentry>
+      </sthead>
+      <strow id="e01">
+        <stentry>E01</stentry>
+        <stentry>Low flow</stentry>
+        <stentry>Check that the valves are open.</stentry>
+        <stentry>Clears by itself when the cause goes away.</stentry>
+      </strow>
+      <strow id="e02">
+        <stentry>E02</stentry>
+        <stentry>Air in pipe</stentry>
+        <stentry>Bleed the pipe.</stentry>
+        <stentry>Clears by itself when the cause goes away.</stentry>
+      </strow>
+      <strow id="e03">
+        <stentry>E03</stentry>
+        <stentry>Reverse flow</stentry>
+        <stentry>Check the flow direction arrow on the body.</stentry>
+        <stentry>Clears by itself when the cause goes away.</stentry>
+      </strow>
+      <strow id="e04">
+        <stentry>E04</stentry>
+        <stentry>Sensor temperature out of range</stentry>
+        <stentry>Check the fluid temperature.</stentry>
+        <stentry>Clears by itself when the cause goes away.</stentry>
+      </strow>
+      <strow id="e05">
+        <stentry>E05</stentry>
+        <stentry>Supply voltage low</stentry>
+        <stentry>Check the power supply.</stentry>
+        <stentry>Clears by itself when the cause goes away.</stentry>
+      </strow>
+      <strow id="e06">
+        <stentry>E06</stentry>
+        <stentry>Memory error</stentry>
+        <stentry>Reset to factory settings.</stentry>
+        <stentry>Stays until you fix the cause and press <uicontrol>MODE</uicontrol>.</stentry>
+      </strow>
+      <strow id="e07">
+        <stentry>E07</stentry>
+        <stentry>Sensor fault</stentry>
+        <stentry>Calibrate the meter.</stentry>
+        <stentry>Stays until you fix the cause and press <uicontrol>MODE</uicontrol>.</stentry>
+      </strow>
+      <strow id="e08" product="fm300">
+        <stentry>E08</stentry>
+        <stentry>Modbus communication lost</stentry>
+        <stentry>Check the RS-485 wiring.</stentry>
+        <stentry>Stays until you fix the cause and press <uicontrol>MODE</uicontrol>.</stentry>
+      </strow>
+      <strow id="e09">
+        <stentry>E09</stentry>
+        <stentry>High-flow alarm</stentry>
+        <stentry>Reduce the flow or raise the alarm threshold.</stentry>
+        <stentry>Clears by itself when the cause goes away.</stentry>
+      </strow>
+    </simpletable>
+  </refbody>
+</reference>

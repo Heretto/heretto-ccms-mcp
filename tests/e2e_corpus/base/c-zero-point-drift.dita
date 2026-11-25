@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-zero-point-drift">
+  <title>Zero point drift</title>
+  <shortdesc>Over time the meter's zero point can drift, so that the meter shows a flow when the pipe is full and no fluid moves.</shortdesc>
+  <conbody>
+    <p>The <term keyref="zero-point">zero point</term> is the reading the meter treats as no flow. When it drifts, the display shows a small flow rate instead of 0.0 with the pipe full and the flow stopped. Every reading is offset by the same amount, and the totalizer counts volume that didn't flow.</p>
+    <p>Common causes of drift:</p>
+    <ul>
+      <li>Deposits on the sensor, which build up between cleanings.</li>
+      <li>Changes in the fluid temperature since the meter was last zeroed.</li>
+      <li>Poor earthing, which lets electrical noise reach the measurement.</li>
+    </ul>
+    <p>To correct drift, remove its cause and then calibrate the meter again.</p>
+  </conbody>
+</concept>

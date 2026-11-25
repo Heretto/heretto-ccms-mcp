@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-settings-retention">
+  <title>Settings retention</title>
+  <shortdesc>A supercapacitor keeps the settings and the clock for 72 hours when the power is off.</shortdesc>
+  <conbody>
+    <p>The <ph keyref="product-name-fm300"/> backs up its settings with a supercapacitor instead of a battery, so there's no battery to replace.</p>
+    <p>The supercapacitor keeps the settings and the clock for 72 hours without power. If power returns within that time, the meter restarts with its settings unchanged. After that, the settings return to their factory defaults and you must set the clock again.</p>
+    <p>The <term keyref="zero-point">zero point</term>, the <term keyref="totalizer">totalizer</term> and the data log don't depend on the supercapacitor: they're kept in memory that needs no power.</p>
+  </conbody>
+</concept>

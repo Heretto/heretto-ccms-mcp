@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE map PUBLIC "-//OASIS//DTD DITA Map//EN" "map.dtd">
+<map id="fm-quick-start">
+  <title>FlowMeter quick start</title>
+  <mapref href="fm-keys.ditamap"/>
+  <topichead navtitle="Overview">
+    <topicref href="c-product-overview.dita" type="concept"/>
+    <topicref href="c-about-the-front-panel.dita" type="concept"/>
+  </topichead>
+  <topichead navtitle="Installation">
+    <topicref href="c-installation-requirements.dita" type="concept"/>
+    <topicref href="t-unpacking-the-meter.dita" type="task"/>
+    <topicref href="t-installing-the-meter.dita" type="task"/>
+    <topicref href="t-connecting-dc-power.dita" type="task"/>
+    <topicref href="t-commissioning-the-meter.dita" type="task"/>
+  </topichead>
+  <topichead navtitle="Operation">
+    <topicref href="t-navigating-the-menus.dita" type="task"/>
+    <topicref href="t-setting-the-units.dita" type="task"/>
+  </topichead>
+  <topichead navtitle="Calibration and maintenance">
+    <topicref href="t-zeroing-the-meter.dita" type="task"/>
+  </topichead>
+  <topichead navtitle="Troubleshooting">
+    <topicref href="t-clearing-an-error.dita" type="task"/>
+  </topichead>
+  <topichead navtitle="Reference">
+    <topicref href="r-specifications.dita" type="reference"/>
+    <topicref href="r-error-codes.dita" type="reference"/>
+    <topicref href="r-wiring-terminals.dita" type="reference"/>
+  </topichead>
+  <reltable>
+    <relheader><relcolspec type="task"/><relcolspec type="concept"/><relcolspec type="reference"/></relheader>
+    <relrow><relcell><topicref href="t-installing-the-meter.dita" type="task"/></relcell><relcell><topicref href="c-installation-requirements.dita" type="concept"/></relcell><relcell></relcell></relrow>
+    <relrow><relcell><topicref href="t-connecting-dc-power.dita" type="task"/></relcell><relcell></relcell><relcell><topicref href="r-wiring-terminals.dita" type="reference"/></relcell></relrow>
+    <relrow><relcell><topicref href="t-commissioning-the-meter.dita" type="task"/></relcell><relcell><topicref href="c-installation-requirements.dita" type="concept"/></relcell><relcell></relcell></relrow>
+    <relrow><relcell><topicref href="t-zeroing-the-meter.dita" type="task"/></relcell><relcell></relcell><relcell><topicref href="r-specifications.dita" type="reference"/></relcell></relrow>
+    <relrow><relcell><topicref href="t-clearing-an-error.dita" type="task"/></relcell><relcell></relcell><relcell><topicref href="r-error-codes.dita" type="reference"/></relcell></relrow>
+  </reltable>
+</map>

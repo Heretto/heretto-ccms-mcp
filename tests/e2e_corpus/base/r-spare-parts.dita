@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="r-spare-parts">
+  <title>Spare parts</title>
+  <shortdesc>Part numbers for the spare parts you can order from <ph keyref="company-name"/>.</shortdesc>
+  <refbody>
+    <simpletable id="spare-parts" relcolwidth="1* 3*">
+      <sthead>
+        <stentry>Part number</stentry>
+        <stentry>Description</stentry>
+      </sthead>
+      <strow id="fm-sp-001">
+        <stentry>FM-SP-001</stentry>
+        <stentry>Seal kit, DN15–DN25</stentry>
+      </strow>
+      <strow id="fm-sp-002">
+        <stentry>FM-SP-002</stentry>
+        <stentry>Seal kit, DN32–DN50</stentry>
+      </strow>
+      <strow id="fm-sp-003" product="fm300">
+        <stentry>FM-SP-003</stentry>
+        <stentry>Seal kit, DN65–DN100</stentry>
+      </strow>
+      <strow id="fm-sp-004" product="fm200">
+        <stentry>FM-SP-004</stentry>
+        <stentry>Battery, CR123A lithium</stentry>
+      </strow>
+      <strow id="fm-sp-005" product="fm200">
+        <stentry>FM-SP-005</stentry>
+        <stentry>Display module</stentry>
+      </strow>
+      <strow id="fm-sp-006" product="fm300">
+        <stentry>FM-SP-006</stentry>
+        <stentry>Display module with COMM light</stentry>
+      </strow>
+      <strow id="fm-sp-007">
+        <stentry>FM-SP-007</stentry>
+        <stentry>Earth rings, pair, DN15–DN50</stentry>
+      </strow>
+      <strow id="fm-sp-008" product="fm300">
+        <stentry>FM-SP-008</stentry>
+        <stentry>Earth rings, pair, DN65–DN100</stentry>
+      </strow>
+    </simpletable>
+  </refbody>
+</reference>

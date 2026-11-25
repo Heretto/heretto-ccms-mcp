@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="r-battery-specifications">
+  <title>Battery specifications</title>
+  <shortdesc>The battery that keeps the settings and the clock when the meter has no power.</shortdesc>
+  <refbody>
+    <properties id="battery-specifications">
+      <prophead>
+        <proptypehd>Property</proptypehd>
+        <propvaluehd>Value</propvaluehd>
+      </prophead>
+      <property id="battery-type">
+        <proptype>Type</proptype>
+        <propvalue>CR123A</propvalue>
+      </property>
+      <property id="battery-chemistry">
+        <proptype>Chemistry</proptype>
+        <propvalue>Lithium</propvalue>
+      </property>
+      <property id="battery-voltage">
+        <proptype>Voltage</proptype>
+        <propvalue>3 V</propvalue>
+      </property>
+      <property id="battery-life">
+        <proptype>Life</proptype>
+        <propvalue>5 years</propvalue>
+      </property>
+      <property id="battery-part-number">
+        <proptype>Part number</proptype>
+        <propvalue>FM-SP-004</propvalue>
+      </property>
+    </properties>
+  </refbody>
+</reference>

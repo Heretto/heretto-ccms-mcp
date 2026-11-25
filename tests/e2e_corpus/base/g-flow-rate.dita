@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE glossentry PUBLIC "-//OASIS//DTD DITA Glossary Entry//EN" "glossentry.dtd">
+<glossentry id="g-flow-rate">
+  <glossterm>flow rate</glossterm>
+  <glossdef>The volume of fluid passing the meter per unit of time.</glossdef>
+</glossentry>

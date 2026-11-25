@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-using-manual-purge-mode">
+  <title>Using manual purge mode</title>
+  <shortdesc>Use manual purge mode to hold the reading at zero while you purge air from the line, for example when you commission the meter.</shortdesc>
+  <taskbody>
+    <context>
+      <p>While manual purge mode is on, the meter holds the reading at zero instead of measuring the <term keyref="flow-rate">flow rate</term>. A purge lasts 60 seconds.</p>
+    </context>
+    <steps>
+      <step><cmd>Press <uicontrol>MODE</uicontrol> until the display shows <uicontrol>PUR</uicontrol>.</cmd></step>
+      <step><cmd>Hold <uicontrol>UP</uicontrol> for three seconds.</cmd></step>
+      <step><cmd>Wait until the display shows the flow rate again.</cmd></step>
+    </steps>
+    <result>
+      <p>After 60 seconds, manual purge mode ends, the display returns to the flow rate screen and the meter measures the flow rate again.</p>
+    </result>
+  </taskbody>
+</task>

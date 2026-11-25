@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-configuring-the-relay-outputs">
+  <title>Configuring the relay outputs</title>
+  <shortdesc>Assign the high-flow alarm or errors to each relay output, so that the relay switches when that event happens.</shortdesc>
+  <taskbody>
+    <context>
+      <p>The meter has two <term keyref="relay-output">relay outputs</term>. Each relay is always assigned to one event:
+        <uicontrol>High-flow alarm</uicontrol>, or <uicontrol>Error</uicontrol>, which means any active error code. By default,
+        <uicontrol>Relay 1</uicontrol> signals the high-flow alarm and <uicontrol>Relay 2</uicontrol> signals errors.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Hold <uicontrol>MODE</uicontrol> for three seconds to enter the settings menu.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>MODE</uicontrol> until the display shows <uicontrol>Relay 1</uicontrol>.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>UP</uicontrol> or <uicontrol>DOWN</uicontrol> to select <uicontrol>High-flow alarm</uicontrol> or <uicontrol>Error</uicontrol>.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>CAL</uicontrol> to save the assignment.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>MODE</uicontrol> until the display shows <uicontrol>Relay 2</uicontrol>.</cmd>
+      </step>
+      <step>
+        <cmd>Select <uicontrol>High-flow alarm</uicontrol> or <uicontrol>Error</uicontrol>, then press <uicontrol>CAL</uicontrol>.</cmd>
+      </step>
+    </steps>
+    <result>
+      <p>Each relay's contacts close while the event you assigned to it is active.</p>
+    </result>
+  </taskbody>
+</task>

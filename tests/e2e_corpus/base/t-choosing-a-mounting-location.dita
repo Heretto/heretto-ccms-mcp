@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-choosing-a-mounting-location">
+  <title>Choosing a mounting location</title>
+  <shortdesc>Choose a place in the pipe where the meter stays full and the flow is steady, so that it measures accurately.</shortdesc>
+  <taskbody>
+    <context>
+      <p>The meter measures accurately only when the pipe is full and the flow reaching it is steady.
+        Straight runs of pipe before and after the meter are measured in multiples of the
+        <term keyref="nominal-diameter">nominal diameter</term> (DN) of the pipe.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Find a section of pipe with a straight run of at least 10 × DN upstream of the meter.</cmd>
+      </step>
+      <step>
+        <cmd>Check that the pipe runs straight for at least 5 × DN downstream of the meter.</cmd>
+      </step>
+      <step>
+        <cmd>Choose a point where the pipe stays full of fluid, not the highest point in the line.</cmd>
+        <info>
+          <p>Air collects at the highest point of a line and stops the meter measuring.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Keep the meter away from pump outlets.</cmd>
+        <info>
+          <p>The flow at a pump outlet is unsteady and makes the reading fluctuate.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Check that the fluid temperature and pressure at the location are within the meter's limits.</cmd>
+        <info>
+          <ul>
+            <li product="fm200">Operating temperature: 0–60 °C. Maximum pressure: 10 bar.</li>
+            <li product="fm300">Operating temperature: −20–70 °C. Maximum pressure: 16 bar.</li>
+          </ul>
+        </info>
+      </step>
+      <step>
+        <cmd>Leave room around the meter to read the display and reach the terminals.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

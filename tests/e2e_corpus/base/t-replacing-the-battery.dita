@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-replacing-the-battery">
+  <title>Replacing the battery</title>
+  <shortdesc>Replace the backup battery of the <ph keyref="product-name-fm200"/> every 5 years, so that it keeps its settings and clock when the power is off.</shortdesc>
+  <taskbody>
+    <prereq>
+      <p>You need a new CR123A lithium battery.</p>
+      <note conkeyref="warnings/battery"/>
+    </prereq>
+    <steps>
+      <step conkeyref="common-steps/isolate"><cmd/></step>
+      <step><cmd>Open the housing.</cmd></step>
+      <step><cmd>Remove the old battery.</cmd>
+        <info><note conkeyref="warnings/esd"/></info>
+      </step>
+      <step><cmd>Fit the new CR123A battery.</cmd></step>
+      <step><cmd>Close the housing.</cmd></step>
+      <step><cmd>Turn on the power.</cmd></step>
+    </steps>
+    <result>
+      <p>The new battery backs up the settings and the clock whenever the power is off.</p>
+    </result>
+  </taskbody>
+</task>

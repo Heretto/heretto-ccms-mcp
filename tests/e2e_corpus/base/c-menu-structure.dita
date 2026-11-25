@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-menu-structure">
+  <title>Menu structure</title>
+  <shortdesc>The settings menu holds the meter's settings for units, damping, the alarm, the passcode, the clock and the data log.</shortdesc>
+  <conbody>
+    <p>Hold <uicontrol>MODE</uicontrol> for three seconds to enter or leave the settings menu. In the settings menu, <uicontrol>MODE</uicontrol> moves to the next item, <uicontrol>UP</uicontrol> and <uicontrol>DOWN</uicontrol> change the value, and <uicontrol>CAL</uicontrol> saves it. If a passcode is set, the meter asks for it when you enter the settings menu. After 60 seconds without a button press, the display returns to the flow rate screen without saving. The settings menu has these items, in this order:</p>
+    <ul>
+      <li><uicontrol>Units</uicontrol>: the unit for the <term keyref="flow-rate">flow rate</term>, L/min, m³/h or US gal/min.</li>
+      <li><uicontrol>Damping</uicontrol>: the <term keyref="damping">damping</term> time, 0–30 s.</li>
+      <li><uicontrol>Alarm threshold</uicontrol>: the <term keyref="alarm-threshold">alarm threshold</term> for the high-flow alarm.</li>
+      <li><uicontrol>Passcode</uicontrol>: a 4-digit passcode that protects the settings menu and the totalizer reset.</li>
+      <li><uicontrol>Clock</uicontrol>: the date and time the meter uses for the data log.</li>
+      <li><uicontrol>Log interval</uicontrol>: the logging interval, 1–60 min.</li>
+      <li><uicontrol>View log</uicontrol> and <uicontrol>Export log</uicontrol>: read the data log on the display, or copy it to a USB stick.</li>
+      <li product="fm300"><uicontrol>Modbus address</uicontrol> and <uicontrol>Baud rate</uicontrol>: the <term keyref="modbus">Modbus</term> settings.</li>
+      <li product="fm300"><uicontrol>Relay 1</uicontrol> and <uicontrol>Relay 2</uicontrol>: what each <term keyref="relay-output">relay output</term> signals.</li>
+    </ul>
+  </conbody>
+</concept>

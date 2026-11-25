@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE glossentry PUBLIC "-//OASIS//DTD DITA Glossary Entry//EN" "glossentry.dtd">
+<glossentry id="g-empty-pipe-detection">
+  <glossterm>empty pipe detection</glossterm>
+  <glossdef>The check that stops measurement when the pipe isn't full.</glossdef>
+</glossentry>

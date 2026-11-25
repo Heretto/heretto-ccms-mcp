@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-connecting-modbus">
+  <title>Connecting Modbus</title>
+  <shortdesc>Connect the RS-485 line from your controller to terminals 10 and 11, and terminate the line at its far end.</shortdesc>
+  <taskbody>
+    <prereq>
+      <note conkeyref="warnings/electrical"/>
+    </prereq>
+    <context>
+      <p>The meter sends readings to a controller over <term keyref="modbus">Modbus</term> RTU on an RS-485 line.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Open the meter housing.</cmd>
+        <info>
+          <fig>
+            <title>Wiring terminals</title>
+            <image keyref="img-terminals">
+              <alt>The numbered wiring terminals inside the meter housing.</alt>
+            </image>
+          </fig>
+        </info>
+      </step>
+      <step>
+        <cmd>Connect the RS-485 A wire to terminal 10.</cmd>
+      </step>
+      <step>
+        <cmd>Connect the RS-485 B wire to terminal 11.</cmd>
+      </step>
+      <step>
+        <cmd>If the meter is the last device on the line, fit a termination resistor across terminals 10 and 11.</cmd>
+        <info>
+          <p>Fit a termination resistor only at the end of the line.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Close the meter housing.</cmd>
+      </step>
+      <step>
+        <cmd>Turn on the power supply.</cmd>
+      </step>
+    </steps>
+    <result>
+      <p>The meter is wired to the Modbus line.</p>
+    </result>
+  </taskbody>
+</task>

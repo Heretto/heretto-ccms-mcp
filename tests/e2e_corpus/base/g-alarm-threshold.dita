@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE glossentry PUBLIC "-//OASIS//DTD DITA Glossary Entry//EN" "glossentry.dtd">
+<glossentry id="g-alarm-threshold">
+  <glossterm>alarm threshold</glossterm>
+  <glossdef>The <term keyref="flow-rate">flow rate</term> above which the meter shows the high-flow alarm.</glossdef>
+</glossentry>

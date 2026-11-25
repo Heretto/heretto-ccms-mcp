@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE map PUBLIC "-//OASIS//DTD DITA Map//EN" "map.dtd">
+<map id="fm-keys">
+  <title>FlowMeter keys</title>
+  <keydef keys="product-name-fm200"><topicmeta><keywords><keyword>FlowMeter 200</keyword></keywords></topicmeta></keydef>
+  <keydef keys="product-name-fm300"><topicmeta><keywords><keyword>FlowMeter 300</keyword></keywords></topicmeta></keydef>
+  <keydef keys="product-family"><topicmeta><keywords><keyword>FlowMeter</keyword></keywords></topicmeta></keydef>
+  <keydef keys="company-name"><topicmeta><keywords><keyword>Corvane Instruments</keyword></keywords></topicmeta></keydef>
+  <keydef keys="current-firmware"><topicmeta><keywords><keyword>2.3</keyword></keywords></topicmeta></keydef>
+  <keydef keys="support-url" href="https://support.example.com/flowmeter" scope="external" format="html"><topicmeta><linktext>https://support.example.com/flowmeter</linktext></topicmeta></keydef>
+  <keydef keys="warnings" href="w-warnings.dita" processing-role="resource-only"/>
+  <keydef keys="common-steps" href="w-common-steps.dita" processing-role="resource-only"/>
+  <keydef keys="img-front-panel" href="images/front-panel.png" format="png"/>
+  <keydef keys="img-terminals" href="images/terminals.png" format="png"/>
+  <keydef keys="img-flow-arrow" href="images/flow-arrow.png" format="png"/>
+  <keydef keys="flow-rate" href="g-flow-rate.dita" processing-role="resource-only"/>
+  <keydef keys="zero-point" href="g-zero-point.dita" processing-role="resource-only"/>
+  <keydef keys="calibration" href="g-calibration.dita" processing-role="resource-only"/>
+  <keydef keys="totalizer" href="g-totalizer.dita" processing-role="resource-only"/>
+  <keydef keys="alarm-threshold" href="g-alarm-threshold.dita" processing-role="resource-only"/>
+  <keydef keys="turndown-ratio" href="g-turndown-ratio.dita" processing-role="resource-only"/>
+  <keydef keys="damping" href="g-damping.dita" processing-role="resource-only"/>
+  <keydef keys="nominal-diameter" href="g-nominal-diameter.dita" processing-role="resource-only"/>
+  <keydef keys="modbus" href="g-modbus.dita" processing-role="resource-only"/>
+  <keydef keys="relay-output" href="g-relay-output.dita" processing-role="resource-only"/>
+  <keydef keys="empty-pipe-detection" href="g-empty-pipe-detection.dita" processing-role="resource-only"/>
+  <keydef keys="k-factor" href="g-k-factor.dita" processing-role="resource-only"/>
+</map>

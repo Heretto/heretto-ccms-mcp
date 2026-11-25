@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE glossentry PUBLIC "-//OASIS//DTD DITA Glossary Entry//EN" "glossentry.dtd">
+<glossentry id="g-nominal-diameter">
+  <glossterm>nominal diameter</glossterm>
+  <glossdef>The standard size of a pipe, written DN followed by a number.</glossdef>
+</glossentry>

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-exporting-the-data-log">
+  <title>Exporting the data log</title>
+  <shortdesc>Export the data log to a USB stick as a CSV file, to analyze the readings on a computer.</shortdesc>
+  <taskbody>
+    <prereq>
+      <p>You need a USB stick.</p>
+    </prereq>
+    <context>
+      <p>The CSV file has a column each for the timestamp, the <term keyref="flow-rate">flow rate</term>, the total and the status.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Insert the USB stick into the meter's USB port.</cmd>
+      </step>
+      <step>
+        <cmd>Hold <uicontrol>MODE</uicontrol> for three seconds to enter the settings menu.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>MODE</uicontrol> until the display shows <uicontrol>Export log</uicontrol>.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>CAL</uicontrol> to start the export.</cmd>
+      </step>
+      <step>
+        <cmd>Wait until the export finishes, then remove the USB stick.</cmd>
+      </step>
+    </steps>
+    <result>
+      <p>The USB stick holds the data log as a CSV file.</p>
+    </result>
+  </taskbody>
+</task>

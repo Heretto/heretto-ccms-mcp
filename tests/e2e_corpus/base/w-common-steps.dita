@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="w-common-steps">
+  <title>Common steps</title>
+  <shortdesc>Steps reused across the <ph keyref="product-family"/> procedures.</shortdesc>
+  <taskbody>
+    <context>
+      <p>This is a reuse library. Other tasks pull each step in by <codeph>conkeyref</codeph>, so edit a step here to change it everywhere.</p>
+    </context>
+    <steps>
+      <step id="isolate"><cmd>Turn off the power supply and lock it off.</cmd></step>
+      <step id="depressurize"><cmd>Close the upstream and downstream valves, then open the drain valve.</cmd></step>
+      <step id="verify-zero"><cmd>Check that the display shows 0.0 with the pipe full and no flow.</cmd></step>
+    </steps>
+  </taskbody>
+</task>

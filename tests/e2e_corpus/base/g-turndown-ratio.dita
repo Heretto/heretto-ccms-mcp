@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE glossentry PUBLIC "-//OASIS//DTD DITA Glossary Entry//EN" "glossentry.dtd">
+<glossentry id="g-turndown-ratio">
+  <glossterm>turndown ratio</glossterm>
+  <glossdef>The ratio of the maximum to the minimum measurable <term keyref="flow-rate">flow rate</term>.</glossdef>
+</glossentry>

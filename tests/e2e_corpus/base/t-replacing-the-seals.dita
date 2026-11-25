@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-replacing-the-seals">
+  <title>Replacing the seals</title>
+  <shortdesc>Replace the flange seals every 24 months and tighten the flange bolts to the torque for the pipe size.</shortdesc>
+  <taskbody>
+    <prereq>
+      <p>You need a seal kit and a torque wrench.</p>
+      <note conkeyref="warnings/pressure"/>
+    </prereq>
+    <steps>
+      <step conkeyref="common-steps/isolate"><cmd/></step>
+      <step conkeyref="common-steps/depressurize"><cmd/></step>
+      <step><cmd>Remove the flange bolts and take the meter out of the pipe.</cmd></step>
+      <step><cmd>Remove the old seals from both flanges.</cmd></step>
+      <step><cmd>Fit the new seals from the seal kit.</cmd></step>
+      <step><cmd>Refit the meter with the flow direction arrow pointing the way the fluid flows.</cmd></step>
+      <step><cmd>Tighten the flange bolts to the torque for the pipe size.</cmd>
+        <info>
+          <simpletable id="seal-torque">
+            <sthead><stentry>Pipe size</stentry><stentry>Torque</stentry></sthead>
+            <strow><stentry>DN15–DN25</stentry><stentry>25 N·m</stentry></strow>
+            <strow><stentry>DN32–DN50</stentry><stentry>45 N·m</stentry></strow>
+            <strow product="fm300"><stentry>DN65–DN100</stentry><stentry>80 N·m</stentry></strow>
+          </simpletable>
+        </info>
+      </step>
+      <step><cmd>Close the drain valve, then open the upstream and downstream valves.</cmd></step>
+      <step><cmd>Check the flanges for leaks.</cmd></step>
+    </steps>
+    <result>
+      <p>The meter is back in service with new seals.</p>
+    </result>
+  </taskbody>
+</task>

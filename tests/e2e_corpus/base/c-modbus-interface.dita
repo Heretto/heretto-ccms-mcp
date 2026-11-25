@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-modbus-interface">
+  <title>Modbus interface</title>
+  <shortdesc>The <ph keyref="product-name-fm300"/> sends its readings to a controller over Modbus RTU on an RS-485 line.</shortdesc>
+  <conbody>
+    <p>The meter uses <term keyref="modbus">Modbus</term> in RTU mode over RS-485. RS-485 A connects to terminal 10 and RS-485 B to terminal 11.</p>
+    <p>Each meter on the line needs its own address, from 1 to 247. The default address is 1. The baud rate can be 9600, 19200 or 38400, and the default is 19200. The 38400 baud rate was added in firmware 2.3.</p>
+    <p>A controller can read the <term keyref="flow-rate">flow rate</term>, the total and a status word, and can write the <term keyref="alarm-threshold">alarm threshold</term>. The <uicontrol>COMM</uicontrol> light flashes when Modbus messages arrive. If communication is lost, the light turns off and the display shows error E08, which stays until you fix the cause and press <uicontrol>MODE</uicontrol>.</p>
+  </conbody>
+</concept>

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-grounding-the-meter">
+  <title>Grounding the meter</title>
+  <shortdesc>Connect the meter to protective earth at terminal 3, and fit earth rings when the pipe is plastic.</shortdesc>
+  <taskbody>
+    <prereq>
+      <note conkeyref="warnings/electrical"/>
+    </prereq>
+    <context>
+      <p>The meter needs a good earth to measure accurately. A plastic pipe doesn't carry earth, so the
+        meter needs earth rings between its flanges and the pipe flanges.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Open the meter housing.</cmd>
+      </step>
+      <step>
+        <cmd>Connect the earth wire to terminal 3.</cmd>
+      </step>
+      <step>
+        <cmd>Connect the other end of the earth wire to the plant's protective earth.</cmd>
+      </step>
+      <step>
+        <cmd>If the pipe is plastic, fit an earth ring between each meter flange and pipe flange.</cmd>
+      </step>
+      <step>
+        <cmd>If you fitted earth rings, connect them to terminal 3.</cmd>
+      </step>
+      <step>
+        <cmd>Close the meter housing.</cmd>
+      </step>
+    </steps>
+    <result>
+      <p>The meter is connected to protective earth.</p>
+    </result>
+  </taskbody>
+</task>

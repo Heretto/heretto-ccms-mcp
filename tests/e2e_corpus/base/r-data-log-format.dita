@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="r-data-log-format">
+  <title>Data log format</title>
+  <shortdesc>The columns of the CSV file the meter writes when you export the data log over USB.</shortdesc>
+  <refbody>
+    <section>
+      <p>The file is comma-separated. The first row holds the column names, and each further row holds one reading, taken at the data log interval.</p>
+    </section>
+    <simpletable id="data-log-columns" relcolwidth="1* 3* 2*">
+      <sthead>
+        <stentry>Column</stentry>
+        <stentry>Content</stentry>
+        <stentry>Example</stentry>
+      </sthead>
+      <strow id="column-timestamp">
+        <stentry>timestamp</stentry>
+        <stentry>Date and time of the reading, ISO 8601</stentry>
+        <stentry>2026-03-14T08:05:00</stentry>
+      </strow>
+      <strow id="column-flow-rate">
+        <stentry>flow_rate</stentry>
+        <stentry><term keyref="flow-rate">Flow rate</term>, in the unit set on the meter</stentry>
+        <stentry>42.5</stentry>
+      </strow>
+      <strow id="column-total">
+        <stentry>total</stentry>
+        <stentry><term keyref="totalizer">Totalizer</term> value, in litres</stentry>
+        <stentry>15230.0</stentry>
+      </strow>
+      <strow id="column-status">
+        <stentry>status</stentry>
+        <stentry>OK, or the active error code</stentry>
+        <stentry>E02</stentry>
+      </strow>
+    </simpletable>
+    <section>
+      <title>Example</title>
+      <codeblock>timestamp,flow_rate,total,status
+2026-03-14T08:05:00,42.5,15230.0,OK
+2026-03-14T08:10:00,0.0,15442.5,E02</codeblock>
+    </section>
+  </refbody>
+</reference>

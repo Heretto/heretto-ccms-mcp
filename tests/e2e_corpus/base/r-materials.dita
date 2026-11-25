@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="r-materials">
+  <title>Materials and chemical compatibility</title>
+  <shortdesc>The materials the meter is made of, and the fluids it can measure without damage.</shortdesc>
+  <refbody>
+    <simpletable id="materials" relcolwidth="1* 2* 1*">
+      <sthead>
+        <stentry>Part</stentry>
+        <stentry>Material</stentry>
+        <stentry>In contact with the fluid</stentry>
+      </sthead>
+      <strow id="material-body">
+        <stentry>Body</stentry>
+        <stentry>Stainless steel 316L</stentry>
+        <stentry>No</stentry>
+      </strow>
+      <strow id="material-liner">
+        <stentry>Liner</stentry>
+        <stentry>PTFE</stentry>
+        <stentry>Yes</stentry>
+      </strow>
+      <strow id="material-electrodes">
+        <stentry>Electrodes</stentry>
+        <stentry>Hastelloy C</stentry>
+        <stentry>Yes</stentry>
+      </strow>
+    </simpletable>
+    <simpletable id="chemical-compatibility" relcolwidth="1* 2*">
+      <sthead>
+        <stentry>Fluid</stentry>
+        <stentry>Compatibility</stentry>
+      </sthead>
+      <strow id="fluid-water">
+        <stentry>Water and wastewater</stentry>
+        <stentry>Suitable</stentry>
+      </strow>
+      <strow id="fluid-acids-alkalis">
+        <stentry>Dilute acids and alkalis</stentry>
+        <stentry>Suitable</stentry>
+      </strow>
+      <strow id="fluid-oils-solvents">
+        <stentry>Oils, hydrocarbons and solvents</stentry>
+        <stentry>Not suitable: the fluid must conduct electricity</stentry>
+      </strow>
+    </simpletable>
+  </refbody>
+</reference>

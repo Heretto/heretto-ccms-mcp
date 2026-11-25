@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-firmware-updates">
+  <title>Firmware updates</title>
+  <shortdesc>You update the meter's firmware from a USB stick; the meter keeps its settings through the update.</shortdesc>
+  <conbody>
+    <p>The firmware runs the meter's measurement, display and settings menu. The current firmware version is <ph keyref="current-firmware"/>. New versions add features and fix problems; the release notes list the changes in each version.</p>
+    <p>You copy the firmware file to a USB stick and load it through the meter's USB port. The meter keeps its settings, so you don't need to set it up again afterwards.</p>
+  </conbody>
+</concept>

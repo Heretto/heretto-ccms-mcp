@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-clearing-an-error">
+  <title>Clearing an error</title>
+  <shortdesc>When the meter shows an error code that stays after you fix its cause, clear the code from the display.</shortdesc>
+  <taskbody>
+    <context>
+      <p>The meter shows an error as a code on the display, such as E06, and turns on the <uicontrol>ALARM</uicontrol> light. Errors E01 to E05 and E09 clear themselves when their cause goes away. Errors E06 and E07<ph product="fm300">, and E08,</ph> stay until you fix the cause and press <uicontrol>MODE</uicontrol>.</p>
+    </context>
+    <steps>
+      <step><cmd>Read the error code on the display.</cmd></step>
+      <step><cmd>Look up the code in the error codes table.</cmd>
+        <info><p>The table gives the meaning of each code and the action that fixes it. For example, E07 means a sensor fault, and the action is to calibrate the meter.</p></info>
+      </step>
+      <step><cmd>Carry out the action the table gives for the code.</cmd></step>
+      <step><cmd>Press <uicontrol>MODE</uicontrol> to clear the error.</cmd></step>
+    </steps>
+    <result>
+      <p>The error code clears from the display and the <uicontrol>ALARM</uicontrol> light turns off, unless another error is active.</p>
+    </result>
+  </taskbody>
+</task>

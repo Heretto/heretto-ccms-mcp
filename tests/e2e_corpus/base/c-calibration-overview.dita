@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-calibration-overview">
+  <title>Calibration</title>
+  <shortdesc>Zero calibration sets the point the meter treats as no flow; accuracy verification checks the reading against a known volume.</shortdesc>
+  <conbody>
+    <p><term keyref="calibration">Calibration</term> sets the <term keyref="zero-point">zero point</term>, so that the meter reads 0.0 with the pipe full and no flow. You start it from the front panel with the <uicontrol>CAL</uicontrol> button.</p>
+    <p>Accuracy verification is a separate check. You compare the volume the meter measures with a reference volume. The result must be within the meter's accuracy: <ph product="fm200">±0.5%</ph><ph product="fm300">±0.3%</ph>.</p>
+    <p>Calibrate the meter after you install it, when the display shows error E07, and when the reading isn't 0.0 with no flow. Verify the accuracy every 12 months.</p>
+  </conbody>
+</concept>

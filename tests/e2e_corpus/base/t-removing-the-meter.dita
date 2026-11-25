@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-removing-the-meter">
+  <title>Removing the meter</title>
+  <shortdesc>Isolate and depressurize the meter, then unbolt it and lift it out of the pipe.</shortdesc>
+  <taskbody>
+    <prereq>
+      <note conkeyref="warnings/pressure"/>
+    </prereq>
+    <steps>
+      <step conkeyref="common-steps/isolate"><cmd/></step>
+      <step conkeyref="common-steps/depressurize"><cmd/></step>
+      <step><cmd>Disconnect the cables from the terminals.</cmd></step>
+      <step><cmd>Support the meter and remove the flange bolts.</cmd>
+        <info><note conkeyref="warnings/lifting"/></info>
+      </step>
+      <step><cmd>Lift the meter out of the pipe.</cmd></step>
+    </steps>
+    <result>
+      <p>The meter is out of the pipe and disconnected from power.</p>
+    </result>
+  </taskbody>
+</task>

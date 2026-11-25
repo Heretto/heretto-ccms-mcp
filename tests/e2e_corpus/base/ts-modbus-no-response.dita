@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE troubleshooting PUBLIC "-//OASIS//DTD DITA Troubleshooting//EN" "troubleshooting.dtd">
+<troubleshooting id="ts-modbus-no-response">
+  <title>Modbus doesn't respond</title>
+  <shortdesc>What to check when the controller gets no answer from the meter over <term keyref="modbus">Modbus</term>.</shortdesc>
+  <troublebody>
+    <condition>
+      <p>The controller gets no response from the meter, or the display shows error E08 (Modbus communication lost). E08 stays on the display until you fix the cause and press <uicontrol>MODE</uicontrol>.</p>
+    </condition>
+    <troubleSolution id="settings-mismatch">
+      <cause>
+        <p>The address or baud rate set on the meter doesn't match the controller.</p>
+      </cause>
+      <remedy>
+        <steps>
+          <step><cmd>Check that the Modbus address on the meter matches the address the controller polls.</cmd><info><p>The range is 1–247 and the default is 1.</p></info></step>
+          <step><cmd>Check that the baud rate on the meter matches the controller.</cmd><info><p>The meter supports 9600, 19200 and 38400; the default is 19200.</p></info></step>
+          <step><cmd>Check that the controller uses Modbus RTU.</cmd></step>
+        </steps>
+      </remedy>
+    </troubleSolution>
+    <troubleSolution id="a-b-swapped">
+      <cause>
+        <p>The RS-485 A and B wires are swapped.</p>
+      </cause>
+      <remedy>
+        <steps>
+          <step conkeyref="common-steps/isolate"><cmd/></step>
+          <step><cmd>Connect the A wire to terminal 10 and the B wire to terminal 11.</cmd></step>
+          <step><cmd>Turn on the power supply.</cmd></step>
+        </steps>
+      </remedy>
+    </troubleSolution>
+    <troubleSolution id="no-termination">
+      <cause>
+        <p>The RS-485 line has no termination resistor, so signals reflect on the line.</p>
+      </cause>
+      <remedy>
+        <steps-informal>
+          <p>Fit a termination resistor at the end of the RS-485 line.</p>
+        </steps-informal>
+      </remedy>
+    </troubleSolution>
+  </troublebody>
+</troubleshooting>

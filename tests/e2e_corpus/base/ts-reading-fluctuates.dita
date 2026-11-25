@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE troubleshooting PUBLIC "-//OASIS//DTD DITA Troubleshooting//EN" "troubleshooting.dtd">
+<troubleshooting id="ts-reading-fluctuates">
+  <title>The reading fluctuates</title>
+  <shortdesc>What to check when the flow reading jumps or drifts although the flow in the pipe is steady.</shortdesc>
+  <troublebody>
+    <condition>
+      <p>The <term keyref="flow-rate">flow rate</term> on the display changes from second to second while the flow is steady.</p>
+    </condition>
+    <troubleSolution id="poor-earthing">
+      <cause>
+        <p>The meter is poorly earthed, so electrical noise reaches the sensor.</p>
+      </cause>
+      <remedy>
+        <steps>
+          <step><cmd>Measure the resistance between terminal 3 and the pipe.</cmd><info><p>It must be below 1 Ω.</p></info></step>
+          <step><cmd>If the resistance is higher, tighten or replace the earth wire on terminal 3.</cmd></step>
+          <step><cmd>On a plastic pipe, check that earth rings are fitted on both sides of the meter.</cmd></step>
+        </steps>
+      </remedy>
+    </troubleSolution>
+    <troubleSolution id="short-straight-run">
+      <cause>
+        <p>The straight pipe before or after the meter is too short, so the flow reaching the sensor is disturbed.</p>
+      </cause>
+      <remedy>
+        <steps-informal>
+          <p>Move the meter so that it has a straight run of at least 10 × DN upstream and 5 × DN downstream, where DN is the <term keyref="nominal-diameter">nominal diameter</term>.</p>
+        </steps-informal>
+      </remedy>
+    </troubleSolution>
+    <troubleSolution id="damping-too-low">
+      <cause>
+        <p>The <term keyref="damping">damping</term> is set too low to steady the reading. The range is 0–30 s and the default is 2 s.</p>
+      </cause>
+      <remedy>
+        <steps-informal>
+          <p>Increase the damping a few seconds at a time until the reading is steady.</p>
+        </steps-informal>
+      </remedy>
+    </troubleSolution>
+  </troublebody>
+</troubleshooting>

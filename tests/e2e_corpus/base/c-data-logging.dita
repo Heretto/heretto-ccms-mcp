@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-data-logging">
+  <title>Data logging</title>
+  <shortdesc>The meter records its readings at a set interval, and you can export the log to a USB stick.</shortdesc>
+  <conbody>
+    <p>The data log records the <term keyref="flow-rate">flow rate</term>, the total and the meter's status at a regular interval. You set the interval, from 1 to 60 min, with <uicontrol>Log interval</uicontrol> in the settings menu. The default is 5 min.</p>
+    <p>At the default interval, the log holds 90 days of readings. A longer interval covers a longer period.</p>
+    <p>You can read the log on the display. Since firmware 2.2, you can also export it over USB as a CSV file, to analyze it on a computer.</p>
+  </conbody>
+</concept>

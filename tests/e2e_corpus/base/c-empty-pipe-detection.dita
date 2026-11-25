@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-empty-pipe-detection">
+  <title>Empty pipe detection</title>
+  <shortdesc>When the pipe isn't full, the meter stops measuring and shows error E02 instead of a wrong reading.</shortdesc>
+  <conbody>
+    <p>The meter can measure only when the fluid fills the pipe and covers the sensor. Air in the pipe would make the reading wrong.</p>
+    <p><term keyref="empty-pipe-detection">Empty pipe detection</term> checks for this all the time. When the pipe isn't full, the meter stops measuring and the display shows error E02 (air in pipe). When the pipe is full again, for example after you bleed it, error E02 clears by itself.</p>
+  </conbody>
+</concept>

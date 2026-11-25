@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-setting-a-passcode">
+  <title>Setting a passcode</title>
+  <shortdesc>Set a 4-digit passcode to stop unauthorized people from changing the settings or resetting the totalizer.</shortdesc>
+  <taskbody>
+    <context>
+      <p>The meter has no passcode when it leaves the factory. Once you set one, the meter asks for it when you enter the
+        settings menu and when you reset the <term keyref="totalizer">totalizer</term>. Zero calibration isn't protected.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Hold <uicontrol>MODE</uicontrol> for three seconds to enter the settings menu.</cmd>
+        <info>
+          <p>If a passcode is already set, enter it when the meter asks for it.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>MODE</uicontrol> until the display shows <uicontrol>Passcode</uicontrol>.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>UP</uicontrol> or <uicontrol>DOWN</uicontrol> to set the 4-digit passcode.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>CAL</uicontrol> to save it.</cmd>
+      </step>
+    </steps>
+    <result>
+      <p>The passcode is set. 5 wrong attempts lock the settings menu and the totalizer reset for 10 minutes. To remove the passcode, set it to 0000. Resetting the meter to factory settings also removes the passcode.</p>
+    </result>
+  </taskbody>
+</task>

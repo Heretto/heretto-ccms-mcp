@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-battery-backup">
+  <title>Battery backup</title>
+  <shortdesc>A CR123A lithium battery keeps the settings and the clock when the power is off.</shortdesc>
+  <conbody>
+    <p>When the supply is off, the battery keeps the meter's settings and its clock, so the meter restarts with its settings unchanged.</p>
+    <p>The <term keyref="zero-point">zero point</term>, the <term keyref="totalizer">totalizer</term> and the data log don't depend on the battery: they're kept in memory that needs no power.</p>
+    <p>The battery has a 5-year life. Replace it every 5 years.</p>
+  </conbody>
+</concept>

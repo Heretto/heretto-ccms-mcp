@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE glossentry PUBLIC "-//OASIS//DTD DITA Glossary Entry//EN" "glossentry.dtd">
+<glossentry id="g-modbus">
+  <glossterm>Modbus</glossterm>
+  <glossdef>A serial protocol the <ph keyref="product-name-fm300"/> uses to send readings to a controller.</glossdef>
+</glossentry>

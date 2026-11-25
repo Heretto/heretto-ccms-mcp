@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE glossentry PUBLIC "-//OASIS//DTD DITA Glossary Entry//EN" "glossentry.dtd">
+<glossentry id="g-calibration">
+  <glossterm>calibration</glossterm>
+  <glossdef>Setting the <term keyref="zero-point">zero point</term> so the meter reads 0.0 with no flow.</glossdef>
+</glossentry>

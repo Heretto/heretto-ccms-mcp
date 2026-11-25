@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-setting-the-units">
+  <title>Setting the units</title>
+  <shortdesc>Choose the unit the meter shows the flow rate in: L/min, m³/h or US gal/min.</shortdesc>
+  <taskbody>
+    <context>
+      <p>The meter shows the <term keyref="flow-rate">flow rate</term> in L/min by default.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Hold <uicontrol>MODE</uicontrol> for three seconds to enter the settings menu.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>MODE</uicontrol> until the display shows <uicontrol>Units</uicontrol>.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>UP</uicontrol> or <uicontrol>DOWN</uicontrol> to select <uicontrol>L/min</uicontrol>, <uicontrol>m³/h</uicontrol> or <uicontrol>US gal/min</uicontrol>.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>CAL</uicontrol> to save the unit.</cmd>
+      </step>
+    </steps>
+    <result>
+      <p>The display shows the flow rate in the unit you selected.</p>
+    </result>
+  </taskbody>
+</task>

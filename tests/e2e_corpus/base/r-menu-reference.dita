@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="r-menu-reference">
+  <title>Menu reference</title>
+  <shortdesc>The items in the settings menu, in order, the values you can set for each and the factory default.</shortdesc>
+  <refbody>
+    <simpletable id="menu-items" relcolwidth="3* 4* 3*">
+      <sthead>
+        <stentry>Menu item</stentry>
+        <stentry>Values</stentry>
+        <stentry>Default</stentry>
+      </sthead>
+      <strow id="menu-units">
+        <stentry><uicontrol>Units</uicontrol></stentry>
+        <stentry>L/min, m³/h or US gal/min</stentry>
+        <stentry>L/min</stentry>
+      </strow>
+      <strow id="menu-damping">
+        <stentry><uicontrol>Damping</uicontrol></stentry>
+        <stentry><term keyref="damping">Damping</term> time, 0–30 s</stentry>
+        <stentry>2 s</stentry>
+      </strow>
+      <strow id="menu-alarm-threshold">
+        <stentry><uicontrol>Alarm threshold</uicontrol></stentry>
+        <stentry><term keyref="alarm-threshold">Alarm threshold</term> from <ph product="fm200">1 L/min</ph><ph product="fm300">2 L/min</ph> up to the model's maximum flow rate</stentry>
+        <stentry><ph product="fm200">150 L/min</ph><ph product="fm300">300 L/min</ph></stentry>
+      </strow>
+      <strow id="menu-passcode">
+        <stentry><uicontrol>Passcode</uicontrol></stentry>
+        <stentry>4 digits; 0000 removes the passcode; 5 wrong attempts lock the settings menu and the totalizer reset for 10 minutes</stentry>
+        <stentry>None</stentry>
+      </strow>
+      <strow id="menu-clock">
+        <stentry><uicontrol>Clock</uicontrol></stentry>
+        <stentry>Date and time</stentry>
+        <stentry>None</stentry>
+      </strow>
+      <strow id="menu-data-log">
+        <stentry><uicontrol>Log interval</uicontrol></stentry>
+        <stentry>1–60 min</stentry>
+        <stentry>5 min</stentry>
+      </strow>
+      <strow id="menu-view-log">
+        <stentry><uicontrol>View log</uicontrol></stentry>
+        <stentry>Shows the logged readings on the display</stentry>
+        <stentry>None</stentry>
+      </strow>
+      <strow id="menu-export-log">
+        <stentry><uicontrol>Export log</uicontrol></stentry>
+        <stentry>Copies the data log to a USB stick as a CSV file</stentry>
+        <stentry>None</stentry>
+      </strow>
+      <strow id="menu-modbus-address" product="fm300">
+        <stentry><uicontrol>Modbus address</uicontrol></stentry>
+        <stentry><term keyref="modbus">Modbus</term> address, 1–247</stentry>
+        <stentry>1</stentry>
+      </strow>
+      <strow id="menu-modbus-baud" product="fm300">
+        <stentry><uicontrol>Baud rate</uicontrol></stentry>
+        <stentry>9600, 19200 or 38400</stentry>
+        <stentry>19200</stentry>
+      </strow>
+      <strow id="menu-relay-1" product="fm300">
+        <stentry><uicontrol>Relay 1</uicontrol></stentry>
+        <stentry>What the <term keyref="relay-output">relay output</term> signals: High-flow alarm or Error</stentry>
+        <stentry>High-flow alarm</stentry>
+      </strow>
+      <strow id="menu-relay-2" product="fm300">
+        <stentry><uicontrol>Relay 2</uicontrol></stentry>
+        <stentry>High-flow alarm or Error</stentry>
+        <stentry>Error</stentry>
+      </strow>
+    </simpletable>
+  </refbody>
+</reference>

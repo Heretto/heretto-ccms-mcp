@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-zeroing-the-meter">
+  <title>Zeroing the meter</title>
+  <shortdesc>Zero the meter after you install it, so that it reads zero when the pipe is full and nothing flows.</shortdesc>
+  <taskbody>
+    <prereq>
+      <p>The meter is installed and the pipe is full of fluid.</p>
+    </prereq>
+    <context>
+      <p>Zeroing sets the <term keyref="zero-point">zero point</term>: the reading the meter treats as no flow. Do it after installation, before you rely on the readings.</p>
+    </context>
+    <steps>
+      <step><cmd>Close the downstream valve so that the pipe is full and the flow stops.</cmd></step>
+      <step><cmd>Hold <uicontrol>CAL</uicontrol> for five seconds.</cmd></step>
+      <step><cmd>Wait until the <uicontrol>ZERO</uicontrol> light turns on.</cmd></step>
+      <step><cmd>Press <uicontrol>MODE</uicontrol> to save the zero point.</cmd></step>
+    </steps>
+    <result>
+      <p>The meter saves the zero point. Open the downstream valve to start measuring.</p>
+    </result>
+  </taskbody>
+</task>

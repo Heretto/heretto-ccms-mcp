@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-relay-outputs">
+  <title>Relay outputs</title>
+  <shortdesc>The <ph keyref="product-name-fm300"/> has two relay outputs that close while the high-flow alarm or an error is active.</shortdesc>
+  <conbody>
+    <p>Each <term keyref="relay-output">relay output</term> is a normally open contact. Relay 1 uses terminals 6 and 7, and relay 2 uses terminals 8 and 9.</p>
+    <p>Each relay is rated for 30 V DC and 1 A, resistive load.</p>
+    <p>Each relay is always assigned to one event: <uicontrol>High-flow alarm</uicontrol>, or <uicontrol>Error</uicontrol>, which means any active error code. By default, <uicontrol>Relay 1</uicontrol> signals the high-flow alarm and <uicontrol>Relay 2</uicontrol> signals errors. The contacts close while the assigned event is active, so that a controller or another device can respond.</p>
+  </conbody>
+</concept>

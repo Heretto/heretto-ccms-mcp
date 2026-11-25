@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="r-maintenance-intervals">
+  <title>Maintenance intervals</title>
+  <shortdesc>How often to carry out each routine maintenance task.</shortdesc>
+  <refbody>
+    <simpletable id="maintenance-intervals" relcolwidth="3* 2*">
+      <sthead>
+        <stentry>Task</stentry>
+        <stentry>Interval</stentry>
+      </sthead>
+      <strow id="interval-clean-sensor">
+        <stentry>Clean the sensor</stentry>
+        <stentry>Every 12 months</stentry>
+      </strow>
+      <strow id="interval-verify-accuracy">
+        <stentry>Verify the accuracy</stentry>
+        <stentry>Every 12 months</stentry>
+      </strow>
+      <strow id="interval-replace-seals">
+        <stentry>Replace the seals</stentry>
+        <stentry>Every 24 months</stentry>
+      </strow>
+      <strow id="interval-replace-battery" product="fm200">
+        <stentry>Replace the battery</stentry>
+        <stentry>Every 5 years</stentry>
+      </strow>
+    </simpletable>
+  </refbody>
+</reference>

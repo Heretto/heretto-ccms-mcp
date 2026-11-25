@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-manual-purge-mode">
+  <title>Manual purge mode</title>
+  <shortdesc>Manual purge mode holds the reading at zero while you purge air from the line, so that the air doesn't cause false readings.</shortdesc>
+  <conbody>
+    <p>When you fill a new or drained line, air flows through the meter with the fluid. Without purge mode, the meter would show error E02 and the reading would jump while the air passes.</p>
+    <p>You start a purge from the <uicontrol>PUR</uicontrol> screen. During the purge, the meter holds the reading at zero. The purge lasts 60 seconds; then the display returns to the <term keyref="flow-rate">flow rate</term> screen.</p>
+    <p>You use manual purge mode when you commission the meter and when you bleed the pipe.</p>
+  </conbody>
+</concept>

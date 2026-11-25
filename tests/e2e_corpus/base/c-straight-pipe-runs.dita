@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-straight-pipe-runs">
+  <title>Straight pipe runs</title>
+  <shortdesc>The meter needs straight pipe before and after it, so that the fluid reaches the sensor with an even flow profile.</shortdesc>
+  <conbody>
+    <p>Bends, valves, pumps and changes in pipe size disturb the flow. If the disturbed flow reaches the sensor, the meter can't measure the <term keyref="flow-rate">flow rate</term> accurately, and the reading can fluctuate.</p>
+    <p>A straight run lets the flow settle. Its length is given as a multiple of the pipe's <term keyref="nominal-diameter">nominal diameter</term> (DN):</p>
+    <ul>
+      <li id="upstream">Upstream of the meter: at least 10 × DN of straight pipe.</li>
+      <li id="downstream">Downstream of the meter: at least 5 × DN of straight pipe.</li>
+    </ul>
+  </conbody>
+</concept>

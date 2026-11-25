@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-checking-the-grounding">
+  <title>Checking the grounding</title>
+  <shortdesc>Measure the resistance between the meter's earth terminal and the pipe to confirm that the meter is earthed correctly.</shortdesc>
+  <taskbody>
+    <prereq>
+      <note conkeyref="warnings/electrical"/>
+      <p>You need a multimeter that can measure resistance below 1 Ω.</p>
+    </prereq>
+    <steps>
+      <step conkeyref="common-steps/isolate"><cmd/></step>
+      <step><cmd>Set the multimeter to measure resistance.</cmd></step>
+      <step><cmd>Connect one probe to terminal 3 (protective earth).</cmd></step>
+      <step><cmd>Connect the other probe to bare metal on the pipe.</cmd></step>
+      <step><cmd>Read the resistance on the multimeter.</cmd>
+        <stepresult><p>The earthing is good if the resistance is below 1 Ω.</p></stepresult>
+      </step>
+    </steps>
+    <postreq>
+      <p>If the resistance is 1 Ω or more, check the earth wire to terminal 3 and, on plastic pipe, the earth rings.</p>
+    </postreq>
+  </taskbody>
+</task>

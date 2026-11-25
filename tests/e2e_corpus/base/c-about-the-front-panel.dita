@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-about-the-front-panel">
+  <title>About the front panel</title>
+  <shortdesc>The front panel has four buttons for reading and setting the meter, and lights that show its state.</shortdesc>
+  <conbody>
+    <p>You read the meter on the display and operate it with the four buttons below it. The lights show the meter's state at a glance.</p>
+    <fig id="fig-front-panel">
+      <title>The front panel</title>
+      <image keyref="img-front-panel"><alt>The meter's front panel, with the display, the MODE, CAL, UP and DOWN buttons, and the status lights.</alt></image>
+    </fig>
+    <ul>
+      <li><uicontrol>MODE</uicontrol>: press it to move to the next screen, or hold it for three seconds to enter or leave the settings menu. In the settings menu, press it to move to the next item. It also saves the <term keyref="zero-point">zero point</term> while the <uicontrol>ZERO</uicontrol> light is on, and clears a latched error once you've fixed its cause.</li>
+      <li><uicontrol>CAL</uicontrol>: in the settings menu, it saves the value shown. Hold it for five seconds on the flow rate screen to start a zero <term keyref="calibration">calibration</term>.</li>
+      <li><uicontrol>UP</uicontrol>: in the settings menu, it increases the value. On the <uicontrol>PUR</uicontrol> screen, hold it for three seconds to start a purge.</li>
+      <li><uicontrol>DOWN</uicontrol>: in the settings menu, it decreases the value.</li>
+      <li><uicontrol>CAL</uicontrol> and <uicontrol>UP</uicontrol> together: hold them for three seconds to run the self-test. The display shows <uicontrol>PASS</uicontrol> or an error code.</li>
+      <li><uicontrol>DOWN</uicontrol> and <uicontrol>MODE</uicontrol> together: hold them for three seconds on the total screen to reset the <term keyref="totalizer">totalizer</term>.</li>
+      <li><uicontrol>UP</uicontrol> at power-on: hold it while you turn on the power to start a firmware update from the USB stick. The display shows <uicontrol>UPd</uicontrol>.</li>
+      <li><uicontrol>MODE</uicontrol> and <uicontrol>CAL</uicontrol> at power-on: hold them while you turn on the power to reset to factory settings. The display shows <uicontrol>rSt</uicontrol>.</li>
+      <li>The <uicontrol>ZERO</uicontrol> light is on when a new zero point is ready to save, and turns off once it's saved.</li>
+      <li>The <uicontrol>ALARM</uicontrol> light is on while any error is active, including the high-flow alarm E09.</li>
+      <li product="fm300">The <uicontrol>COMM</uicontrol> light, on the <ph keyref="product-name-fm300"/> only, flashes when <term keyref="modbus">Modbus</term> messages arrive, and is off when communication is lost (E08).</li>
+    </ul>
+  </conbody>
+</concept>

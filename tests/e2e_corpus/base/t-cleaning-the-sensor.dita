@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-cleaning-the-sensor">
+  <title>Cleaning the sensor</title>
+  <shortdesc>Clean the sensor every 12 months with water and a soft brush, to remove deposits that affect the reading.</shortdesc>
+  <taskbody>
+    <prereq>
+      <p>You need clean water and a soft brush.</p>
+      <note conkeyref="warnings/pressure"/>
+    </prereq>
+    <steps>
+      <step conkeyref="common-steps/isolate"><cmd/></step>
+      <step conkeyref="common-steps/depressurize"><cmd/></step>
+      <step><cmd>Remove the meter from the pipe.</cmd>
+        <info><note conkeyref="warnings/hot-fluid"/></info>
+      </step>
+      <step><cmd>Clean the sensor with water and a soft brush.</cmd>
+        <info><note conkeyref="warnings/chemicals"/></info>
+      </step>
+      <step><cmd>Refit the meter in the pipe with the flow direction arrow pointing the way the fluid flows.</cmd></step>
+      <step><cmd>Close the drain valve, then open the upstream and downstream valves.</cmd></step>
+    </steps>
+    <result>
+      <p>The meter is back in the pipe with a clean sensor and is ready to measure.</p>
+    </result>
+  </taskbody>
+</task>

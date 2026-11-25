@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-setting-the-damping">
+  <title>Setting the damping</title>
+  <shortdesc>Set the damping time to steady a reading that fluctuates.</shortdesc>
+  <taskbody>
+    <context>
+      <p><term keyref="damping">Damping</term> averages the reading over a set time. You can set it from 0–30 s. The default is 2 s.
+        A longer time gives a steadier reading that responds more slowly to changes in flow.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Hold <uicontrol>MODE</uicontrol> for three seconds to enter the settings menu.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>MODE</uicontrol> until the display shows <uicontrol>Damping</uicontrol>.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>UP</uicontrol> or <uicontrol>DOWN</uicontrol> to set a time from 0–30 s.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>CAL</uicontrol> to save the time.</cmd>
+      </step>
+    </steps>
+    <result>
+      <p>The meter averages the reading over the new damping time.</p>
+    </result>
+  </taskbody>
+</task>

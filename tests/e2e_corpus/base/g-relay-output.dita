@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE glossentry PUBLIC "-//OASIS//DTD DITA Glossary Entry//EN" "glossentry.dtd">
+<glossentry id="g-relay-output">
+  <glossterm>relay output</glossterm>
+  <glossdef>A switched contact the <ph keyref="product-name-fm300"/> closes on the high-flow alarm or an error.</glossdef>
+</glossentry>

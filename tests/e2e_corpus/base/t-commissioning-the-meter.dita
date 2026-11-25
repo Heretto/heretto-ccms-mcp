@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-commissioning-the-meter">
+  <title>Commissioning the meter</title>
+  <shortdesc>Commission the meter after you install and wire it: fill the pipe, purge the air, zero the meter and set the units.</shortdesc>
+  <taskbody>
+    <prereq>
+      <p>The meter is installed in the pipe, earthed and connected to power.</p>
+    </prereq>
+    <context>
+      <p>Air in a newly filled line makes the reading jump. Manual purge mode holds the reading at zero while the air flows out.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Turn on the power supply.</cmd>
+      </step>
+      <step>
+        <cmd>Open the upstream and downstream valves slowly to fill the pipe.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>MODE</uicontrol> until the display shows <uicontrol>PUR</uicontrol>.</cmd>
+      </step>
+      <step>
+        <cmd>Hold <uicontrol>UP</uicontrol> for three seconds.</cmd>
+        <info>
+          <p>The meter holds the reading at zero for 60 seconds while the air is purged from the line.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Wait until the display shows the <term keyref="flow-rate">flow rate</term> again.</cmd>
+      </step>
+      <step>
+        <cmd>Set the <term keyref="zero-point">zero point</term>.</cmd>
+        <substeps>
+          <substep>
+            <cmd>Close the downstream valve so that the pipe is full and the flow stops.</cmd>
+          </substep>
+          <substep>
+            <cmd>Hold <uicontrol>CAL</uicontrol> for five seconds.</cmd>
+          </substep>
+          <substep>
+            <cmd>Wait until the <uicontrol>ZERO</uicontrol> light turns on.</cmd>
+          </substep>
+          <substep>
+            <cmd>Press <uicontrol>MODE</uicontrol> to save the zero point.</cmd>
+          </substep>
+        </substeps>
+      </step>
+      <step>
+        <cmd>Set the units of measure.</cmd>
+        <info>
+          <p>You can choose L/min, m³/h or US gal/min. The default is L/min.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Open the downstream valve.</cmd>
+      </step>
+    </steps>
+    <result>
+      <p>The meter is free of air, zeroed and measuring in the units you set.</p>
+    </result>
+  </taskbody>
+</task>

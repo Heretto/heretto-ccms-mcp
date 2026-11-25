@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-product-overview">
+  <title>Product overview</title>
+  <shortdesc>The <ph keyref="product-family"/> meters from <ph keyref="company-name"/> measure the flow of conductive fluids in full pipes.</shortdesc>
+  <conbody>
+    <p>The meter measures the <term keyref="flow-rate">flow rate</term> of the fluid in the pipe and shows it on the display. It also keeps a <term keyref="totalizer">totalizer</term>, the running total of the volume measured.</p>
+    <p>Each model covers its own flow range. <ph product="fm200">The <ph keyref="product-name-fm200"/> measures 0.5–200 L/min.</ph> <ph product="fm300">The <ph keyref="product-name-fm300"/> measures 1–400 L/min and adds two <term keyref="relay-output">relay outputs</term> and a <term keyref="modbus">Modbus</term> interface.</ph></p>
+    <p>This documentation is for the plant technicians who install, operate and maintain the meter. It describes firmware <ph keyref="current-firmware"/>.</p>
+  </conbody>
+</concept>

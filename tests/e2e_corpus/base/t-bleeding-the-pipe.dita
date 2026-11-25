@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-bleeding-the-pipe">
+  <title>Bleeding the pipe</title>
+  <shortdesc>Bleed trapped air from the pipe through the bleed screw at its highest point, for example when the meter shows error E02.</shortdesc>
+  <taskbody>
+    <context>
+      <p>Air in the pipe stops the meter measuring and shows error E02. Use manual purge mode while you bleed the pipe, so that the meter holds the reading at zero. A purge lasts 60 seconds.</p>
+    </context>
+    <steps>
+      <step><cmd>Press <uicontrol>MODE</uicontrol> until the display shows <uicontrol>PUR</uicontrol>.</cmd></step>
+      <step><cmd>Hold <uicontrol>UP</uicontrol> for three seconds.</cmd></step>
+      <step><cmd>Open the bleed screw at the highest point of the pipe.</cmd></step>
+      <step><cmd>Close the bleed screw when no more air comes out.</cmd>
+        <info><p>If air still comes out when the purge ends after 60 seconds, start another purge from the <uicontrol>PUR</uicontrol> screen and keep bleeding.</p></info>
+      </step>
+      <step><cmd>Wait until the display shows the <term keyref="flow-rate">flow rate</term> again.</cmd></step>
+    </steps>
+    <result>
+      <p>The pipe is full and the meter measures the flow rate again.</p>
+    </result>
+  </taskbody>
+</task>

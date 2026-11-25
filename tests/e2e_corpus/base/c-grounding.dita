@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-grounding">
+  <title>Grounding</title>
+  <shortdesc>The meter must be earthed so that it measures against a stable reference and is electrically safe.</shortdesc>
+  <conbody>
+    <p>The meter measures the small voltage that the conductive fluid produces as it flows through the sensor. Without a good earth, electrical noise on the pipe or the fluid mixes with this voltage, and the reading fluctuates or drifts.</p>
+    <p>Connect the meter to protective earth at terminal 3. The resistance between terminal 3 and the pipe must be below 1 Ω.</p>
+    <p>A metal pipe is in contact with the fluid and earths it. A plastic pipe isn't, so install earth rings on both sides of the meter to connect the fluid to earth.</p>
+  </conbody>
+</concept>

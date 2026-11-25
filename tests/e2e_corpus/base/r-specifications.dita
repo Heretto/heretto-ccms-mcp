@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="r-specifications">
+  <title>Specifications</title>
+  <shortdesc>Technical specifications of the <ph keyref="product-family"/> meters with firmware <ph keyref="current-firmware"/>.</shortdesc>
+  <refbody>
+    <properties id="specifications">
+      <prophead>
+        <proptypehd>Specification</proptypehd>
+        <propvaluehd>Value</propvaluehd>
+      </prophead>
+      <property id="flow-range-fm200" product="fm200">
+        <proptype>Flow range</proptype>
+        <propvalue>0.5–200 L/min</propvalue>
+      </property>
+      <property id="flow-range-fm300" product="fm300">
+        <proptype>Flow range</proptype>
+        <propvalue>1–400 L/min</propvalue>
+      </property>
+      <property id="accuracy-fm200" product="fm200">
+        <proptype>Accuracy</proptype>
+        <propvalue>±0.5%</propvalue>
+      </property>
+      <property id="accuracy-fm300" product="fm300">
+        <proptype>Accuracy</proptype>
+        <propvalue>±0.3%</propvalue>
+      </property>
+      <property id="operating-temperature-fm200" product="fm200">
+        <proptype>Operating temperature</proptype>
+        <propvalue>0–60 °C</propvalue>
+      </property>
+      <property id="operating-temperature-fm300" product="fm300">
+        <proptype>Operating temperature</proptype>
+        <propvalue>−20–70 °C</propvalue>
+      </property>
+      <property id="supply-fm200" product="fm200">
+        <proptype>Supply</proptype>
+        <propvalue>24 V DC</propvalue>
+      </property>
+      <property id="supply-fm300" product="fm300">
+        <proptype>Supply</proptype>
+        <propvalue>24 V DC or 100–240 V AC</propvalue>
+      </property>
+      <property id="protection-fm200" product="fm200">
+        <proptype>Protection</proptype>
+        <propvalue>IP67</propvalue>
+      </property>
+      <property id="protection-fm300" product="fm300">
+        <proptype>Protection</proptype>
+        <propvalue>IP68</propvalue>
+      </property>
+      <property id="max-pressure-fm200" product="fm200">
+        <proptype>Maximum pressure</proptype>
+        <propvalue>10 bar</propvalue>
+      </property>
+      <property id="max-pressure-fm300" product="fm300">
+        <proptype>Maximum pressure</proptype>
+        <propvalue>16 bar</propvalue>
+      </property>
+      <property id="pipe-sizes-fm200" product="fm200">
+        <proptype>Pipe sizes</proptype>
+        <propvalue>DN15–DN50</propvalue>
+      </property>
+      <property id="pipe-sizes-fm300" product="fm300">
+        <proptype>Pipe sizes</proptype>
+        <propvalue>DN25–DN100</propvalue>
+      </property>
+      <property id="memory-backup-fm200" product="fm200">
+        <proptype>Memory backup</proptype>
+        <propvalue>CR123A lithium battery, 5-year life</propvalue>
+      </property>
+      <property id="memory-backup-fm300" product="fm300">
+        <proptype>Memory backup</proptype>
+        <propvalue>Supercapacitor, keeps settings for 72 hours</propvalue>
+      </property>
+      <property id="outputs-fm200" product="fm200">
+        <proptype>Outputs</proptype>
+        <propvalue>None</propvalue>
+      </property>
+      <property id="outputs-fm300" product="fm300">
+        <proptype>Outputs</proptype>
+        <propvalue>2 relay outputs, 30 V DC, 1 A</propvalue>
+      </property>
+      <property id="interface-fm200" product="fm200">
+        <proptype>Interface</proptype>
+        <propvalue>USB (data log export)</propvalue>
+      </property>
+      <property id="interface-fm300" product="fm300">
+        <proptype>Interface</proptype>
+        <propvalue>USB (data log export), Modbus RTU (RS-485)</propvalue>
+      </property>
+      <property id="weight-fm200" product="fm200">
+        <proptype>Weight</proptype>
+        <propvalue>2.5–6 kg, depending on pipe size</propvalue>
+      </property>
+      <property id="weight-fm300" product="fm300">
+        <proptype>Weight</proptype>
+        <propvalue>4–24 kg, depending on pipe size</propvalue>
+      </property>
+    </properties>
+  </refbody>
+</reference>

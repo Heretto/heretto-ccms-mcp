@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="r-dimensions">
+  <title>Dimensions</title>
+  <shortdesc>The installation length of the meter for each pipe size, and its weight.</shortdesc>
+  <refbody>
+    <section>
+      <p>The installation length is the distance between the faces of the meter's flanges. Leave this gap between the pipe flanges.</p>
+    </section>
+    <simpletable id="installation-lengths" relcolwidth="1* 1*">
+      <sthead>
+        <stentry>Pipe size</stentry>
+        <stentry>Installation length</stentry>
+      </sthead>
+      <strow id="length-dn15" product="fm200">
+        <stentry>DN15</stentry>
+        <stentry>200 mm</stentry>
+      </strow>
+      <strow id="length-dn20" product="fm200">
+        <stentry>DN20</stentry>
+        <stentry>200 mm</stentry>
+      </strow>
+      <strow id="length-dn25">
+        <stentry>DN25</stentry>
+        <stentry>200 mm</stentry>
+      </strow>
+      <strow id="length-dn32">
+        <stentry>DN32</stentry>
+        <stentry>200 mm</stentry>
+      </strow>
+      <strow id="length-dn40">
+        <stentry>DN40</stentry>
+        <stentry>200 mm</stentry>
+      </strow>
+      <strow id="length-dn50">
+        <stentry>DN50</stentry>
+        <stentry>200 mm</stentry>
+      </strow>
+      <strow id="length-dn65" product="fm300">
+        <stentry>DN65</stentry>
+        <stentry>200 mm</stentry>
+      </strow>
+      <strow id="length-dn80" product="fm300">
+        <stentry>DN80</stentry>
+        <stentry>200 mm</stentry>
+      </strow>
+      <strow id="length-dn100" product="fm300">
+        <stentry>DN100</stentry>
+        <stentry>250 mm</stentry>
+      </strow>
+    </simpletable>
+    <properties id="weights">
+      <prophead>
+        <proptypehd>Property</proptypehd>
+        <propvaluehd>Value</propvaluehd>
+      </prophead>
+      <property id="weight-fm200" product="fm200">
+        <proptype>Weight</proptype>
+        <propvalue>2.5–6 kg, depending on pipe size</propvalue>
+      </property>
+      <property id="weight-fm300" product="fm300">
+        <proptype>Weight</proptype>
+        <propvalue>4–24 kg, depending on pipe size</propvalue>
+      </property>
+    </properties>
+  </refbody>
+</reference>

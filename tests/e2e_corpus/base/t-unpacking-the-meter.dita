@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-unpacking-the-meter">
+  <title>Unpacking the meter</title>
+  <shortdesc>Unpack the meter and check it for damage before you install it.</shortdesc>
+  <taskbody>
+    <prereq>
+      <note conkeyref="warnings/lifting"/>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Check the outside of the box for damage before you open it.</cmd>
+      </step>
+      <step>
+        <cmd>Lift the meter out of the box.</cmd>
+      </step>
+      <step>
+        <cmd>Check the meter body, flanges and display for damage.</cmd>
+      </step>
+      <step>
+        <cmd>Check that the flow direction arrow on the body is visible.</cmd>
+        <info>
+          <fig>
+            <title>Flow direction arrow</title>
+            <image keyref="img-flow-arrow">
+              <alt>The arrow on the meter body that shows the direction of flow.</alt>
+            </image>
+          </fig>
+        </info>
+      </step>
+      <step>
+        <cmd>Check the contents of the box against the packing list.</cmd>
+      </step>
+      <step>
+        <cmd>Report any damage or missing parts to <ph keyref="company-name"/> support.</cmd>
+        <info>
+          <p>Support: <xref keyref="support-url"/></p>
+        </info>
+      </step>
+    </steps>
+  </taskbody>
+</task>

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-fm200-and-fm300-differences">
+  <title>Differences between the models</title>
+  <shortdesc>The two models differ in flow range, accuracy, ratings, pipe sizes, weight, power supply, outputs, interface and memory backup.</shortdesc>
+  <conbody>
+    <p>Both models measure flow the same way and have the same four buttons.<ph product="fm300"> The <ph keyref="product-name-fm300"/> adds the <uicontrol>COMM</uicontrol> light for its <term keyref="modbus">Modbus</term> interface.</ph> The table lists where they differ.</p>
+    <simpletable id="model-differences" relcolwidth="2* 2* 3*">
+      <sthead>
+        <stentry>Feature</stentry>
+        <stentry>Model</stentry>
+        <stentry>Value</stentry>
+      </sthead>
+      <strow product="fm200"><stentry>Flow range</stentry><stentry><ph keyref="product-name-fm200"/></stentry><stentry>0.5–200 L/min</stentry></strow>
+      <strow product="fm300"><stentry>Flow range</stentry><stentry><ph keyref="product-name-fm300"/></stentry><stentry>1–400 L/min</stentry></strow>
+      <strow product="fm200"><stentry>Accuracy</stentry><stentry><ph keyref="product-name-fm200"/></stentry><stentry>±0.5%</stentry></strow>
+      <strow product="fm300"><stentry>Accuracy</stentry><stentry><ph keyref="product-name-fm300"/></stentry><stentry>±0.3%</stentry></strow>
+      <strow product="fm200"><stentry>Maximum pressure</stentry><stentry><ph keyref="product-name-fm200"/></stentry><stentry>10 bar</stentry></strow>
+      <strow product="fm300"><stentry>Maximum pressure</stentry><stentry><ph keyref="product-name-fm300"/></stentry><stentry>16 bar</stentry></strow>
+      <strow product="fm200"><stentry>Operating temperature</stentry><stentry><ph keyref="product-name-fm200"/></stentry><stentry>0–60 °C</stentry></strow>
+      <strow product="fm300"><stentry>Operating temperature</stentry><stentry><ph keyref="product-name-fm300"/></stentry><stentry>−20–70 °C</stentry></strow>
+      <strow product="fm200"><stentry>Protection</stentry><stentry><ph keyref="product-name-fm200"/></stentry><stentry>IP67</stentry></strow>
+      <strow product="fm300"><stentry>Protection</stentry><stentry><ph keyref="product-name-fm300"/></stentry><stentry>IP68</stentry></strow>
+      <strow product="fm200"><stentry>Pipe sizes</stentry><stentry><ph keyref="product-name-fm200"/></stentry><stentry>DN15–DN50</stentry></strow>
+      <strow product="fm300"><stentry>Pipe sizes</stentry><stentry><ph keyref="product-name-fm300"/></stentry><stentry>DN25–DN100</stentry></strow>
+      <strow product="fm200"><stentry>Weight</stentry><stentry><ph keyref="product-name-fm200"/></stentry><stentry>2.5–6 kg, depending on pipe size</stentry></strow>
+      <strow product="fm300"><stentry>Weight</stentry><stentry><ph keyref="product-name-fm300"/></stentry><stentry>4–24 kg, depending on pipe size</stentry></strow>
+      <strow product="fm200"><stentry>Supply</stentry><stentry><ph keyref="product-name-fm200"/></stentry><stentry>24 V DC</stentry></strow>
+      <strow product="fm300"><stentry>Supply</stentry><stentry><ph keyref="product-name-fm300"/></stentry><stentry>24 V DC or 100–240 V AC</stentry></strow>
+      <strow product="fm200"><stentry>Outputs</stentry><stentry><ph keyref="product-name-fm200"/></stentry><stentry>None</stentry></strow>
+      <strow product="fm300"><stentry>Outputs</stentry><stentry><ph keyref="product-name-fm300"/></stentry><stentry>2 relay outputs, 30 V DC, 1 A</stentry></strow>
+      <strow product="fm200"><stentry>Interface</stentry><stentry><ph keyref="product-name-fm200"/></stentry><stentry>USB (data log export)</stentry></strow>
+      <strow product="fm300"><stentry>Interface</stentry><stentry><ph keyref="product-name-fm300"/></stentry><stentry>USB (data log export), Modbus RTU (RS-485)</stentry></strow>
+      <strow product="fm200"><stentry>Memory backup</stentry><stentry><ph keyref="product-name-fm200"/></stentry><stentry>CR123A lithium battery, 5-year life</stentry></strow>
+      <strow product="fm300"><stentry>Memory backup</stentry><stentry><ph keyref="product-name-fm300"/></stentry><stentry>Supercapacitor, keeps settings for 72 hours</stentry></strow>
+    </simpletable>
+  </conbody>
+</concept>

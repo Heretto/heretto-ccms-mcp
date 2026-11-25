@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-security-and-passcodes">
+  <title>Passcodes</title>
+  <shortdesc>A 4-digit passcode stops unauthorized people from using the settings menu or resetting the totalizer.</shortdesc>
+  <conbody>
+    <p>When a passcode is set, the meter asks for it when you enter the settings menu and when you reset the <term keyref="totalizer">totalizer</term>. Zero calibration isn't protected. The meter has no passcode when it leaves the factory.</p>
+    <p>Since firmware 2.3, 5 wrong attempts lock the settings menu and the totalizer reset for 10 minutes. This stops someone from guessing the passcode.</p>
+    <p>To remove the passcode, set it to 0000. Resetting the meter to factory settings also removes the passcode.</p>
+  </conbody>
+</concept>

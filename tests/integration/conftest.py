@@ -22,6 +22,7 @@ from .harness import (
     LiveConfig,
     Sandbox,
     Tools,
+    check_account,
     load_config,
     run_id,
     safe_name,
@@ -70,13 +71,16 @@ def live_config() -> LiveConfig:
 
 
 @pytest.fixture(scope="session")
-def live_settings(live_config) -> Settings:
+def live_settings(live_config, tmp_path_factory) -> Settings:
     return Settings(
         _env_file=None,
         heretto_org=live_config.org,
         heretto_account=live_config.account,
         heretto_api_token=live_config.api_token,
         heretto_base_url=live_config.base_url,
+        # Never the user's own state folder: it may hold a saved access-picker
+        # choice or a journal for the same account.
+        heretto_state_dir=str(tmp_path_factory.mktemp("server-state")),
         # The live suite exercises every tool, beta ones included.
         heretto_enable_tools=",".join(sorted(server_module.BETA_TOOLS)),
     )
@@ -98,6 +102,9 @@ async def run_folder(live_settings, live_config):
     The API has no delete, so run folders accumulate; their names start with the
     UTC time so old ones are easy to find and clear out.
     """
+    check_account(
+        live_config.base_url, live_config.account, live_config.api_token, "test"
+    )
     bootstrap = await make_client(
         live_settings,
         live_config.org,
@@ -184,4 +191,8 @@ def tools(monkeypatch, live_client, live_settings, work_manager) -> Tools:
     monkeypatch.setattr(server_module, "settings", live_settings)
     monkeypatch.setattr(server_module, "manager", work_manager)
     monkeypatch.setattr(server_module, "documents", work_manager.documents)
+    # As initialize() leaves them: the settings' access, no picker choice.
+    monkeypatch.setattr(server_module, "ceiling", live_client.policy)
+    monkeypatch.setattr(server_module, "access_picks", None)
+    monkeypatch.setattr(server_module, "picks_seen", None)
     return Tools(server_module)

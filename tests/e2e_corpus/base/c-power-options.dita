@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-power-options">
+  <title>Power options</title>
+  <shortdesc>The meter runs on 24 V DC<ph product="fm300">, or on 100–240 V AC</ph>.</shortdesc>
+  <conbody>
+    <p>A 24 V DC supply connects to terminal 1 (+24 V DC) and terminal 2 (0 V). The protective earth connects to terminal 3.</p>
+    <p product="fm300">The <ph keyref="product-name-fm300"/> can also run on 100–240 V AC, connected to terminal 4 (L) and terminal 5 (N).</p>
+    <p>If the supply voltage is too low, the display shows error E05.</p>
+  </conbody>
+</concept>

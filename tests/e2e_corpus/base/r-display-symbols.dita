@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="r-display-symbols">
+  <title>Display symbols</title>
+  <shortdesc>The short codes and unit symbols the display shows, and what each one means.</shortdesc>
+  <refbody>
+    <simpletable id="display-symbols" relcolwidth="1* 3*">
+      <sthead>
+        <stentry>Symbol</stentry>
+        <stentry>Meaning</stentry>
+      </sthead>
+      <strow id="symbol-rst">
+        <stentry><systemoutput>rSt</systemoutput></stentry>
+        <stentry>Factory reset in progress. Release the buttons.</stentry>
+      </strow>
+      <strow id="symbol-pur">
+        <stentry><systemoutput>PUR</systemoutput></stentry>
+        <stentry>Manual purge mode.</stentry>
+      </strow>
+      <strow id="symbol-pass">
+        <stentry><systemoutput>PASS</systemoutput></stentry>
+        <stentry>The self-test passed.</stentry>
+      </strow>
+      <strow id="symbol-update">
+        <stentry><systemoutput>UPd</systemoutput></stentry>
+        <stentry>Firmware update in progress.</stentry>
+      </strow>
+      <strow id="symbol-error">
+        <stentry><systemoutput>E01</systemoutput>–<systemoutput>E09</systemoutput></stentry>
+        <stentry>An error code. Look up the code in the error codes table.</stentry>
+      </strow>
+      <strow id="symbol-lpm">
+        <stentry><systemoutput>L/min</systemoutput></stentry>
+        <stentry><term keyref="flow-rate">Flow rate</term> in litres per minute.</stentry>
+      </strow>
+      <strow id="symbol-m3h">
+        <stentry><systemoutput>m³/h</systemoutput></stentry>
+        <stentry>Flow rate in cubic metres per hour.</stentry>
+      </strow>
+      <strow id="symbol-gpm">
+        <stentry><systemoutput>US gal/min</systemoutput></stentry>
+        <stentry>Flow rate in US gallons per minute.</stentry>
+      </strow>
+    </simpletable>
+  </refbody>
+</reference>

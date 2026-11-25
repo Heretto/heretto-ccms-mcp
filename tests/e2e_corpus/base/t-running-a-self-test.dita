@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-running-a-self-test">
+  <title>Running a self-test</title>
+  <shortdesc>Run the built-in self-test to check the meter; the display shows <uicontrol>PASS</uicontrol> or an error code.</shortdesc>
+  <taskbody>
+    <steps>
+      <step><cmd>Hold <uicontrol>CAL</uicontrol> and <uicontrol>UP</uicontrol> for three seconds.</cmd></step>
+      <step><cmd>Release the buttons.</cmd></step>
+      <step><cmd>Read the result on the display.</cmd>
+        <stepresult><p>The display shows <uicontrol>PASS</uicontrol> if the meter passes the self-test, or an error code if it finds a problem.</p></stepresult>
+      </step>
+      <step><cmd>If the display shows an error code, look up the code in the error codes table and carry out its action.</cmd></step>
+    </steps>
+  </taskbody>
+</task>

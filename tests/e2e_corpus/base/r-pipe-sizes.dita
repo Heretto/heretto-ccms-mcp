@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="r-pipe-sizes">
+  <title>Pipe sizes</title>
+  <shortdesc>The pipe sizes the meter fits and the maximum flow rate it measures in each size.</shortdesc>
+  <refbody>
+    <section>
+      <p>Choose the <term keyref="nominal-diameter">nominal diameter</term> so that the highest <term keyref="flow-rate">flow rate</term> in the pipe stays below the maximum for that size.</p>
+    </section>
+    <simpletable id="pipe-sizes" relcolwidth="1* 1*">
+      <sthead>
+        <stentry>Pipe size</stentry>
+        <stentry>Maximum flow</stentry>
+      </sthead>
+      <strow id="fm200-dn15" product="fm200">
+        <stentry>DN15</stentry>
+        <stentry>40 L/min</stentry>
+      </strow>
+      <strow id="fm200-dn20" product="fm200">
+        <stentry>DN20</stentry>
+        <stentry>70 L/min</stentry>
+      </strow>
+      <strow id="fm200-dn25" product="fm200">
+        <stentry>DN25</stentry>
+        <stentry>110 L/min</stentry>
+      </strow>
+      <strow id="fm200-dn32" product="fm200">
+        <stentry>DN32</stentry>
+        <stentry>150 L/min</stentry>
+      </strow>
+      <strow id="fm200-dn40" product="fm200">
+        <stentry>DN40</stentry>
+        <stentry>180 L/min</stentry>
+      </strow>
+      <strow id="fm200-dn50" product="fm200">
+        <stentry>DN50</stentry>
+        <stentry>200 L/min</stentry>
+      </strow>
+      <strow id="fm300-dn25" product="fm300">
+        <stentry>DN25</stentry>
+        <stentry>110 L/min</stentry>
+      </strow>
+      <strow id="fm300-dn32" product="fm300">
+        <stentry>DN32</stentry>
+        <stentry>150 L/min</stentry>
+      </strow>
+      <strow id="fm300-dn40" product="fm300">
+        <stentry>DN40</stentry>
+        <stentry>180 L/min</stentry>
+      </strow>
+      <strow id="fm300-dn50" product="fm300">
+        <stentry>DN50</stentry>
+        <stentry>250 L/min</stentry>
+      </strow>
+      <strow id="fm300-dn65" product="fm300">
+        <stentry>DN65</stentry>
+        <stentry>300 L/min</stentry>
+      </strow>
+      <strow id="fm300-dn80" product="fm300">
+        <stentry>DN80</stentry>
+        <stentry>350 L/min</stentry>
+      </strow>
+      <strow id="fm300-dn100" product="fm300">
+        <stentry>DN100</stentry>
+        <stentry>400 L/min</stentry>
+      </strow>
+    </simpletable>
+  </refbody>
+</reference>

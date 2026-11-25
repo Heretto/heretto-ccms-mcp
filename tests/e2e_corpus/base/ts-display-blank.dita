@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE troubleshooting PUBLIC "-//OASIS//DTD DITA Troubleshooting//EN" "troubleshooting.dtd">
+<troubleshooting id="ts-display-blank">
+  <title>The display is blank</title>
+  <shortdesc>What to check when the display shows nothing at all.</shortdesc>
+  <troublebody>
+    <condition>
+      <p>The display and the lights stay dark.</p>
+    </condition>
+    <troubleSolution id="no-power">
+      <cause>
+        <p>The meter has no power. When the supply voltage is low but not off, the display shows error E05 (supply voltage low) instead.</p>
+      </cause>
+      <remedy>
+        <steps>
+          <step><cmd>Check that the power supply is switched on.</cmd></step>
+          <step><cmd>If the meter runs on DC, measure the voltage between terminals 1 and 2.</cmd><info><p>It must be 24 V DC.</p></info></step>
+          <step product="fm300"><cmd>If the meter runs on AC, check that the 100–240 V AC supply to terminals 4 and 5 is switched on.</cmd></step>
+        </steps>
+      </remedy>
+    </troubleSolution>
+    <troubleSolution id="failed-display">
+      <cause>
+        <p>The display has failed. The meter has power, but the display stays blank.</p>
+      </cause>
+      <remedy>
+        <steps-informal>
+          <p>Replace the display module. If the display stays blank, contact support at <xref keyref="support-url"/>.</p>
+        </steps-informal>
+      </remedy>
+    </troubleSolution>
+  </troublebody>
+</troubleshooting>

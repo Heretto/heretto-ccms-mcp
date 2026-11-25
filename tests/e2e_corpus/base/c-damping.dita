@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-damping">
+  <title>Damping</title>
+  <shortdesc>Damping averages the reading over a set time, so that the display stays steady when the flow fluctuates.</shortdesc>
+  <conbody>
+    <p><term keyref="damping">Damping</term> averages the <term keyref="flow-rate">flow rate</term> over the time you set. A longer damping time gives a steadier reading but follows changes in the flow more slowly. A shorter time follows changes quickly but lets the reading fluctuate.</p>
+    <p>You can set the damping from 0 to 30 s. The default is 2 s.</p>
+    <p>The 0–30 s range applies since firmware 2.2.</p>
+  </conbody>
+</concept>

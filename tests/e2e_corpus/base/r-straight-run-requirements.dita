@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="r-straight-run-requirements">
+  <title>Straight run requirements</title>
+  <shortdesc>The minimum length of straight pipe to leave before and after the meter, for each pipe size.</shortdesc>
+  <refbody>
+    <section>
+      <p>Leave a straight run of at least 10 × DN upstream and 5 × DN downstream of the meter, where DN is the <term keyref="nominal-diameter">nominal diameter</term> in millimetres.</p>
+    </section>
+    <simpletable id="straight-runs" relcolwidth="1* 1* 1*">
+      <sthead>
+        <stentry>Pipe size</stentry>
+        <stentry>Upstream</stentry>
+        <stentry>Downstream</stentry>
+      </sthead>
+      <strow id="run-dn15" product="fm200">
+        <stentry>DN15</stentry>
+        <stentry>150 mm</stentry>
+        <stentry>75 mm</stentry>
+      </strow>
+      <strow id="run-dn20" product="fm200">
+        <stentry>DN20</stentry>
+        <stentry>200 mm</stentry>
+        <stentry>100 mm</stentry>
+      </strow>
+      <strow id="run-dn25">
+        <stentry>DN25</stentry>
+        <stentry>250 mm</stentry>
+        <stentry>125 mm</stentry>
+      </strow>
+      <strow id="run-dn32">
+        <stentry>DN32</stentry>
+        <stentry>320 mm</stentry>
+        <stentry>160 mm</stentry>
+      </strow>
+      <strow id="run-dn40">
+        <stentry>DN40</stentry>
+        <stentry>400 mm</stentry>
+        <stentry>200 mm</stentry>
+      </strow>
+      <strow id="run-dn50">
+        <stentry>DN50</stentry>
+        <stentry>500 mm</stentry>
+        <stentry>250 mm</stentry>
+      </strow>
+      <strow id="run-dn65" product="fm300">
+        <stentry>DN65</stentry>
+        <stentry>650 mm</stentry>
+        <stentry>325 mm</stentry>
+      </strow>
+      <strow id="run-dn80" product="fm300">
+        <stentry>DN80</stentry>
+        <stentry>800 mm</stentry>
+        <stentry>400 mm</stentry>
+      </strow>
+      <strow id="run-dn100" product="fm300">
+        <stentry>DN100</stentry>
+        <stentry>1000 mm</stentry>
+        <stentry>500 mm</stentry>
+      </strow>
+    </simpletable>
+  </refbody>
+</reference>

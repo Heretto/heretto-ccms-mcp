@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-resetting-the-totalizer">
+  <title>Resetting the totalizer</title>
+  <shortdesc>Reset the totalizer to zero to start a new running total.</shortdesc>
+  <taskbody>
+    <context>
+      <p>The <term keyref="totalizer">totalizer</term> counts the volume measured since its last reset. If a passcode is set, the meter asks for it when you reset the total. 5 wrong attempts lock the totalizer reset and the settings menu for 10 minutes.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Press <uicontrol>MODE</uicontrol> until the display shows the total.</cmd>
+      </step>
+      <step>
+        <cmd>Hold <uicontrol>DOWN</uicontrol> and <uicontrol>MODE</uicontrol> for three seconds.</cmd>
+      </step>
+      <step>
+        <cmd>Enter the passcode if one is set.</cmd>
+      </step>
+    </steps>
+    <result>
+      <p>The total starts again from zero.</p>
+    </result>
+  </taskbody>
+</task>

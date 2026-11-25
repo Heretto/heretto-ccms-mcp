@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-totalizer">
+  <title>Totalizer</title>
+  <shortdesc>The totalizer counts the volume of fluid measured since it was last reset.</shortdesc>
+  <conbody>
+    <p>The <term keyref="totalizer">totalizer</term> adds up the volume of fluid that passes the meter. You read it on the total screen of the display.</p>
+    <p>The total is kept in memory that needs no power, so a power cut doesn't reset it, however long it lasts. A factory reset doesn't reset it either.</p>
+    <p>If a passcode is set, the meter asks for it when you reset the total. This stops anyone without the passcode from clearing the record.</p>
+  </conbody>
+</concept>

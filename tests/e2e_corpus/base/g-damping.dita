@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE glossentry PUBLIC "-//OASIS//DTD DITA Glossary Entry//EN" "glossentry.dtd">
+<glossentry id="g-damping">
+  <glossterm>damping</glossterm>
+  <glossdef>Averaging of the reading over a set time, to steady the display.</glossdef>
+</glossentry>

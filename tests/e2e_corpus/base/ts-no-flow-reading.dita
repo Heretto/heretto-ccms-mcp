@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE troubleshooting PUBLIC "-//OASIS//DTD DITA Troubleshooting//EN" "troubleshooting.dtd">
+<troubleshooting id="ts-no-flow-reading">
+  <title>No flow reading</title>
+  <shortdesc>What to check when the meter shows no flow although fluid should be flowing through the pipe.</shortdesc>
+  <troublebody>
+    <condition>
+      <p>The display shows a <term keyref="flow-rate">flow rate</term> of 0.0, or an error code instead of the flow rate.</p>
+    </condition>
+    <troubleSolution id="empty-pipe">
+      <cause>
+        <p>The pipe isn't full. <term keyref="empty-pipe-detection">Empty pipe detection</term> stops the measurement and the display shows error E02 (air in pipe).</p>
+      </cause>
+      <remedy>
+        <steps-informal><p>Bleed the pipe. Error E02 clears by itself once the pipe is full.</p></steps-informal>
+      </remedy>
+    </troubleSolution>
+    <troubleSolution id="valves-closed">
+      <cause>
+        <p>A valve upstream or downstream of the meter is closed. The display shows error E01 (low flow).</p>
+      </cause>
+      <remedy>
+        <steps-informal><p>Check that the valves are open. Error E01 clears by itself once the fluid flows.</p></steps-informal>
+      </remedy>
+    </troubleSolution>
+    <troubleSolution id="wrong-direction">
+      <cause>
+        <p>The meter is installed against the direction of flow. The display shows error E03 (reverse flow).</p>
+      </cause>
+      <remedy>
+        <steps>
+          <step><cmd>Check the flow direction arrow on the body.</cmd></step>
+          <step><cmd>If the arrow points against the flow, install the meter again with the arrow pointing in the direction of flow.</cmd>
+            <info><p>Error E03 clears by itself once the fluid flows in the direction of the arrow.</p></info></step>
+        </steps>
+      </remedy>
+    </troubleSolution>
+  </troublebody>
+</troubleshooting>

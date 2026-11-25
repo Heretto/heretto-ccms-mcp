@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-configuring-modbus">
+  <title>Configuring Modbus</title>
+  <shortdesc>Set the meter's Modbus address and baud rate to match your controller.</shortdesc>
+  <taskbody>
+    <context>
+      <p>Each device on a <term keyref="modbus">Modbus</term> line needs its own address, and all devices on the line use the same
+        baud rate. The meter's default address is 1 and its default baud rate is 19200.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Hold <uicontrol>MODE</uicontrol> for three seconds to enter the settings menu.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>MODE</uicontrol> until the display shows <uicontrol>Modbus address</uicontrol>.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>UP</uicontrol> or <uicontrol>DOWN</uicontrol> to set an address from 1–247, then press <uicontrol>CAL</uicontrol>.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>MODE</uicontrol> until the display shows <uicontrol>Baud rate</uicontrol>.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>UP</uicontrol> or <uicontrol>DOWN</uicontrol> to select 9600, 19200 or 38400, then press <uicontrol>CAL</uicontrol>.</cmd>
+      </step>
+    </steps>
+    <result>
+      <p>The meter answers the controller at the new address and baud rate.</p>
+    </result>
+  </taskbody>
+</task>

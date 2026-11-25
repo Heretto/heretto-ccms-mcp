@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-navigating-the-menus">
+  <title>Navigating the settings menu</title>
+  <shortdesc>Use the four front-panel buttons to open the settings menu, move between settings, change a value and save it.</shortdesc>
+  <taskbody>
+    <context>
+      <p>Holding <uicontrol>MODE</uicontrol> for three seconds enters or leaves the settings menu. In the settings menu, <uicontrol>MODE</uicontrol> moves to the next item, <uicontrol>UP</uicontrol> and
+        <uicontrol>DOWN</uicontrol> change the value, and <uicontrol>CAL</uicontrol> saves it. If you don't press a button for 60 seconds, the display returns to the flow rate screen without saving.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Hold <uicontrol>MODE</uicontrol> for three seconds to enter the settings menu.</cmd>
+        <info>
+          <p>If a passcode is set, enter it when the meter asks for it.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>MODE</uicontrol> to move to the next item.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>UP</uicontrol> or <uicontrol>DOWN</uicontrol> to change the value.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>CAL</uicontrol> to save the value.</cmd>
+      </step>
+      <step>
+        <cmd>Hold <uicontrol>MODE</uicontrol> for three seconds to leave the settings menu.</cmd>
+      </step>
+    </steps>
+    <result>
+      <p>The meter uses the new value.</p>
+    </result>
+  </taskbody>
+</task>

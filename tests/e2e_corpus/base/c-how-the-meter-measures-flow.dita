@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-how-the-meter-measures-flow">
+  <title>Flow measurement</title>
+  <shortdesc>The meter measures flow electromagnetically, so it needs a full pipe and a conductive fluid.</shortdesc>
+  <conbody>
+    <p>The sensor puts a magnetic field across the pipe. A conductive fluid moving through the field produces a small voltage that rises with the speed of the fluid. The meter's electronics convert this voltage into pulses.</p>
+    <p>The measurement depends on the fluid filling the pipe and conducting electricity. When the pipe isn't full, <term keyref="empty-pipe-detection">empty pipe detection</term> stops the measurement and the display shows error E02.</p>
+    <p>The <term keyref="k-factor">K-factor</term> is the number of pulses per litre. The meter uses it to turn the pulses into a volume and a <term keyref="flow-rate">flow rate</term>.</p>
+    <p>The <term keyref="turndown-ratio">turndown ratio</term> is the ratio of the maximum to the minimum flow rate the meter can measure. The higher the ratio, the wider the range of flows one meter covers.</p>
+  </conbody>
+</concept>

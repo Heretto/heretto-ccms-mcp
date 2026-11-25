@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-maintenance-schedule">
+  <title>Maintenance schedule</title>
+  <shortdesc>Routine maintenance keeps the meter accurate and sealed; the maintenance intervals table says how often to do each task.</shortdesc>
+  <conbody>
+    <p>Routine maintenance consists of these tasks:</p>
+    <ul>
+      <li>Cleaning the sensor, to remove deposits that affect the reading.</li>
+      <li>Replacing the seals, to keep the meter tight at its rated pressure.</li>
+      <li>Verifying the accuracy against a reference volume.</li>
+      <li product="fm200">Replacing the memory backup battery.</li>
+    </ul>
+    <p>The maintenance intervals table lists how often to do each task. Plan the tasks that need the pipe drained together, so that you take the line out of service only once.</p>
+  </conbody>
+</concept>

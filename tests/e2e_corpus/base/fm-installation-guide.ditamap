@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE map PUBLIC "-//OASIS//DTD DITA Map//EN" "map.dtd">
+<map id="fm-installation-guide">
+  <title>FlowMeter installation and operation guide</title>
+  <mapref href="fm-keys.ditamap"/>
+  <topichead navtitle="Overview">
+    <topicref href="c-product-overview.dita" type="concept"/>
+    <topicref href="c-fm200-and-fm300-differences.dita" type="concept"/>
+    <topicref href="c-how-the-meter-measures-flow.dita" type="concept"/>
+    <topicref href="c-about-the-front-panel.dita" type="concept"/>
+    <topicref href="c-display-modes.dita" type="concept"/>
+    <topicref href="c-menu-structure.dita" type="concept"/>
+  </topichead>
+  <topichead navtitle="Installation">
+    <topicref href="c-installation-requirements.dita" type="concept"/>
+    <topicref href="c-straight-pipe-runs.dita" type="concept"/>
+    <topicref href="c-power-options.dita" type="concept"/>
+    <topicref href="c-grounding.dita" type="concept"/>
+    <topicref href="t-unpacking-the-meter.dita" type="task"/>
+    <topicref href="t-choosing-a-mounting-location.dita" type="task"/>
+    <topicref href="t-installing-the-meter.dita" type="task"/>
+    <topicref href="t-mounting-the-display-remotely.dita" type="task" product="fm300"/>
+    <topicref href="t-connecting-dc-power.dita" type="task"/>
+    <topicref href="t-connecting-ac-power.dita" type="task" product="fm300"/>
+    <topicref href="t-grounding-the-meter.dita" type="task"/>
+    <topicref href="c-relay-outputs.dita" type="concept" product="fm300"/>
+    <topicref href="t-connecting-the-relay-outputs.dita" type="task" product="fm300"/>
+    <topicref href="c-modbus-interface.dita" type="concept" product="fm300"/>
+    <topicref href="t-connecting-modbus.dita" type="task" product="fm300"/>
+    <topicref href="c-manual-purge-mode.dita" type="concept"/>
+    <topicref href="t-using-manual-purge-mode.dita" type="task"/>
+    <topicref href="t-bleeding-the-pipe.dita" type="task"/>
+    <topicref href="t-commissioning-the-meter.dita" type="task"/>
+  </topichead>
+  <topichead navtitle="Operation">
+    <topicref href="t-navigating-the-menus.dita" type="task"/>
+    <topicref href="t-setting-the-units.dita" type="task"/>
+    <topicref href="c-totalizer.dita" type="concept"/>
+    <topicref href="t-resetting-the-totalizer.dita" type="task"/>
+    <topicref href="c-alarms.dita" type="concept"/>
+    <topicref href="t-setting-the-alarm-threshold.dita" type="task"/>
+    <topicref href="c-damping.dita" type="concept"/>
+    <topicref href="t-setting-the-damping.dita" type="task"/>
+    <topicref href="c-security-and-passcodes.dita" type="concept"/>
+    <topicref href="t-setting-a-passcode.dita" type="task"/>
+    <topicref href="c-data-logging.dita" type="concept"/>
+    <topicref href="t-reading-the-data-log.dita" type="task"/>
+    <topicref href="t-exporting-the-data-log.dita" type="task"/>
+    <topicref href="t-configuring-modbus.dita" type="task" product="fm300"/>
+    <topicref href="t-configuring-the-relay-outputs.dita" type="task" product="fm300"/>
+    <topicref href="c-battery-backup.dita" type="concept" product="fm200"/>
+    <topicref href="c-settings-retention.dita" type="concept" product="fm300"/>
+  </topichead>
+  <topichead navtitle="Calibration and maintenance">
+    <topicref href="c-calibration-overview.dita" type="concept"/>
+    <topicref href="t-zeroing-the-meter.dita" type="task"/>
+    <topicref href="t-calibrating-the-meter.dita" type="task"/>
+    <topicref href="c-firmware-updates.dita" type="concept"/>
+    <topicref href="t-updating-the-firmware.dita" type="task"/>
+    <topicref href="t-resetting-to-factory-settings.dita" type="task"/>
+  </topichead>
+  <topichead navtitle="Troubleshooting">
+    <topicref href="c-error-handling.dita" type="concept"/>
+    <topicref href="c-empty-pipe-detection.dita" type="concept"/>
+    <topicref href="t-clearing-an-error.dita" type="task"/>
+    <topicref href="ts-no-flow-reading.dita" type="troubleshooting"/>
+    <topicref href="ts-reading-fluctuates.dita" type="troubleshooting"/>
+    <topicref href="ts-display-blank.dita" type="troubleshooting"/>
+    <topicref href="ts-modbus-no-response.dita" type="troubleshooting" product="fm300"/>
+    <topicref href="ts-relay-does-not-switch.dita" type="troubleshooting" product="fm300"/>
+  </topichead>
+  <topichead navtitle="Reference">
+    <topicref href="r-specifications.dita" type="reference"/>
+    <topicref href="r-error-codes.dita" type="reference"/>
+    <topicref href="r-menu-reference.dita" type="reference"/>
+    <topicref href="r-display-symbols.dita" type="reference"/>
+    <topicref href="r-factory-defaults.dita" type="reference"/>
+    <topicref href="r-units-of-measure.dita" type="reference"/>
+    <topicref href="r-wiring-terminals.dita" type="reference"/>
+    <topicref href="r-pipe-sizes.dita" type="reference"/>
+    <topicref href="r-straight-run-requirements.dita" type="reference"/>
+    <topicref href="r-torque-values.dita" type="reference"/>
+    <topicref href="r-dimensions.dita" type="reference"/>
+    <topicref href="r-materials.dita" type="reference"/>
+    <topicref href="r-certifications.dita" type="reference"/>
+    <topicref href="r-modbus-registers.dita" type="reference" product="fm300"/>
+    <topicref href="r-relay-output-ratings.dita" type="reference" product="fm300"/>
+    <topicref href="r-data-log-format.dita" type="reference"/>
+    <topicref href="r-firmware-versions.dita" type="reference"/>
+  </topichead>
+  <topichead navtitle="Release notes">
+    <topicref href="rn-firmware-2-3.dita"/>
+    <topicref href="rn-firmware-2-2.dita"/>
+    <topicref href="rn-firmware-2-1.dita"/>
+  </topichead>
+  <topichead navtitle="Glossary">
+    <topicref keyref="flow-rate" type="glossentry"/>
+    <topicref keyref="zero-point" type="glossentry"/>
+    <topicref keyref="calibration" type="glossentry"/>
+    <topicref keyref="totalizer" type="glossentry"/>
+    <topicref keyref="alarm-threshold" type="glossentry"/>
+    <topicref keyref="turndown-ratio" type="glossentry"/>
+    <topicref keyref="damping" type="glossentry"/>
+    <topicref keyref="nominal-diameter" type="glossentry"/>
+    <topicref keyref="modbus" type="glossentry"/>
+    <topicref keyref="relay-output" type="glossentry"/>
+    <topicref keyref="empty-pipe-detection" type="glossentry"/>
+    <topicref keyref="k-factor" type="glossentry"/>
+  </topichead>
+  <reltable>
+    <relheader><relcolspec type="task"/><relcolspec type="concept"/><relcolspec type="reference"/></relheader>
+    <relrow><relcell><topicref href="t-installing-the-meter.dita" type="task"/></relcell><relcell><topicref href="c-installation-requirements.dita" type="concept"/><topicref href="c-straight-pipe-runs.dita" type="concept"/></relcell><relcell><topicref href="r-torque-values.dita" type="reference"/><topicref href="r-pipe-sizes.dita" type="reference"/></relcell></relrow>
+    <relrow><relcell><topicref href="t-choosing-a-mounting-location.dita" type="task"/></relcell><relcell><topicref href="c-straight-pipe-runs.dita" type="concept"/></relcell><relcell><topicref href="r-straight-run-requirements.dita" type="reference"/></relcell></relrow>
+    <relrow><relcell><topicref href="t-connecting-dc-power.dita" type="task"/></relcell><relcell><topicref href="c-power-options.dita" type="concept"/></relcell><relcell><topicref href="r-wiring-terminals.dita" type="reference"/></relcell></relrow>
+    <relrow><relcell><topicref href="t-connecting-ac-power.dita" type="task" product="fm300"/></relcell><relcell><topicref href="c-power-options.dita" type="concept"/></relcell><relcell><topicref href="r-wiring-terminals.dita" type="reference"/></relcell></relrow>
+    <relrow><relcell><topicref href="t-grounding-the-meter.dita" type="task"/></relcell><relcell><topicref href="c-grounding.dita" type="concept"/></relcell><relcell><topicref href="r-wiring-terminals.dita" type="reference"/></relcell></relrow>
+    <relrow><relcell><topicref href="t-connecting-the-relay-outputs.dita" type="task" product="fm300"/></relcell><relcell><topicref href="c-relay-outputs.dita" type="concept" product="fm300"/></relcell><relcell><topicref href="r-relay-output-ratings.dita" type="reference" product="fm300"/><topicref href="r-wiring-terminals.dita" type="reference"/></relcell></relrow>
+    <relrow><relcell><topicref href="t-connecting-modbus.dita" type="task" product="fm300"/></relcell><relcell><topicref href="c-modbus-interface.dita" type="concept" product="fm300"/></relcell><relcell><topicref href="r-wiring-terminals.dita" type="reference"/></relcell></relrow>
+    <relrow><relcell><topicref href="t-configuring-modbus.dita" type="task" product="fm300"/></relcell><relcell><topicref href="c-modbus-interface.dita" type="concept" product="fm300"/></relcell><relcell><topicref href="r-modbus-registers.dita" type="reference" product="fm300"/></relcell></relrow>
+    <relrow><relcell><topicref href="t-commissioning-the-meter.dita" type="task"/></relcell><relcell><topicref href="c-manual-purge-mode.dita" type="concept"/><topicref href="c-installation-requirements.dita" type="concept"/></relcell><relcell><topicref href="r-factory-defaults.dita" type="reference"/></relcell></relrow>
+    <relrow><relcell><topicref href="t-using-manual-purge-mode.dita" type="task"/></relcell><relcell><topicref href="c-manual-purge-mode.dita" type="concept"/></relcell><relcell><topicref href="r-display-symbols.dita" type="reference"/></relcell></relrow>
+    <relrow><relcell><topicref href="t-bleeding-the-pipe.dita" type="task"/></relcell><relcell><topicref href="c-manual-purge-mode.dita" type="concept"/><topicref href="c-empty-pipe-detection.dita" type="concept"/></relcell><relcell></relcell></relrow>
+    <relrow><relcell><topicref href="t-setting-the-alarm-threshold.dita" type="task"/></relcell><relcell><topicref href="c-alarms.dita" type="concept"/></relcell><relcell><topicref href="r-specifications.dita" type="reference"/><topicref href="r-menu-reference.dita" type="reference"/></relcell></relrow>
+    <relrow><relcell><topicref href="t-resetting-the-totalizer.dita" type="task"/></relcell><relcell><topicref href="c-totalizer.dita" type="concept"/></relcell><relcell></relcell></relrow>
+    <relrow><relcell><topicref href="t-setting-the-damping.dita" type="task"/></relcell><relcell><topicref href="c-damping.dita" type="concept"/></relcell><relcell><topicref href="r-menu-reference.dita" type="reference"/></relcell></relrow>
+    <relrow><relcell><topicref href="t-setting-a-passcode.dita" type="task"/></relcell><relcell><topicref href="c-security-and-passcodes.dita" type="concept"/></relcell><relcell></relcell></relrow>
+    <relrow><relcell><topicref href="t-exporting-the-data-log.dita" type="task"/></relcell><relcell><topicref href="c-data-logging.dita" type="concept"/></relcell><relcell><topicref href="r-data-log-format.dita" type="reference"/></relcell></relrow>
+    <relrow><relcell><topicref href="t-zeroing-the-meter.dita" type="task"/></relcell><relcell><topicref href="c-calibration-overview.dita" type="concept"/></relcell><relcell><topicref href="r-specifications.dita" type="reference"/></relcell></relrow>
+    <relrow><relcell><topicref href="t-calibrating-the-meter.dita" type="task"/></relcell><relcell><topicref href="c-calibration-overview.dita" type="concept"/></relcell><relcell><topicref href="r-specifications.dita" type="reference"/></relcell></relrow>
+    <relrow><relcell><topicref href="t-clearing-an-error.dita" type="task"/></relcell><relcell><topicref href="c-error-handling.dita" type="concept"/></relcell><relcell><topicref href="r-error-codes.dita" type="reference"/></relcell></relrow>
+    <relrow><relcell><topicref href="t-updating-the-firmware.dita" type="task"/></relcell><relcell><topicref href="c-firmware-updates.dita" type="concept"/></relcell><relcell><topicref href="r-firmware-versions.dita" type="reference"/></relcell></relrow>
+    <relrow><relcell><topicref href="t-resetting-to-factory-settings.dita" type="task"/></relcell><relcell></relcell><relcell><topicref href="r-factory-defaults.dita" type="reference"/></relcell></relrow>
+  </reltable>
+</map>

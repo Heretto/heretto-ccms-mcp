@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-setting-the-alarm-threshold">
+  <title>Setting the alarm threshold</title>
+  <shortdesc>Set the flow rate above which the meter shows the high-flow alarm.</shortdesc>
+  <taskbody>
+    <context>
+      <p>When the <term keyref="flow-rate">flow rate</term> rises above the <term keyref="alarm-threshold">alarm threshold</term>,
+        the meter shows error E09 and turns on the <uicontrol>ALARM</uicontrol> light.<ph product="fm300"> Any relay
+        assigned to the high-flow alarm closes too.</ph></p>
+      <p product="fm200">On the <ph keyref="product-name-fm200"/>, the alarm threshold range is 1–200 L/min. The default is 150 L/min.</p>
+      <p product="fm300">On the <ph keyref="product-name-fm300"/>, the alarm threshold range is 2–400 L/min. The default is 300 L/min.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Hold <uicontrol>MODE</uicontrol> for three seconds to enter the settings menu.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>MODE</uicontrol> until the display shows <uicontrol>Alarm threshold</uicontrol>.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>UP</uicontrol> or <uicontrol>DOWN</uicontrol> to set the threshold.</cmd>
+        <info>
+          <p product="fm200">You can set a value from 1–200 L/min.</p>
+          <p product="fm300">You can set a value from 2–400 L/min.</p>
+        </info>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>CAL</uicontrol> to save the threshold.</cmd>
+      </step>
+    </steps>
+    <result>
+      <p>The meter raises the high-flow alarm when the flow rate exceeds the new threshold.</p>
+    </result>
+  </taskbody>
+</task>

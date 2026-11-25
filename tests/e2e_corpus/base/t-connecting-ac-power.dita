@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-connecting-ac-power">
+  <title>Connecting AC power</title>
+  <shortdesc>Connect a 100–240 V AC supply to terminals 4 and 5, and the protective earth to terminal 3.</shortdesc>
+  <taskbody>
+    <prereq>
+      <note conkeyref="warnings/mains"/>
+    </prereq>
+    <steps>
+      <step>
+        <cmd>Open the meter housing.</cmd>
+        <info>
+          <fig>
+            <title>Wiring terminals</title>
+            <image keyref="img-terminals">
+              <alt>The numbered wiring terminals inside the meter housing.</alt>
+            </image>
+          </fig>
+        </info>
+      </step>
+      <step>
+        <cmd>Connect the line (L) wire to terminal 4.</cmd>
+      </step>
+      <step>
+        <cmd>Connect the neutral (N) wire to terminal 5.</cmd>
+      </step>
+      <step>
+        <cmd>Connect the protective earth wire to terminal 3.</cmd>
+      </step>
+      <step>
+        <cmd>Close the meter housing.</cmd>
+      </step>
+      <step>
+        <cmd>Turn on the power supply.</cmd>
+      </step>
+    </steps>
+    <result>
+      <p>The display turns on and shows the <term keyref="flow-rate">flow rate</term>.</p>
+    </result>
+  </taskbody>
+</task>

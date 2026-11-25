@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="r-wiring-terminals">
+  <title>Wiring terminals</title>
+  <shortdesc>The terminals in the meter's connection compartment and what to connect to each.</shortdesc>
+  <refbody>
+    <section>
+      <fig>
+        <title>Terminal block</title>
+        <image keyref="img-terminals">
+          <alt>The terminal block in the connection compartment, with its numbered terminals.</alt>
+        </image>
+      </fig>
+    </section>
+    <simpletable id="terminals" relcolwidth="1* 3*">
+      <sthead>
+        <stentry>Terminal</stentry>
+        <stentry>Function</stentry>
+      </sthead>
+      <strow id="terminal-1">
+        <stentry>1</stentry>
+        <stentry>+24 V DC</stentry>
+      </strow>
+      <strow id="terminal-2">
+        <stentry>2</stentry>
+        <stentry>0 V</stentry>
+      </strow>
+      <strow id="terminal-3">
+        <stentry>3</stentry>
+        <stentry>Protective earth</stentry>
+      </strow>
+      <strow id="terminal-4" product="fm300">
+        <stentry>4</stentry>
+        <stentry>L (100–240 V AC)</stentry>
+      </strow>
+      <strow id="terminal-5" product="fm300">
+        <stentry>5</stentry>
+        <stentry>N</stentry>
+      </strow>
+      <strow id="terminal-6-7" product="fm300">
+        <stentry>6–7</stentry>
+        <stentry>Relay 1</stentry>
+      </strow>
+      <strow id="terminal-8-9" product="fm300">
+        <stentry>8–9</stentry>
+        <stentry>Relay 2</stentry>
+      </strow>
+      <strow id="terminal-10" product="fm300">
+        <stentry>10</stentry>
+        <stentry>RS-485 A</stentry>
+      </strow>
+      <strow id="terminal-11" product="fm300">
+        <stentry>11</stentry>
+        <stentry>RS-485 B</stentry>
+      </strow>
+    </simpletable>
+  </refbody>
+</reference>

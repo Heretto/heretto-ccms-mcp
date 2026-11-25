@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">
+<topic id="rn-firmware-2-2">
+  <title>Firmware 2.2 release notes</title>
+  <shortdesc>Firmware 2.2 adds data log export and a wider damping range to the <ph keyref="product-family"/> meters.</shortdesc>
+  <body>
+    <ul>
+      <li id="data-log-export">Adds data log export over USB.</li>
+      <li id="damping-range">Extends the <term keyref="damping">damping</term> range to 0–30 s.</li>
+    </ul>
+  </body>
+</topic>

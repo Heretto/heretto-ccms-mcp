@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-alarms">
+  <title>Alarms</title>
+  <shortdesc>The meter raises a high-flow alarm when the flow rate rises above the alarm threshold.</shortdesc>
+  <conbody>
+    <p>When the <term keyref="flow-rate">flow rate</term> rises above the <term keyref="alarm-threshold">alarm threshold</term>, the display shows error E09 and the <uicontrol>ALARM</uicontrol> light turns on. Error E09 tells you to reduce the flow or raise the alarm threshold. It clears by itself when the flow rate falls below the threshold.</p>
+    <p>The high-flow alarm and error E09 were added in firmware 2.1.</p>
+    <p product="fm300">On the <ph keyref="product-name-fm300"/>, a <term keyref="relay-output">relay output</term> assigned to the high-flow alarm closes while the alarm is active, so that a controller can respond.</p>
+  </conbody>
+</concept>

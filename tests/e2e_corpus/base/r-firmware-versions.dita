@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE reference PUBLIC "-//OASIS//DTD DITA Reference//EN" "reference.dtd">
+<reference id="r-firmware-versions">
+  <title>Firmware versions</title>
+  <shortdesc>The changes in each firmware version up to the current version, <ph keyref="current-firmware"/>.</shortdesc>
+  <refbody>
+    <simpletable id="firmware-versions" relcolwidth="1* 5*">
+      <sthead>
+        <stentry>Version</stentry>
+        <stentry>Changes</stentry>
+      </sthead>
+      <strow id="firmware-2-1">
+        <stentry>2.1</stentry>
+        <stentry>
+          <ul>
+            <li>Adds the high-flow alarm and error code E09.</li>
+          </ul>
+        </stentry>
+      </strow>
+      <strow id="firmware-2-2">
+        <stentry>2.2</stentry>
+        <stentry>
+          <ul>
+            <li>Adds data log export over USB.</li>
+            <li>Extends the <term keyref="damping">damping</term> range to 0–30 s.</li>
+          </ul>
+        </stentry>
+      </strow>
+      <strow id="firmware-2-3">
+        <stentry>2.3</stentry>
+        <stentry>
+          <ul>
+            <li>Adds passcode lockout after 5 wrong attempts.</li>
+            <li product="fm300">Adds <term keyref="modbus">Modbus</term> baud rate 38400.</li>
+          </ul>
+        </stentry>
+      </strow>
+    </simpletable>
+  </refbody>
+</reference>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="w-warnings">
+  <title>Warnings</title>
+  <shortdesc>Hazard statements reused across the <ph keyref="product-family"/> documentation.</shortdesc>
+  <conbody>
+    <note id="electrical" type="warning">Disconnect the power supply before opening the housing.</note>
+    <note id="mains" type="danger">Mains voltage. Only a qualified electrician may connect the 100–240 V AC supply.</note>
+    <note id="pressure" type="warning">Depressurize and drain the pipe before removing the meter.</note>
+    <note id="hot-fluid" type="caution">The meter body can be hot. Let it cool below 40 °C before touching it.</note>
+    <note id="lifting" type="caution">Use two people to lift a meter larger than DN50.</note>
+    <note id="esd" type="notice">Touch the earth terminal before handling the circuit board, to discharge static.</note>
+    <note id="battery" type="warning">Use only a CR123A lithium battery. Other batteries can overheat.</note>
+    <note id="chemicals" type="notice">Don't clean the sensor with solvents. Use water and a soft brush.</note>
+  </conbody>
+</concept>

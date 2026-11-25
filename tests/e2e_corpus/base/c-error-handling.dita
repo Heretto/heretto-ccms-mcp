@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN" "concept.dtd">
+<concept id="c-error-handling">
+  <title>Error handling</title>
+  <shortdesc>When the meter detects a problem, it shows an error code on the display and turns on the <uicontrol>ALARM</uicontrol> light.</shortdesc>
+  <conbody>
+    <p>Each error has a code<ph product="fm200">, from E01 to E09 except E08</ph><ph product="fm300">, from E01 to E09</ph>. The display shows the code and the <uicontrol>ALARM</uicontrol> light stays on while any error is active, so that you can see from a distance that the meter needs attention. <ph product="fm300">A <term keyref="relay-output">relay output</term> assigned to <uicontrol>Error</uicontrol> closes while any error is active, to signal it to a controller.</ph></p>
+    <p>Errors E01 to E05 and the high-flow alarm E09 clear themselves when their cause goes away. Errors E06 and E07<ph product="fm300">, and E08,</ph> stay on the display until you fix the cause and press <uicontrol>MODE</uicontrol> to clear them.</p>
+    <p>The error codes table lists each code, what it means and what to do.</p>
+  </conbody>
+</concept>

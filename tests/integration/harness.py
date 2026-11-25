@@ -19,6 +19,7 @@ from xml.sax.saxutils import escape
 
 import httpx
 import mcp.types as types
+import pytest
 
 from heretto_ccms_mcp.client import HerettoCCMSClient
 
@@ -243,3 +244,24 @@ class Tools:
             return json.loads(text)
         except json.JSONDecodeError:
             return text
+
+
+LOCKOUT_ADVICE = (
+    "Heretto refused the {who} account's credentials (HTTP 401). Stopping the "
+    "whole run: every further attempt counts as a bad sign-in, and Heretto "
+    "locks an account for 30 minutes after 5 of them, even for a correct "
+    "token. Check the token in testing.env, make sure nothing else (Claude "
+    "Desktop, another session) is using an old token for that account, wait "
+    "out any lockout, then run again."
+)
+
+
+def check_account(base_url: str, account: str, token: str, who: str) -> None:
+    """One sign-in check before a run; stops the whole pytest session on 401
+    instead of letting every test fail against a locked account."""
+    response = httpx.get(
+        f"{base_url}/rest/branches/", auth=(account, token), timeout=30
+    )
+    if response.status_code == 401:
+        pytest.exit(LOCKOUT_ADVICE.format(who=who), returncode=2)
+    response.raise_for_status()

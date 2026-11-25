@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-reading-the-data-log">
+  <title>Reading the data log</title>
+  <shortdesc>View the readings the meter has logged on its display.</shortdesc>
+  <taskbody>
+    <context>
+      <p>The meter logs the <term keyref="flow-rate">flow rate</term>, the total and its status every 5 min by default.
+        At that interval, the log holds 90 days of readings.</p>
+    </context>
+    <steps>
+      <step>
+        <cmd>Hold <uicontrol>MODE</uicontrol> for three seconds to enter the settings menu.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>MODE</uicontrol> until the display shows <uicontrol>View log</uicontrol>.</cmd>
+      </step>
+      <step>
+        <cmd>Press <uicontrol>UP</uicontrol> or <uicontrol>DOWN</uicontrol> to move through the logged values.</cmd>
+      </step>
+    </steps>
+  </taskbody>
+</task>

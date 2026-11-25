@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE task PUBLIC "-//OASIS//DTD DITA Task//EN" "task.dtd">
+<task id="t-mounting-the-display-remotely">
+  <title>Mounting the display remotely</title>
+  <shortdesc>Mount the display on the remote display bracket, up to 10 m from the meter, when the meter itself is hard to reach.</shortdesc>
+  <taskbody>
+    <prereq>
+      <note conkeyref="warnings/electrical"/>
+      <p>You need the remote display bracket and the display cable. The cable is up to 10 m long.</p>
+    </prereq>
+    <steps>
+      <step conkeyref="common-steps/isolate"><cmd/></step>
+      <step>
+        <cmd>Fasten the remote display bracket to a wall or post within reach of the display cable.</cmd>
+      </step>
+      <step>
+        <cmd>Open the meter housing.</cmd>
+      </step>
+      <step>
+        <cmd>Remove the display from the meter housing.</cmd>
+      </step>
+      <step>
+        <cmd>Connect the display cable to the meter and to the display.</cmd>
+      </step>
+      <step>
+        <cmd>Fasten the display to the remote display bracket.</cmd>
+      </step>
+      <step>
+        <cmd>Close the meter housing.</cmd>
+      </step>
+      <step>
+        <cmd>Turn on the power supply.</cmd>
+      </step>
+    </steps>
+    <result>
+      <p>The display on the bracket shows the <term keyref="flow-rate">flow rate</term>.</p>
+    </result>
+  </taskbody>
+</task>
