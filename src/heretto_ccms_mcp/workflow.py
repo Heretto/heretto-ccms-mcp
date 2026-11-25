@@ -222,6 +222,10 @@ def _require_reason(reason: Optional[str]) -> str:
 
 # edit_document operations that only add or resolve draft comments.
 COMMENT_OPERATIONS = frozenset({"comment", "resolve_comment"})
+# Writes that change what other maps and documents show, so the result says
+# who else uses the document.
+SHARED_USE_KINDS = frozenset({"content", "edit", "suggestion"})
+MAP_EXTENSIONS = (".ditamap", ".bookmap")
 
 
 def _edit_action(operations: Any, track_changes: bool) -> str:
@@ -237,6 +241,31 @@ def _edit_action(operations: Any, track_changes: bool) -> str:
             return "resolve"
         action = "suggest" if track_changes else "edit"
     return action
+
+
+def _used_by(document_id: str, links: list[dict]) -> Optional[dict]:
+    """How many other maps and documents link to a document; None if none."""
+    sources = {}
+    for link in links:
+        source = link.get("source-file-id")
+        if source and source != document_id:
+            sources[source] = (link.get("source-file-uri") or "").lower()
+    if not sources:
+        return None
+    maps = sum(1 for uri in sources.values() if uri.endswith(MAP_EXTENSIONS))
+    documents = len(sources) - maps
+    users = [
+        f"{n} {word}{'' if n == 1 else 's'}"
+        for n, word in ((maps, "map"), (documents, "other document"))
+        if n
+    ]
+    return {
+        "maps": maps,
+        "documents": documents,
+        "note": f"Used by {' and '.join(users)}: check the change suits each "
+        "(get_inbound_links lists them; analyze_impact, if available, says how "
+        "each uses this document)",
+    }
 
 
 def _signals(metadata: dict[str, str]) -> dict:
@@ -308,6 +337,10 @@ class WorkManager:
         # Reads and writes take turns, so handles never change mid-call.
         self._operation_lock = self.documents.lock
         self._scopes: dict[str, Scope] = {}
+        # Which other maps and documents use each document written in the
+        # active unit of work: looked up once per document (None: no others,
+        # or the lookup failed).
+        self._used_by: dict[str, Optional[dict]] = {}
 
     @property
     def account(self) -> str:
@@ -358,6 +391,7 @@ class WorkManager:
             "scopes": [],
         }
         self._scopes = {}
+        self._used_by = {}
         self._save_work()
         self.client.work_branch = branch
         self._audit(
@@ -524,6 +558,7 @@ class WorkManager:
         }
         self._audit("finish_work", summary=summary, report=report)
         self._scopes = {}
+        self._used_by = {}
         self._work = None
         self.client.work_branch = None
         self.state.set_work(None)
@@ -571,6 +606,7 @@ class WorkManager:
         self._work = None
         self.client.work_branch = None
         self._scopes = {}
+        self._used_by = {}
         self._unclaim()
         return {
             "work_id": work["id"],
@@ -650,6 +686,7 @@ class WorkManager:
         self._work = work
         self.client.work_branch = work.get("branch")
         self._scopes = {}
+        self._used_by = {}
         self._audit(
             "resume_work",
             changed_while_paused=[d["document_id"] for d in changed],
@@ -1755,6 +1792,9 @@ class WorkManager:
             reason=reason,
             checksum_before=info["metadata"].get("normalized-checksum"),
         )
+        used_by = (
+            await self._shared_use(document_id) if kind in SHARED_USE_KINDS else None
+        )
         return {
             "status": "staged" if change else "committed",
             "document_id": document_id,
@@ -1763,8 +1803,23 @@ class WorkManager:
             "revision_recorded": change is None,
             "lock": "held" if held else "released",
             "validation": validation,
+            **({"used_by": used_by} if used_by else {}),
             **({"warning": "; ".join(warnings)} if warnings else {}),
         }
+
+    async def _shared_use(self, document_id: str) -> Optional[dict]:
+        """Which other maps and documents link to this one, from one
+        where-used request per document per unit of work. Links from places
+        the policy hides are left out, as get_inbound_links leaves them out.
+        A failed lookup is only logged: the write has already landed."""
+        if document_id not in self._used_by:
+            try:
+                links = await self.client.get_inbound_links(document_id)
+                self._used_by[document_id] = _used_by(document_id, links)
+            except Exception as e:
+                logger.info(f"Where-used lookup failed for {document_id}: {e}")
+                self._used_by[document_id] = None
+        return self._used_by[document_id]
 
     async def _finish_auto_commit(
         self,

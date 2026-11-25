@@ -69,7 +69,7 @@ Review actions are also `edit_document` operations (`comment`, `resolve_comment`
 - **get_releases** - Get releases for a resource
 
 ### Publishing
-- **list_publishing_scenarios** / **publish** / **get_publish_job** / **download_publish_output** *(beta, off by default)* - Publish a map with an allowed scenario, wait for it, and download the output (also needs `HERETTO_PUBLISH_SCENARIOS`)
+- **list_publishing_scenarios** / **publish** / **get_publish_job** / **download_publish_output** *(beta, off by default)* - Publish a map with an allowed scenario, wait for it (a failed job comes with the error lines from its log), and download the output (also needs `HERETTO_PUBLISH_SCENARIOS`)
 
 ### Search
 - **search** - Keyword, metadata and date search in one branch, repository or folder
@@ -470,10 +470,12 @@ Publishing tools are in beta: they're off until named in `HERETTO_ENABLE_TOOLS`,
 
 Agents can publish a map and check the result: `list_publishing_scenarios`, `publish`, `get_publish_job` (with `wait_seconds` to wait for the job) and `download_publish_output`, which unpacks the output (for example the PDF and DITA-OT logs) under `HERETTO_STATE_DIR/publish/<job-id>/` and lists any errors from the logs in `log_problems`. Warnings are in `log_warnings`, with the total in `log_warning_count`: a job can succeed with a broken layout, such as text overflowing a table.
 
+When a job fails, `get_publish_job` says why without a download: `errors` lists up to 20 distinct error lines from its DITA-OT log (DITA-OT messages such as `[DOTX008E]`, `[ERROR]` lines and `BUILD FAILED`; stack traces are left out), each at most 300 characters, with the build machine's paths cut to file names. A job that failed before DITA-OT ran (usually a wrong scenario or parameter) has no log, and `errors_note` says so. `errors_note` also says when the log couldn't be read or is over 20 MB; the job's status is returned either way.
+
 - **Off by default.** Only the scenario IDs in `HERETTO_PUBLISH_SCENARIOS` can be run, and the tools aren't listed without it. Some scenarios deploy content (for example to a help site), so allow them one by one; a DITA-OT PDF scenario is a safe start.
 - **Policy:** publishing needs write access where the map is; checking jobs and downloading output need read access there.
 - **Parameters** are checked against the scenario's own list and allowed values before the job starts. A parameter that picks a file must name a file the agent may read. A parameter without a list of allowed values accepts any text up to 200 characters.
-- **Downloading output is refused, and not listed, while reads are limited by path** (`HERETTO_READ_PATHS`, or a policy file that limits reads), because output can include content from outside the readable scope.
+- **Downloading output is refused, and not listed, while reads are limited by path** (`HERETTO_READ_PATHS`, or a policy file that limits reads), because output can include content from outside the readable scope. A failed job's `errors` are still given, since they are only capped error lines (see [SECURITY.md](docs/SECURITY.md)).
 - **Output is unpacked privately:** the folders and files are readable only by you on macOS and Linux (0700/0600). On Windows, privacy comes from your user profile's permissions. At most 5,000 files and 500 MB are unpacked, and downloading a job again replaces its folder.
 - **Audit:** `publish` is recorded in the work's audit log only while a unit of work is active.
 
@@ -707,7 +709,9 @@ Operations (each names its target element by handle):
 Returns: the write result plus {"operations": [...], "updated": [changed elements], "track_changes"}
   updated: each changed element as it now is; a removed one as {"handle", "removed": true,
   "element", "xml"}, quoting what was removed so a wrong target shows
+  used_by: {"maps", "documents", "note"}, only when other maps or documents link to this one
 ```
+`used_by` (also in the results of `update_document_content`, `replace_file`, `suggest_change` and `resolve_suggestion`) counts the other maps and documents that link to the document you changed, so a change to shared content can't go unnoticed: check the change suits each (`get_inbound_links` lists them; `analyze_impact` says how each uses it). It's looked up once per document per unit of work, from Heretto's where-used list. As with `get_inbound_links`, links from places you can't read aren't counted. If the lookup fails, the field is left out; the write is unaffected.
 At most 50 operations per call. The review operations are refused while their matching beta tool is off (the default); the other operations, tracked or not, are always available.
 Heretto's editor can't accept or reject tracked *attribute* changes (only `resolve_suggestion` can), so prefer making attribute changes directly unless a reviewer will resolve them.
 
@@ -769,6 +773,7 @@ Arguments:
 - if_locked: "wait" or "skip", only after a needs_decision result
 
 Returns: {"status": "committed" | "staged" | "blocked" | "needs_decision", ...}
+  used_by: when other maps or documents use this one (see edit_document)
 ```
 
 #### upload_file
@@ -794,6 +799,7 @@ Arguments:
 - if_locked: "wait" or "skip", only after a needs_decision result
 
 Returns: {"status": "committed" | "staged" | "blocked" | "needs_decision", ...}
+  used_by: when other maps or documents use this one (see edit_document)
 ```
 
 #### update_metadata
@@ -828,6 +834,7 @@ Beta, off by default. Convenience wrappers for single review actions; the same a
 suggest_change: document_id, find (exact text, one element, no markup, unique),
   replace_with (plain; empty deletes), reason, if_locked
   → a single tracked replace_text; write result plus {"suggestion_id", "deleted", "inserted"}
+  (and used_by, as for edit_document)
 resolve_suggestion: document_id, suggestion_id (from list_reviews), action ("accept"/"reject"),
   reason, if_locked. Only that suggestion's markup is removed; everything else stays protected.
 add_draft_comment: document_id, find, comment, reason → write result plus {"comment_id"}

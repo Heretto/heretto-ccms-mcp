@@ -1,6 +1,7 @@
 """Publishing: allowlisted scenarios only, runs as a write to the map's
 location, and output is unpacked safely for the agent to inspect."""
 
+import gzip
 import io
 import json
 import os
@@ -194,6 +195,141 @@ async def test_get_publish_job_can_wait(publishing, api, monkeypatch):
     assert len(sleeps) == 2
 
 
+# Why a job failed: error lines from its log
+
+JOB_URL = f"{V2}/files/{MAP}/publishes/{JOB}"
+FAILED_LOG = """\
+==> Move metadata entries
+DITAOT-WORKER-ERROR: Error: [DOTJ021E] No output generated for 'file:/home/dita-ot/x1/source/0/c-bad.dita' because the resource is not valid DITA.
+Warning: file:/home/dita-ot/x1/source/0/probe.ditamap:3:864: [DOTX023W]: Unable to retrieve navtitle
+DITAOT-WORKER-ERROR: Error: file:/home/dita-ot/x1/source/0/probe.ditamap:3:864: [DOTX008E] The resource cannot be loaded.
+[ERROR] Anttask - Error rendering fo file: /home/dita-ot/x1/ot-temp/topic.fo
+DITAOT-WORKER-ERROR: Error: Build failed with an exception: [PDFX013F] The PDF file '/home/dita-ot/x1/ot-output/pdf/probe.pdf' cannot be generated.
+DITAOT-WORKER-ERROR: \tat org.dita.dost.ant.DITAOTFailTask.execute(DITAOTFailTask.java:100)
+DITAOT-WORKER-ERROR: Caused by: [PDFX013F] again
+DITAOT-WORKER-ERROR: \t... 42 more
+DITAOT-WORKER-ERROR: Error: [DOTJ021E] No output generated for 'file:/home/dita-ot/x1/source/0/c-bad.dita' because the resource is not valid DITA.
+DITAOT-WORKER-ERROR: BUILD FAILED in 9 seconds
+"""
+
+
+def assets(*paths):
+    return {"content": [{"filePath": p} for p in paths], "totalElements": len(paths)}
+
+
+def failed_job_with_log(api, log=FAILED_LOG):
+    api.add("GET", JOB_URL, json=job("DONE", "FAIL"))
+    api.add(
+        "GET",
+        f"{JOB_URL}/assets",
+        json=assets(
+            "ot-output/pdf/install-log.txt",
+            "ot-output/pdf/log.txt",
+            "ot-output/pdf/ot-runner-log.txt",
+        ),
+    )
+    api.add("GET", f"{JOB_URL}/assets/ot-output/pdf/log.txt", text=log)
+
+
+async def test_a_failed_job_says_why(publishing, api):
+    failed_job_with_log(api)
+    result = await call("get_publish_job", {"map_id": MAP, "job_id": JOB})
+    assert result["result"] == "FAIL"
+    assert result["errors"] == [
+        "Error: [DOTJ021E] No output generated for 'c-bad.dita' because the "
+        "resource is not valid DITA.",
+        "Error: probe.ditamap:3:864: [DOTX008E] The resource cannot be loaded.",
+        "[ERROR] Anttask - Error rendering fo file: topic.fo",
+        "Error: Build failed with an exception: [PDFX013F] The PDF file "
+        "'probe.pdf' cannot be generated.",
+        "BUILD FAILED in 9 seconds",
+    ]
+    assert "errors_note" not in result
+    fetched = [r for r in api.requests if "/assets/" in r.url.path]
+    assert [r.url.path for r in fetched] == [f"{JOB_URL}/assets/ot-output/pdf/log.txt"]
+    assert fetched[0].headers["Accept"] == "application/octet-stream"
+    assert not [r for r in api.requests if "assets-all" in r.url.path]
+
+
+async def test_a_compressed_log_is_read(publishing, api):
+    # Heretto gzips logs; the capped read decodes them once, not twice.
+    failed_job_with_log(api)
+    api.add(
+        "GET",
+        f"{JOB_URL}/assets/ot-output/pdf/log.txt",
+        content=gzip.compress(FAILED_LOG.encode()),
+        headers={"Content-Encoding": "gzip"},
+    )
+    result = await call("get_publish_job", {"map_id": MAP, "job_id": JOB})
+    assert len(result["errors"]) == 5
+
+
+async def test_the_runner_log_is_read_when_there_is_no_build_log(publishing, api):
+    api.add("GET", JOB_URL, json=job("DONE", "FAIL"))
+    api.add("GET", f"{JOB_URL}/assets", json=assets("out/ot-runner-log.txt"))
+    api.add(
+        "GET",
+        f"{JOB_URL}/assets/out/ot-runner-log.txt",
+        text="INFO: DITAOT-WORKER-ERROR: Error: [DOTX008E] Not loaded\n",
+    )
+    result = await call("get_publish_job", {"map_id": MAP, "job_id": JOB})
+    assert result["errors"] == ["Error: [DOTX008E] Not loaded"]
+
+
+async def test_errors_are_capped(publishing, api):
+    log = "".join(f"[DOTX{i:03d}E] {'x' * 400}\n" for i in range(30))
+    failed_job_with_log(api, log)
+    result = await call("get_publish_job", {"map_id": MAP, "job_id": JOB})
+    assert len(result["errors"]) == 20
+    assert all(len(line) == 300 for line in result["errors"])
+
+
+@pytest.mark.parametrize("listing", [assets(), None])
+async def test_a_job_that_failed_before_dita_ot_ran(publishing, api, listing):
+    api.add("GET", JOB_URL, json=job("DONE", "FAIL"))
+    if listing is not None:
+        api.add("GET", f"{JOB_URL}/assets", json=listing)  # else 404
+    result = await call("get_publish_job", {"map_id": MAP, "job_id": JOB})
+    assert result["result"] == "FAIL"
+    assert result["errors"] == []
+    assert "before DITA-OT ran" in result["errors_note"]
+
+
+async def test_a_log_without_error_lines(publishing, api):
+    failed_job_with_log(api, "==> Build FO\nWarning: [DOTX023W] navtitle\n")
+    result = await call("get_publish_job", {"map_id": MAP, "job_id": JOB})
+    assert result["errors"] == []
+    assert "no error lines" in result["errors_note"]
+
+
+async def test_an_oversized_log_isnt_read(publishing, api, monkeypatch):
+    from heretto_ccms_mcp import client as client_module
+
+    monkeypatch.setattr(client_module, "MAX_LOG_BYTES", 100)
+    failed_job_with_log(api)
+    result = await call("get_publish_job", {"map_id": MAP, "job_id": JOB})
+    assert (result["done"], result["result"]) == (True, "FAIL")
+    assert result["errors"] == []
+    assert "too large" in result["errors_note"]
+
+
+async def test_a_failed_log_read_doesnt_fail_the_check(publishing, api):
+    api.add("GET", JOB_URL, json=job("DONE", "FAIL"))
+    api.add("GET", f"{JOB_URL}/assets", status=500)
+    result = await call("get_publish_job", {"map_id": MAP, "job_id": JOB})
+    assert (result["done"], result["result"]) == (True, "FAIL")
+    assert result["errors"] == []
+    assert "couldn't be read" in result["errors_note"]
+    assert "http" not in result["errors_note"].lower()
+
+
+async def test_logs_are_read_only_for_failed_jobs(publishing, api):
+    api.add("GET", JOB_URL, json=job("DONE", "SUCCESS"))
+    result = await call("get_publish_job", {"map_id": MAP, "job_id": JOB})
+    assert "errors" not in result
+    assert not [r for r in api.requests if "/assets" in r.url.path]
+
+
 def zipped(files):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as z:
@@ -296,6 +432,18 @@ async def test_download_is_refused_while_reads_are_scoped(publishing, api):
     )
     result = await call("download_publish_output", {"map_id": MAP, "job_id": JOB})
     assert "scoped" in result["error"] or "limited" in result["error"]
+    assert not [r for r in api.requests if "assets-all" in r.url.path]
+
+
+@pytest.mark.parametrize("policy", [SCOPED])
+async def test_failed_jobs_say_why_while_reads_are_scoped(publishing, api):
+    # Only error lines, capped and cut to file names, while the output itself
+    # stays out of reach (see docs/SECURITY.md).
+    locate(api, MAP, PUB + ("guide.ditamap",))
+    failed_job_with_log(api)
+    result = await call("get_publish_job", {"map_id": MAP, "job_id": JOB})
+    assert len(result["errors"]) == 5
+    assert not [e for e in result["errors"] if "/home/" in e]
     assert not [r for r in api.requests if "assets-all" in r.url.path]
 
 

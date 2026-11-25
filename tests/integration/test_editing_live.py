@@ -8,7 +8,7 @@ import pytest
 from heretto_ccms_mcp.tracking import change_ids, resolve
 from heretto_ccms_mcp.xmltree import parse, serialize
 
-from .harness import ToolError
+from .harness import ToolError, eventually
 
 TASK = (
     '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -317,3 +317,50 @@ async def test_review_actions_as_operations(sandbox, tools):
     assert "ezd-review" not in final  # the suggestion's markup is gone
     assert 'disposition="completed"' in final
     await tools.call("finish_work", summary="done")
+
+
+async def test_edits_to_shared_topics_say_who_uses_them(sandbox, tools):
+    doc_id = await sandbox.client.create_document(sandbox.folder_id, "cal.dita", TASK)
+    alone_id = await sandbox.create_topic("alone.dita", "Alone", "Nobody uses this.")
+    await sandbox.create_map("guide.ditamap", "Guide", ["cal.dita"])
+    await sandbox.create_map("quick.ditamap", "Quick start", ["cal.dita"])
+
+    async def both_maps_link():
+        links = await sandbox.client.get_inbound_links(doc_id)
+        return len({link.get("source-file-id") for link in links}) >= 2
+
+    await eventually(both_maps_link, what="where-used to list both maps")
+    await tools.call("begin_work", title="Calibration", intent="test")
+    title = await handle(tools, doc_id, "//title")
+    first = await edit(
+        tools,
+        doc_id,
+        None,
+        [
+            {
+                "op": "replace_text",
+                "target": title,
+                "find": "Calibrating",
+                "replace_with": "Calibrate",
+            }
+        ],
+    )
+    assert first["status"] == "committed"
+    assert (first["used_by"]["maps"], first["used_by"]["documents"]) == (2, 0)
+    assert first["used_by"]["note"].startswith("Used by 2 maps")
+    alone_title = await handle(tools, alone_id, "//title")
+    alone = await edit(
+        tools,
+        alone_id,
+        None,
+        [
+            {
+                "op": "replace_text",
+                "target": alone_title,
+                "find": "Alone",
+                "replace_with": "On its own",
+            }
+        ],
+    )
+    assert alone["status"] == "committed" and "used_by" not in alone
+    await tools.call("finish_work", summary="Done")

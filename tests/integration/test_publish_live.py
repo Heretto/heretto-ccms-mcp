@@ -62,3 +62,42 @@ async def test_publish_a_map_to_pdf(sandbox, tools, publishing):
     pdfs = [Path(f["path"]) for f in output["files"] if f["path"].endswith(".pdf")]
     assert pdfs, output
     assert pdfs[0].read_bytes().startswith(b"%PDF")
+
+
+# A topic without a DOCTYPE: DITA-OT can't load it, so the PDF build fails. The
+# server's create_document refuses this, so the test uses the client directly.
+NO_DOCTYPE = (
+    b'<?xml version="1.0" encoding="UTF-8"?>\n'
+    b'<concept id="c-bad"><title>No doctype</title><conbody><p>x</p></conbody>'
+    b"</concept>"
+)
+BAD_MAP = (
+    b'<?xml version="1.0" encoding="UTF-8"?>\n'
+    b'<!DOCTYPE map PUBLIC "-//OASIS//DTD DITA Map//EN" "map.dtd">\n'
+    b'<map><title>Failing build</title><topicref href="c-bad.dita"/></map>'
+)
+
+
+async def test_a_failed_job_says_why(sandbox, tools, publishing):
+    await sandbox.client.create_document(sandbox.folder_id, "c-bad.dita", NO_DOCTYPE)
+    map_id = await sandbox.client.create_document(
+        sandbox.folder_id, "bad.ditamap", BAD_MAP
+    )
+    job = await tools.call(
+        "publish",
+        map_id=map_id,
+        scenario_id=publishing,
+        parameters={"transtype": "pdf"},
+        description="MCP integration test: failing build",
+    )
+    status = await tools.call(
+        "get_publish_job", map_id=map_id, job_id=job["job_id"], wait_seconds=300
+    )
+    assert status["done"], status
+    assert status["result"] == "FAIL", status
+    errors = status["errors"]
+    assert errors and len(errors) <= 20, status
+    assert all(len(e) <= 300 for e in errors)
+    assert any("c-bad.dita" in e for e in errors), errors
+    assert any("BUILD FAILED" in e for e in errors), errors
+    assert not any("/home/" in e or " at org." in e for e in errors), errors

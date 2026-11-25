@@ -10,7 +10,7 @@ import unicodedata
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape
 
@@ -46,6 +46,10 @@ logger = logging.getLogger(__name__)
 
 class CredentialsRefused(RuntimeError):
     """Heretto refused the account's credentials; nothing more is sent."""
+
+
+class TooLarge(ValueError):
+    """A response was larger than the caller allowed; the rest wasn't read."""
 
 
 CREDENTIALS_REFUSED = (
@@ -131,6 +135,10 @@ REPORT_POSTS = frozenset(
 JOB_STATUSES = ("active", "overdue", "completed", "cancelled")
 JOB_TYPES = frozenset({"xliffpackage", "sourcepackage"})
 MAX_JOBS_LISTED = 200
+# A publishing job's DITA-OT log, read to explain a failure. log.txt is the
+# build's own log; ot-runner-log.txt repeats it with a prefix on every line.
+PUBLISH_LOGS = ("log.txt", "ot-runner-log.txt")
+MAX_LOG_BYTES = 20 * 1024 * 1024
 
 
 def _millis(value: Any) -> Optional[str]:
@@ -377,6 +385,7 @@ class HerettoCCMSClient:
         json_data: Optional[Dict[str, Any]] = None,
         data: Optional[bytes] = None,
         params: Optional[Dict[str, str]] = None,
+        max_bytes: Optional[int] = None,
     ) -> httpx.Response:
         """Make an authenticated request to the Heretto API.
 
@@ -409,20 +418,52 @@ class HerettoCCMSClient:
             content=data,
             params=params,
             extensions={REPEATABLE: OPERATIONS[decision.op].level == Access.READ},
+            max_bytes=max_bytes,
         )
         response.raise_for_status()
         return response
 
-    async def _send(self, method: str, url: str, **kwargs) -> httpx.Response:
+    async def _send(
+        self, method: str, url: str, max_bytes: Optional[int] = None, **kwargs
+    ) -> httpx.Response:
         """Every request to Heretto goes through here.
 
         Heretto locks an account for 30 minutes after 5 failed sign-ins, even
         for a correct token afterwards, so after one refusal nothing more is
         sent until the server is restarted with corrected credentials.
+
+        With ``max_bytes``, the body is read only that far: a longer one
+        raises TooLarge.
         """
         if self._credentials_refused:
             raise CredentialsRefused(CREDENTIALS_REFUSED)
-        response = await self._http.request(method, url, auth=self.auth, **kwargs)
+        if max_bytes is None:
+            response = await self._http.request(method, url, auth=self.auth, **kwargs)
+        else:
+            request = self._http.build_request(method, url, **kwargs)
+            streamed = await self._http.send(request, auth=self.auth, stream=True)
+            try:
+                body = bytearray()
+                if streamed.status_code != 401:
+                    async for chunk in streamed.aiter_bytes():
+                        body.extend(chunk)
+                        if len(body) > max_bytes:
+                            raise TooLarge(f"The response is over {max_bytes} bytes")
+            finally:
+                await streamed.aclose()
+            # The body is decoded already, so it mustn't say it's compressed.
+            headers = [
+                (k, v)
+                for k, v in streamed.headers.multi_items()
+                if k.lower()
+                not in ("content-encoding", "content-length", "transfer-encoding")
+            ]
+            response = httpx.Response(
+                streamed.status_code,
+                headers=headers,
+                content=bytes(body),
+                request=request,
+            )
         if response.status_code == 401:
             self._credentials_refused = True
             raise CredentialsRefused(CREDENTIALS_REFUSED)
@@ -1669,6 +1710,57 @@ class HerettoCCMSClient:
             headers={"Accept": "application/json"},
         )
         return response.json()
+
+    async def get_publish_log(self, map_id: str, job_id: str) -> Optional[str]:
+        """A job's DITA-OT log, to explain a failure; None if it has none.
+
+        A job that failed before DITA-OT ran (bad parameters or scenario) has
+        no files at all. Reading the log is part of checking the job, so it
+        needs only get_publish_job. Only the log is fetched, never the output,
+        and at most MAX_LOG_BYTES of it (TooLarge beyond that).
+        """
+        decision = await self._authorize("get_publish_job", map_id)
+        job_url = self._publish_url(
+            "files", _check_id(map_id), "publishes", _check_id(job_id, "job id")
+        )
+        try:
+            response = await self._request(
+                decision,
+                "GET",
+                job_url + "/assets",
+                headers={"Accept": "application/json"},
+                params={"size": "100"},
+            )
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 404:
+                return None
+            raise
+        data = response.json()
+        rows = data.get("content", []) if isinstance(data, dict) else data
+        paths = [r.get("filePath") for r in rows or [] if isinstance(r, dict)]
+        for name in PUBLISH_LOGS:
+            path = next(
+                (
+                    p
+                    for p in paths
+                    if isinstance(p, str)
+                    and p.rsplit("/", 1)[-1] == name
+                    and not p.startswith("/")
+                    and ".." not in p.split("/")
+                ),
+                None,
+            )
+            if path is None:
+                continue
+            response = await self._request(
+                decision,
+                "GET",
+                f"{job_url}/assets/{quote(path, safe='/')}",
+                headers={"Accept": "application/octet-stream"},
+                max_bytes=MAX_LOG_BYTES,
+            )
+            return response.content.decode("utf-8", errors="replace")
+        return None
 
     async def get_publish_output(self, map_id: str, job_id: str) -> bytes:
         """All of a job's output files, as a zip.

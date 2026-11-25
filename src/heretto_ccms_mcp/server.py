@@ -43,7 +43,9 @@ from .client import (
     MAX_REPORT_PAGE,
     SCOPED_REPORTS,
     SORT_OPTIONS,
+    CredentialsRefused,
     HerettoCCMSClient,
+    TooLarge,
 )
 from .client import _check_id as check_id
 from .comments import STATUS_CHOICES
@@ -150,6 +152,20 @@ MAX_OUTPUT_FILES = 5000
 LOG_PROBLEM = re.compile(r"\[[A-Z]{4}\d{3}[EF]\]|\bERROR\b|\bFATAL\b|\bSEVERE\b")
 LOG_WARNING = re.compile(r"\[[A-Z]{4}\d{3}W\]|\bWARN(?:ING)?\b")
 MAX_LOG_LINES = 50
+# Why a job failed: error lines from its DITA-OT log, after the runner's
+# per-line prefixes are taken off. Stack frames and "Caused by" repeats are
+# skipped, and machine paths are cut to file names.
+MAX_JOB_ERRORS = 20
+MAX_JOB_ERROR_CHARS = 300
+LOG_LINE_PREFIX = re.compile(r"^(?:INFO:\s*)?(?:DITAOT-WORKER-[A-Z]+:\s*)?")
+LOG_ERROR = re.compile(
+    r"\[[A-Z]{4}\d{3}[EF]\]|\[(?:ERROR|FATAL|SEVERE)\]"
+    r"|^(?:Error|ERROR|FATAL|SEVERE)\b|\bBUILD FAILED\b"
+)
+LOG_NOISE = re.compile(r"^(?:at |\.\.\. \d+ more|Caused by:)")
+MACHINE_PATH = re.compile(
+    r"(?:file:)?(?:/[^\s/'\"<>:;,()\[\]]+)+/([^\s/'\"<>:;,()\[\]]+)"
+)
 
 # Tools that only read the administrator's local configuration, never Heretto,
 # so the policy doesn't gate them. Listed only when configured.
@@ -1244,7 +1260,11 @@ TOOLS: list[types.Tool] = [
     ),
     types.Tool(
         name="get_publish_job",
-        description="Check a publishing job's status, optionally waiting for it to finish",
+        description=(
+            "Check a publishing job's status, optionally waiting for it to "
+            "finish. A failed job's result lists the error lines from its "
+            "DITA-OT log (errors), or says why there are none (errors_note)"
+        ),
         inputSchema={
             "type": "object",
             "properties": {
@@ -2323,6 +2343,53 @@ def _job(raw: dict) -> dict:
     }
 
 
+def _log_errors(log: str) -> list[str]:
+    """Up to MAX_JOB_ERRORS distinct error lines from a DITA-OT log."""
+    errors: list[str] = []
+    for raw in log.splitlines():
+        line = LOG_LINE_PREFIX.sub("", raw.strip()).strip()
+        if not line or LOG_NOISE.match(line) or not LOG_ERROR.search(line):
+            continue
+        line = MACHINE_PATH.sub(r"\1", line)[:MAX_JOB_ERROR_CHARS]
+        if line not in errors:
+            errors.append(line)
+            if len(errors) >= MAX_JOB_ERRORS:
+                break
+    return errors
+
+
+async def _job_errors(map_id: str, job_id: str) -> dict:
+    """Why a job failed, from its log. Never raises for a failed log read:
+    the job's status is still the answer."""
+    try:
+        log = await client.get_publish_log(map_id, job_id)
+    except CredentialsRefused:
+        raise
+    except TooLarge:
+        return {
+            "errors": [],
+            "errors_note": "The job's log is too large to read for errors",
+        }
+    except Exception as e:
+        logger.warning(f"Could not read the log of publishing job {job_id}: {e}")
+        return {
+            "errors": [],
+            "errors_note": "The job's log couldn't be read, so the reason it "
+            "failed is unknown; try get_publish_job again later",
+        }
+    if log is None:
+        return {
+            "errors": [],
+            "errors_note": "The job failed before DITA-OT ran, so there is no log: "
+            "usually the scenario or its parameters were wrong",
+        }
+    errors = _log_errors(log)
+    result: dict = {"errors": errors}
+    if not errors:
+        result["errors_note"] = "The job's log has no error lines"
+    return result
+
+
 def _private_folder(path: Path) -> Path:
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(path, 0o700)
@@ -2493,6 +2560,10 @@ async def _dispatch(
                 await client.get_publish_job(arguments["map_id"], arguments["job_id"])
             )
             if job["done"] or waited >= wait:
+                if job["done"] and job["result"] == "FAIL":
+                    job.update(
+                        await _job_errors(arguments["map_id"], arguments["job_id"])
+                    )
                 return _json(job)
             await asyncio.sleep(PUBLISH_POLL_SECONDS)
             waited += PUBLISH_POLL_SECONDS
@@ -3002,7 +3073,9 @@ MAKING CHANGES (when writes are allowed):
       several edits that share one intent, declare_scope once and pass its
       scope_id instead;
    c. check the updated content it returns, including what each removal
-      quotes, so a wrong handle shows; re-read only that part.
+      quotes, so a wrong handle shows; re-read only that part. If the
+      result has used_by, other maps or documents use this one: check the
+      change suits each of them.
    To rewrite a document completely, target (or scope) its root element and
    say why. Other text files: update_document_content. Metadata: update_metadata.
 3. Every write needs a reason: why you made this change, for the reviewer. It
