@@ -2,7 +2,7 @@
   "manifest_version": "0.4",
   "name": "heretto-ccms",
   "display_name": "Heretto CCMS",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Read, write and review DITA content in Heretto CCMS.",
   "long_description": "Lets Claude search and read your Heretto CCMS content and, if you allow it, edit, review and publish it. Every change is attributed to a unit of work and committed with a reason, so a reviewer can see what changed and why. Changes are off until you turn them on in these settings.\n\nTo choose which branches and folders Claude works in, don't use these settings: start a chat and ask Claude to \"limit where you can work\". A panel opens where you can browse your Heretto folders and pick them.\n\nGuide for testers: https://github.com/Heretto/heretto-ccms-mcp/blob/main/docs/TESTING.md\nReport a problem: https://github.com/Heretto/heretto-ccms-mcp/issues",
   "author": {

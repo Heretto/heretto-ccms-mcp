@@ -253,7 +253,7 @@ HERETTO_WRITE_PATHS=master/docs/documents/agent-sandbox
 HERETTO_AGENT_ID=claude-yourname
 
 # Beta tools for the trial: review tools, pausing work, impact analysis
-HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,resolve_suggestion,suspend_work,analyze_impact
+HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,resolve_suggestion,add_comment,reply_to_comment,set_comment_status,suspend_work,analyze_impact
 ```
 
 > **Always set `HERETTO_WRITE_PATHS`.** With `HERETTO_ACCESS=write` and no `HERETTO_WRITE_PATHS`, Claude can write anywhere the agent account can.
@@ -273,7 +273,7 @@ HERETTO_WRITE_PATHS=master/docs/documents/agent-sandbox
 HERETTO_AGENT_ID=claude-yourname
 
 # Beta tools for the trial: review tools, pausing work, impact analysis
-HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,resolve_suggestion,suspend_work,analyze_impact
+HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,resolve_suggestion,add_comment,reply_to_comment,set_comment_status,suspend_work,analyze_impact
 ```
 
 Optional: if you have a house style guide in the [right format](../README.md#style-guide), add `HERETTO_STYLE_GUIDE=` followed by its full path. Claude then reads the rules before writing or reviewing.
