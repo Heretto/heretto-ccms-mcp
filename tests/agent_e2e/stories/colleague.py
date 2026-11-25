@@ -19,6 +19,7 @@ from heretto_ccms_mcp.docmodel import DocSession
 from heretto_ccms_mcp.editing import add_draft_comment, anchor_comment, suggest
 from heretto_ccms_mcp.policy import PolicyConfig, build_policy
 from heretto_ccms_mcp.state import now
+from heretto_ccms_mcp.workflow import _flat_metadata
 from heretto_ccms_mcp.xmltree import serialize
 from tests.e2e_corpus.loader import SEED_FOLDERS
 from tests.integration.harness import REPO_ROOT, load_config
@@ -127,3 +128,8 @@ class Colleague:
 
     async def set_status(self, name: str, status: str) -> None:
         await self.client.update_metadata(self._id(name), {"status": status})
+
+    async def status(self, name: str) -> str | None:
+        """The document's stored status."""
+        info = await self.client.get_document_info(self._id(name))
+        return _flat_metadata(info).get("status")

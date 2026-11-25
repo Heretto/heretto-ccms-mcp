@@ -119,6 +119,7 @@ class StoryRun:
         )
         policy.write_text(
             f'version = 1\naccess = "write"\ndefault_access = "none"\n{scopes}'
+            + (f"\n{self.story.policy}\n" if self.story.policy else "")
         )
         env = {
             "HERETTO_BASE_URL": self.config.base_url,

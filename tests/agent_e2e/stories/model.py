@@ -35,6 +35,8 @@ class Story:
     # After the agent: async (client, outcome) -> dict, for facts only Heretto
     # knows (a publish job's result, say). Lands in outcome.extra["inspect"].
     inspect: Optional[Callable] = None
+    # Extra policy TOML for the agent's server (e.g. [metadata.allowed]).
+    policy: str = ""
     # Use an existing folder instead of loading a fresh copy: branch -> folder
     # name under that branch's seed folder (for fixtures too slow to build
     # per run, such as translated content).

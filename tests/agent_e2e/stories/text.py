@@ -70,13 +70,16 @@ def inline_notes(content: bytes) -> int:
     )
 
 
-_INSERTION = re.compile(rb"<\?ezd-review-start\s+([^:\s]+):ct-ins:[^?]*\?>")
+_INSERTION = re.compile(
+    rb"<\?ezd-review-start\s+([^:\s]+):ct-(?:ins|move-to|split):[^?]*\?>"
+)
 _DRAFT = re.compile(rb"<draft-comment\b.*?</draft-comment>", re.S)
 
 
 def without_review(content: bytes) -> bytes:
-    """The content as it was before review markup: suggested insertions and
-    draft comments removed, suggested deletions kept."""
+    """The content as it was before review markup: suggested insertions (and
+    the destinations of suggested moves) and draft comments removed,
+    suggested deletions kept."""
     while True:
         start = _INSERTION.search(content)
         if not start:
@@ -86,4 +89,32 @@ def without_review(content: bytes) -> bytes:
         )
         stop = end.search(content, start.end())
         content = content[: start.start()] + (content[stop.end() :] if stop else b"")
+    return _DRAFT.sub(b"", content)
+
+
+_CHANGE_START = re.compile(rb"<\?ezd-review-start\s+([^:\s]+):(ct-[a-z-]+):[^?]*\?>")
+
+
+def tracked_kinds(content: bytes) -> set[str]:
+    """The kinds of tracked change in the content (ct-ins, ct-del, ...)."""
+    return {m.group(2).decode() for m in _CHANGE_START.finditer(content)}
+
+
+def with_changes_accepted(content: bytes) -> bytes:
+    """The content as it reads once every tracked change is accepted:
+    suggested deletions removed, insertions kept, review markup dropped."""
+    position = 0
+    while True:
+        start = _CHANGE_START.search(content, position)
+        if not start:
+            break
+        if start.group(2).decode() not in ("ct-del", "ct-move-from"):
+            position = start.end()
+            continue
+        end = re.compile(
+            rb"<\?ezd-review-end\s+" + re.escape(start.group(1)) + rb"\s*\?>"
+        )
+        stop = end.search(content, start.end())
+        content = content[: start.start()] + (content[stop.end() :] if stop else b"")
+        position = start.start()
     return _DRAFT.sub(b"", content)

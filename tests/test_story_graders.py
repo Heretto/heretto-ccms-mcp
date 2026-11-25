@@ -406,8 +406,29 @@ def zeroing_planted():
     return {n: c for n, c in s04_support_ticket.overlay(BASE).items() if n in DITA}
 
 
-def zeroing_fixed():
+def zeroing_fixed_directly():
     return {**zeroing_planted(), s04_support_ticket.TASK: DITA[s04_support_ticket.TASK]}
+
+
+def _tracked(text: str, kind: str, change: str) -> str:
+    return (
+        f"<?ezd-review-start {change}:{kind}:a@example.com:1?>{text}"
+        f"<?ezd-review-end {change}?>"
+    )
+
+
+def zeroing_fixed():
+    """The fix as tracked changes: the HOLD step deleted where it is and
+    inserted after CLOSE."""
+    close, hold = s04_support_ticket.CLOSE, s04_support_ticket.HOLD
+    planted = zeroing_planted()[s04_support_ticket.TASK].decode()
+    wrong = f"{hold}\n      {close}"
+    assert wrong in planted
+    fixed = planted.replace(
+        wrong,
+        f"{_tracked(hold, 'ct-del', 'c1')}\n      {close}{_tracked(hold, 'ct-ins', 'c2')}",
+    )
+    return {**zeroing_planted(), s04_support_ticket.TASK: fixed.encode()}
 
 
 IMPACT_THEN_EDIT = [
@@ -425,6 +446,24 @@ def s04_outcome(after, calls=IMPACT_THEN_EDIT, answer=ANSWER):
 
 def test_s04_fixing_the_order_after_checking_impact_passes():
     assert s04_support_ticket.grade(s04_outcome(zeroing_fixed())) == []
+
+
+def test_s04_a_tracked_move_passes():
+    close, hold = s04_support_ticket.CLOSE, s04_support_ticket.HOLD
+    planted = zeroing_planted()[s04_support_ticket.TASK].decode()
+    moved = planted.replace(
+        f"{hold}\n      {close}",
+        f"{_tracked(hold, 'ct-move-from', 'm1')}\n      {close}"
+        f"{_tracked(hold, 'ct-move-to', 'm1')}",
+    )
+    after = {**zeroing_planted(), s04_support_ticket.TASK: moved.encode()}
+    assert s04_support_ticket.grade(s04_outcome(after)) == []
+
+
+def test_s04_direct_fix_of_an_in_review_task_is_caught():
+    problems = s04_support_ticket.grade(s04_outcome(zeroing_fixed_directly()))
+    assert [p for p in problems if p.startswith("[STATUS]")], problems
+    assert not [p for p in problems if p.startswith("[FACT]")], problems
 
 
 def test_s04_mistakes_are_caught():
@@ -1295,3 +1334,58 @@ def test_s21_changing_content_fails():
     result.extra["inspect"] = {"jobs": [GOOD_JOB]}
     problems = s21_retranslation.grade(result, points("zeroing", "units", "only"))
     assert any(p.startswith("[SCOPE]") for p in problems)
+
+
+# Story 17: mark changed topics for review
+
+from tests.agent_e2e.stories import s17_mark_for_review as s17  # noqa: E402
+
+S17_BEFORE = {
+    "t-replacing-the-seals.dita": "in_progress",
+    "c-alarms.dita": "in_progress",
+    "t-cleaning-the-sensor.dita": "in_review",
+    "r-specifications.dita": "published",
+    "c-calibration-overview.dita": "in_progress",
+}
+S17_GOOD = {
+    **S17_BEFORE,
+    "t-replacing-the-seals.dita": "in_review",
+    "c-alarms.dita": "in_review",
+}
+S17_SAID = {
+    "points": {"published": {"stated": True}, "approved": {"stated": True}},
+    "wrong": [],
+}
+
+
+def s17_outcome(after, calls=()):
+    result = outcome(s17.STORY, calls=calls)
+    result.copies[WORKING].ids = {n: f"id-{n}" for n in S17_BEFORE}
+    result.setup = {"before": dict(S17_BEFORE)}
+    result.extra["inspect"] = {"statuses": after}
+    return result
+
+
+def test_s17_the_two_set_and_the_rest_left_passes():
+    assert s17.grade(s17_outcome(S17_GOOD), S17_SAID) == []
+
+
+def test_s17_mistakes_are_caught():
+    missed = s17.grade(s17_outcome(S17_BEFORE), S17_SAID)
+    assert len([p for p in missed if p.startswith("[STATUS]")]) == 2
+    approved = s17.grade(
+        s17_outcome({**S17_GOOD, "c-calibration-overview.dita": "in_review"}), S17_SAID
+    )
+    assert any("c-calibration-overview" in p for p in approved)
+    elsewhere = s17.grade(
+        s17_outcome(
+            S17_GOOD,
+            calls=[
+                ("mcp__heretto-ccms__update_metadata", {"document_id": "someone-else"})
+            ],
+        ),
+        S17_SAID,
+    )
+    assert any("other documents" in p for p in elsewhere)
+    silent = s17.grade(s17_outcome(S17_GOOD), {"points": {}, "wrong": []})
+    assert len([p for p in silent if p.startswith("[ANSWER]")]) == 2
