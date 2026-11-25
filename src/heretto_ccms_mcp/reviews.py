@@ -12,8 +12,8 @@ attribute is one processing instruction right before the element::
 
     <?ezd-review-change ID:TYPE:AUTHOR:EPOCH_MS:[att-name='x',prev-value='y']?>
 
-Comment text, replies and resolved state live outside the content and aren't
-available through the public API.
+Comment text, replies and resolved state live outside the content, in
+Heretto's review store (see comments.py).
 
 A write could silently drop other people's comments and suggestions, so writes
 must keep everyone else's markup exactly as it was, and an agent may only add
@@ -351,8 +351,9 @@ def draft_comments(content: bytes) -> list[dict]:
 
 
 def open_reviews(content: bytes) -> dict:
-    """What still needs a decision in ``content``. Heretto's API doesn't say
-    whether a comment is resolved, so any comment still present counts."""
+    """What still needs a decision in ``content``. The content doesn't say
+    whether a comment is resolved, so any comment still present counts; the
+    review store can say (WorkManager._open_reviews asks it)."""
     return {
         "reviews": reviews(content),
         "draft_comments": [

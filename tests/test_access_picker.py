@@ -31,6 +31,7 @@ def picker(server, settings, client, monkeypatch, tmp_path, api):
     client.policy = ceiling_policy()
     monkeypatch.setattr(server, "ceiling", client.policy)
     monkeypatch.setattr(server, "access_picks", None)
+    monkeypatch.setattr(server, "picks_seen", None)
     monkeypatch.setattr(server, "_client_shows_apps", lambda: True)
     api.add("GET", "/rest/branches/", text=BRANCHES_XML)
     return server
@@ -162,18 +163,76 @@ async def test_reset_restores_what_the_settings_allow(picker, client):
     assert client.policy is picker.ceiling
 
 
-async def test_access_cannot_change_while_work_is_open(picker, monkeypatch):
-    class State:
-        work = {"id": "w1"}
-        locks = {}
+def _session(client, settings):
+    """A work manager over this test's state folder, as a server process has."""
+    from heretto_ccms_mcp.policy import PolicyConfig
+    from heretto_ccms_mcp.state import AgentState, account_key
+    from heretto_ccms_mcp.workflow import WorkManager, build_workflow_settings
 
-    class Manager:
-        state = State()
+    state = AgentState(
+        settings.heretto_state_dir,
+        account_key(settings.base_url, settings.heretto_account),
+    )
+    return WorkManager(
+        client, build_workflow_settings(PolicyConfig(version=1)), state, "bot"
+    )
 
-    monkeypatch.setattr(picker, "manager", Manager())
+
+@pytest.mark.parametrize("who", ["this", "other"])
+async def test_access_cannot_change_while_work_is_open(
+    picker, monkeypatch, client, settings, who
+):
+    here, there = _session(client, settings), _session(client, settings)
+    monkeypatch.setattr(picker, "manager", here)
+    await (here if who == "this" else there).begin_work(title="Edit", intent="x")
     result = await save(picker, reset=True)
     assert result.isError
-    assert "finish or pause" in result.content[0].text
+    expected = "finish or pause" if who == "this" else "Another Claude session"
+    assert expected in result.content[0].text
+    assert not here.state.holds_lock or who == "this"
+
+
+async def test_a_choice_saved_by_the_other_session_applies_here(
+    picker, client, settings
+):
+    from heretto_ccms_mcp.access import parse_picks, picks_file, save_picks
+    from heretto_ccms_mcp.state import account_key
+
+    path = picks_file(
+        settings.heretto_state_dir,
+        account_key(settings.base_url, settings.heretto_account),
+    )
+    chosen = {
+        "read_everywhere": False,
+        "locations": [{"path": "dev/docs/documents/sandbox", "level": "read"}],
+    }
+    save_picks(path, parse_picks(chosen, settings.heretto_org))
+    await call_tool(picker, "choose_access", {})
+    assert not client.policy.can_read(("dev", "other", "x.dita"))
+    assert not client.policy.possible("update_document_content")
+    assert picker.access_picks is not None
+
+    save_picks(path, None)  # the other session goes back to the settings
+    await call_tool(picker, "choose_access", {})
+    assert client.policy.can_read(("dev", "other", "x.dita"))
+    assert picker.access_picks is None
+
+
+async def test_an_unreadable_choice_from_the_other_session_refuses_calls(
+    picker, settings
+):
+    from heretto_ccms_mcp.access import picks_file
+    from heretto_ccms_mcp.state import account_key
+
+    path = picks_file(
+        settings.heretto_state_dir,
+        account_key(settings.base_url, settings.heretto_account),
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{not json")
+    result = await call_tool(picker, "choose_access", {})
+    assert result.isError
+    assert "Delete the file" in result.content[0].text
 
 
 async def test_find_folders_returns_only_readable_folders_inside(picker, api):

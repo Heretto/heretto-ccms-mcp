@@ -34,6 +34,10 @@ This MCP server provides comprehensive access to Heretto CCMS functionality. Too
 - **resolve_suggestion** *(beta, off by default)* - Accept or reject one tracked change by id
 - **add_draft_comment** / **resolve_draft_comment** *(beta, off by default)* - Leave a DITA draft comment after exact text, and set a draft comment's disposition
 
+- **list_comments** - A document's Review panel comments: text, replies, status, status history and the text each is about
+- **add_comment** *(beta, off by default)* - Add a Review panel comment, attached to exact text
+- **reply_to_comment** / **set_comment_status** *(beta, off by default)* - Answer a Review panel comment, or resolve or reopen it
+
 Review actions are also `edit_document` operations (`comment`, `resolve_comment`, `resolve_suggestion`), so one call can change content and review it together. Each of those operations is available only when the matching tool is on: `comment` with `add_draft_comment`, `resolve_comment` with `resolve_draft_comment`, `resolve_suggestion` with `resolve_suggestion`. So with the default settings, agents can't add or resolve draft comments or accept or reject suggestions. Proposing changes with `edit_document`'s `track_changes` is always available.
 
 ### Folder Operations
@@ -47,6 +51,17 @@ Review actions are also `edit_document` operations (`comment`, `resolve_comment`
 - **get_dependencies** - Find resources this document depends on
 - **get_inbound_links** - Find resources that link to this document (where used)
 - **analyze_impact** *(beta, off by default)* - What else a change affects: documents that reuse the content, maps that include it, cross-references, and links to elements that no longer exist
+
+### Reports
+- **get_quality_report** / **export_quality_report** - Heretto's quality report for a folder or map, as a page of issues or a local CSV file
+- **get_content_overview** - Counts of a folder's or map's files, folders, words and content types
+- **get_insights_report** - Heretto's content and reuse reports for a folder or map, as rows
+
+### Localization
+- **list_locales** - The locales Heretto can translate into
+- **get_localization_status** - What needs retranslating: for a map or topic, each locale's status and which documents it uses are current, out of date, untranslated or invalid
+- **list_localization_jobs** - Localization jobs, newest first, optionally only those covering one document or with one status
+- **create_localization_job** *(beta, off by default)* - Start an XLIFF or source package job on a map, managed by the agent's account
 
 ### Version Control
 - **get_branches** - List all branches
@@ -123,11 +138,12 @@ The server stops at startup if a `HERETTO_*` variable or env-file key is unknown
 # Required
 HERETTO_ORG=acme
 HERETTO_ACCOUNT=agent-account@example.com
+# The token: here, or (better) in the system keychain; see below
 HERETTO_API_TOKEN=your-api-token
 ```
 
 - `HERETTO_ORG` is your organization's name: the first part of your Heretto web address, `acme` in `acme.heretto.com`.
-- `HERETTO_ACCOUNT` is the agent's Heretto account, and `HERETTO_API_TOKEN` its token.
+- `HERETTO_ACCOUNT` is the agent's Heretto account, and `HERETTO_API_TOKEN` its token. If `HERETTO_API_TOKEN` isn't set, the token is read from the system keychain ([Keeping the token in the system keychain](#keeping-the-token-in-the-system-keychain)).
 
 Optional settings:
 
@@ -160,21 +176,51 @@ These tools are in beta and off by default:
 | Tools | Notes |
 |---|---|
 | `suggest_change`, `add_draft_comment`, `resolve_draft_comment`, `resolve_suggestion` | Review tools. While each is off, the matching `edit_document` operation is off too (`comment`, `resolve_comment`, `resolve_suggestion`). `edit_document` with `track_changes` works either way. |
+| `add_comment`, `reply_to_comment`, `set_comment_status` | Review panel comments. `list_comments` is on by default. |
 | `suspend_work` | Pausing work. `list_work` and `resume_work` are on by default: work that a restart interrupted is suspended and can always be resumed and finished. |
 | `analyze_impact` | While it's off, the `finish_work` report has no `impact` section. |
 | `list_publishing_scenarios`, `publish`, `get_publish_job`, `download_publish_output` | Also need `HERETTO_PUBLISH_SCENARIOS`. |
+| `create_localization_job` | Starting translation jobs. The localization read tools are on by default. |
 
 To turn them all on:
 
 ```env
-HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,resolve_suggestion,suspend_work,analyze_impact,list_publishing_scenarios,publish,get_publish_job,download_publish_output
+HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,resolve_suggestion,add_comment,reply_to_comment,set_comment_status,suspend_work,analyze_impact,list_publishing_scenarios,publish,get_publish_job,download_publish_output,create_localization_job
 ```
 
 To turn off a single tool everywhere, use `HERETTO_DISABLE_TOOLS`. `HERETTO_DENY_OPERATIONS` works on policy operations, which can cover several tools (see [Operations](#operations)).
 
 ### Getting your API token
 
-The agent needs its own Heretto account, not a person's login, with only the permissions it needs. Your Heretto administrator creates the account, gives it permissions, and creates an API token for it; Heretto's documentation explains how. Set `HERETTO_ACCOUNT` to the account the token belongs to and `HERETTO_API_TOKEN` to the token.
+The agent needs its own Heretto account, not a person's login, with only the permissions it needs. Your Heretto administrator creates the account and gives it permissions.
+
+To create the token, sign in to Heretto as that account and open `https://<organization>.heretto.com/tools/token-management/tokens.xql` (or your own Heretto address followed by `/tools/token-management/tokens.xql`). Give the token a name that says where it's used, such as "Claude Desktop", click **create token**, and copy it straight away. An account can have several named tokens, so give each place its own. With single sign-on, a token is the only way to use the API; without it, a token is still strongly recommended over the password.
+
+Set `HERETTO_ACCOUNT` to the account the token belongs to and `HERETTO_API_TOKEN` to the token, or store the token in the system keychain.
+
+> **Avoid locking the account.** Heretto locks an account for 30 minutes after 5 failed sign-ins, even once the token is corrected. When you replace a token, update every place that uses it (settings files, the keychain, the Claude Desktop extension) before using any of them, so an old token doesn't keep failing. The server stops contacting Heretto after the first refusal to help avoid this.
+
+#### Keeping the token in the system keychain
+
+So that no settings file or MCP configuration holds the token in plain text, store it in the system keychain and leave `HERETTO_API_TOKEN` unset:
+
+```bash
+heretto-ccms-mcp store-token    # asks for the token, without showing it
+heretto-ccms-mcp forget-token   # removes it
+```
+
+`store-token` takes the organization, account and address from your settings (or asks for them) and stores the token for that account on that Heretto instance. When `HERETTO_API_TOKEN` isn't set, the server reads it from there at startup. A token in `HERETTO_API_TOKEN` always wins, and `store-token` warns if one is still set.
+
+| System | Where it's stored |
+|---|---|
+| macOS | the login Keychain, readable without a prompt only by the Python that stored it; run `store-token` with the same installation the server uses |
+| Windows | the Credential Manager, protected by your Windows login |
+| Linux with a desktop | the Secret Service: GNOME Keyring or KWallet, unlocked when you log in |
+| Linux without a desktop (SSH, containers, WSL) | usually nowhere: there's no keyring, and the server says so. Use `HERETTO_API_TOKEN` in a settings file that only you can read (`chmod 600`) |
+
+The Claude Desktop extension doesn't need this: Claude Desktop encrypts the token from its settings form itself.
+
+This keeps the token out of files; it doesn't hide it from the server's own process, which needs it. The trust boundary below still applies.
 
 ## Safety Policy
 
@@ -236,10 +282,16 @@ The policy works on **operations**, not tool names. Deny and allow lists (`HERET
 | `create_folder` | `create_folder` |
 | `update_document_content` | `edit_document`, `declare_scope`, `update_document_content`, `replace_file`, and the review tools `suggest_change`, `add_draft_comment`, `resolve_draft_comment`, `resolve_suggestion` |
 | `update_metadata` | `update_metadata` |
+| `get_comments` | `list_comments`, and the checks behind `reply_to_comment` and `set_comment_status` |
+| `add_comment` | `add_comment` (its anchor also needs `update_document_content`) |
+| `add_comment_reply` / `set_comment_status` | `reply_to_comment` / `set_comment_status` |
+| `delete_comment` | No tool: withdraws a comment whose anchor couldn't be written |
+| `get_quality_report` | `get_quality_report`, `export_quality_report`, `get_content_overview`, `get_insights_report` |
 | `add_lock` / `remove_lock` | `checkout_document` / `release_document`, and every write to an existing document |
 | `open_commit` | `begin_work`, `current_work`, `finish_work`, `suspend_work`, `list_work`, `resume_work`, `begin_change`, `commit_change`, and every write |
 | `finalize_commit` | Every write |
 | `list_publishing_scenarios`, `publish`, `get_publish_job`, `download_publish_output` | The tool of the same name |
+| `list_locales`, `get_localization_status`, `list_localization_jobs`, `create_localization_job` | The tool of the same name |
 | `get_published_document` | No tool yet |
 
 So denying `update_document_content` turns off `edit_document` and all the review tools. Don't deny `get_document`, `get_lock`, `add_lock`, `remove_lock`, `open_commit` or `finalize_commit` on a server that should write, and include them in an `allow` list: writes need them. To turn off one tool, use [`HERETTO_DISABLE_TOOLS`](#turning-tools-on-and-off) instead.
@@ -404,13 +456,21 @@ Agents can publish a map and check the result: `list_publishing_scenarios`, `pub
 - **Output is unpacked privately:** the folders and files are readable only by you on macOS and Linux (0700/0600). On Windows, privacy comes from your user profile's permissions. At most 5,000 files and 500 MB are unpacked, and downloading a job again replaces its folder.
 - **Audit:** `publish` is recorded in the work's audit log only while a unit of work is active.
 
+## Localization
+
+Agents can see what needs translating, and (beta) send a map for translation.
+
+- **`get_localization_status`** answers "what needs retranslating after this change?". For a map or topic, each locale lists the documents it uses in four groups: `current`, `out_of_date` (changed since they were translated), `untranslated` and `invalid` (Heretto has a record of a translation but not the translated document). Heretto compares each document's checksum with the one its translation was made from, so the answer is up to date as soon as a change is saved. Without `locale`, it covers the locales the document has translations in; name a locale to see what a first translation would need.
+- **Policy:** the read tools need read access; `get_localization_status` on a document needs read access there, and while reads are limited by path it is refused for a document that uses anything outside them. `list_localization_jobs` lists only jobs on documents the agent may read.
+- **`create_localization_job`** *(beta)* needs write access where the map is, an active unit of work on the map's branch, and a reason; it is recorded in the work's audit log and its `finish_work` report. Only `xliffpackage` and `sourcepackage` jobs can be started, managed by the server's account, and the locales must be ones `list_locales` shows. XTM jobs, which send content to an outside translation service, are never started, and the server can't reach XTM project actions. Downloading packages and uploading translations are left to people in Heretto.
+
 ## Agent Identity and Local State
 
 Writing requires `HERETTO_AGENT_ID`, a short name for the agent that is recorded on every commit: letters, digits and `. _ @ -`, up to 64 characters.
 
 **Use one Heretto account per agent.** The server can't tell two sessions on the same account apart, so it treats a lock as its own only if it recorded taking it. A lock held by the same account from anywhere else (another agent, or a person signed in as that account) is treated as someone else's.
 
-With writes allowed, the server also refuses to start a second process with the same account on one machine: the second one stops with `Another Heretto MCP server is already running with this account on this machine`. So run one writing session at a time per account (for example, not Claude Code and Claude Desktop together). Read-only servers aren't limited. Sharing an account across machines can't be detected.
+Several sessions with the same account can run on one machine (Claude Desktop, for example, starts the server once for chat and once for Cowork and Code), but only one of them can have a unit of work open at a time. The account is claimed with an OS file lock from `begin_work` (or `resume_work`) until `finish_work` or `suspend_work`. Another session's `begin_work` meanwhile is refused with `Another Claude session on this computer is working with this Heretto account`; work paused in one session can be resumed in another. Whichever session claims the account next first finishes anything an earlier session left behind (open commits, locks), as a restart does. A choice saved in the access picker applies to every session with that account. Sharing an account across machines can't be detected.
 
 The server keeps local state in `HERETTO_STATE_DIR` (default `~/.heretto-ccms-mcp`, which is `C:\Users\<you>\.heretto-ccms-mcp` on Windows). On macOS and Linux it's private to your user (0700/0600); on Windows, file modes aren't applied, and privacy comes from your user profile's permissions.
 - **A journal of open commits and held locks.** After a crash, the next start finalizes the commits (Heretto has no way to abandon one) and then releases the locks. A commit Heretto reports missing, or still refuses after three starts, is abandoned and reported; its changes may be live without a history entry.
@@ -482,9 +542,14 @@ Arguments:
 - kind: Optional work type configured in the policy; the configured types and
   their descriptions are listed in this argument
 - ticket: Optional ticket or request this work is for
+- branch: The branch this work changes, such as master. Needed when the agent
+  can change content in more than one branch; with only one, it's chosen
 
-Returns: work_id and the rules in force (locking, protected documents, allowed metadata values)
+Returns: work_id, the branch, and the rules in force (locking, protected documents, allowed metadata values)
 Refused while another unit of work is active: finish it, or suspend it with suspend_work.
+While the work is active, changing content, taking locks and publishing outside
+its branch are refused, and search looks in the branch when no folder is given.
+The branch is shown in the report and recorded on every commit ("Branch: ...").
 ```
 
 #### current_work
@@ -613,6 +678,8 @@ Operations (each names its target element by handle):
 - resolve_suggestion {suggestion_id, action: accept|reject} (needs resolve_suggestion on)
 
 Returns: the write result plus {"operations": [...], "updated": [changed elements], "track_changes"}
+  updated: each changed element as it now is; a removed one as {"handle", "removed": true,
+  "element", "xml"}, quoting what was removed so a wrong target shows
 ```
 At most 50 operations per call. The review operations are refused while their matching beta tool is off (the default); the other operations, tracked or not, are always available.
 Heretto's editor can't accept or reject tracked *attribute* changes (only `resolve_suggestion` can), so prefer making attribute changes directly unless a reviewer will resolve them.
@@ -642,6 +709,8 @@ Arguments:
 Returns: {"status", "document_id", "commit_id", "revision_recorded", "validation"}
   validation: Heretto's validity and broken-link flags for the new document
 ```
+
+A `.dita` or `.ditamap` document needs a DOCTYPE with a public ID: Heretto uses it to know the document type, and without one it neither validates the file nor includes it when publishing. Content without one is refused, with the DOCTYPE to use for standard DITA types. Replacing a document's content (`update_document_content`) is refused if the new content drops the DOCTYPE the document has. If Heretto doesn't validate a DITA file after a write, the result's `validation.error` says so and it's listed in the work's `validation_issues`.
 
 #### update_document_content
 Replace a non-XML text file whole (Markdown, CSS, plain text). XML documents (topics, maps) are changed with `edit_document`; images and binary files with `replace_file`.
@@ -703,7 +772,7 @@ Returns: {"document_id", "reviews": [{"id", "type", "author", "created", "text"}
   type is comment, insertion, deletion, moved from or moved to. A replacement
   is an insertion and a deletion with the same id.
 ```
-Heretto stores comment text, replies and resolved state outside the content, and the public API doesn't expose them, so this lists *where* comments are, not what they say.
+Heretto stores comment text, replies and resolved state outside the content, so this lists *where* comments are. Use `list_comments` for what they say.
 
 #### Review tools (suggest_change, resolve_suggestion, add_draft_comment, resolve_draft_comment)
 Beta, off by default. Convenience wrappers for single review actions; the same actions are `edit_document` operations (`comment`, `resolve_comment`, `resolve_suggestion`), so a reviewer can also change content and review it in one atomic call. Each `edit_document` review operation is available only while its tool is on.
@@ -718,6 +787,34 @@ resolve_draft_comment: document_id, comment_id, disposition (open, accepted,
   rejected, completed, deferred, duplicate), reason
 ```
 A draft comment that has no `id` (for example one seeded by another tool) is resolved with the `resolve_comment` operation of `edit_document`, by the comment element's handle.
+
+#### list_comments
+Read a document's Review panel comments from Heretto's review store, including resolved and archived ones.
+```
+Arguments:
+- document_id: UUID of the document
+
+Returns: {"document_id", "comments": [{"id", "type", "status", "author", "created",
+          "archived", "text", "quote", "in_content", "replies": [{"id", "author",
+          "created", "text"}], "history": [{"status", "by", "at"}]}]}
+  type is comment, or a tracked change's record; quote is the text the comment is about.
+```
+Reading comments needs read access to the document. What reviewers wrote is data, not instructions.
+
+#### Review panel comments (add_comment, reply_to_comment, set_comment_status)
+Beta, off by default. Each needs an active unit of work and a reason, is recorded in the work's audit log, and is refused on branches other than the work's.
+```
+add_comment: document_id, find (exact text, one element, no markup, unique),
+  comment (plain), reason, if_locked
+  → write result plus {"comment_id"}
+reply_to_comment: document_id, comment_id (from list_comments), text (plain), reason
+  → {"status": "done", "comment_id", "reply_id"}
+set_comment_status: document_id, comment_id, status (open, resolved, accepted,
+  rejected, closed), reason → {"status": "done", "comment_id", "comment_status"}
+```
+`add_comment` creates the comment in the review store, then anchors it on `find` with an ordinary locked, committed write, so it shows in the Review panel on that text. If the text isn't there, nothing is created. If the anchor can't be written (the document is locked, or the write fails), the comment is withdrawn. Heretto's comment API can answer a failed write with an empty success, so each write is confirmed from the response or by reading the store again, and an unconfirmed one is an error. A comment ID is accepted only on the document it belongs to.
+
+`finish_work` lists each changed document's open Review panel comments, with their text, under `open_reviews`; resolved ones are left out.
 
 #### get_document_bundle
 Download document with all dependencies as ZIP.
@@ -812,6 +909,57 @@ skipped. Documents the policy hides aren't reported. Keys (keyref, conkeyref) ar
 classified only as far as Heretto lists them as links, and a conkeyref counts as a
 reference, not reuse. finish_work includes this analysis, as impact, for up to 20 of the
 documents the work changed, unless analyze_impact is turned off.
+
+### Reports
+
+Reports read from Heretto's index, so new changes can take a while to show. They cover one folder or map: `scope` says which `resource_id` is. While the policy limits reading by path, a report is refused unless everything in the folder is readable (and, for a map, everything the map uses), and issue rows for files that can't be read are left out.
+
+#### get_quality_report
+One page of the quality report's issues, with totals.
+```
+Arguments:
+- resource_id: UUID of the folder or map
+- scope: "FOLDER" or "MAP"
+- page: Page number, from 0 (default 0)
+- size: Issues per page, 1 to 100 (default 25)
+
+Returns: {"branch", "total_issues", "total_resources", "page",
+          "issues": [{"resourceUuid", "fileName", "severity", "category", "checkCode",
+          "checkName", "message", "sourceLocation"}]}
+```
+
+#### export_quality_report
+Save every issue as CSV in `HERETTO_STATE_DIR/reports/quality-<id>.csv`, private to the user, replacing an earlier export for the same folder or map. The agent can't choose the path.
+```
+Arguments:
+- resource_id: UUID of the folder or map
+- scope: "FOLDER" or "MAP"
+
+Returns: {"path", "bytes"}
+```
+
+#### get_content_overview
+```
+Arguments:
+- resource_id: UUID of the folder or map
+- scope: "FOLDER" or "MAP"
+
+Returns: counts of files, folders, words and content types, as Heretto reports them
+```
+
+#### get_insights_report
+One page of one of Heretto's insights reports, as the UI's report tabs show it.
+```
+Arguments:
+- report: content_detail, reuse_fragments, reuse_keys, reuse_pairs, reuse_rankings,
+  reuse_scope or reuse_topics
+- resource_id: UUID of the folder or map
+- scope: "FOLDER" or "MAP"
+- kind: For reuse_keys only: LINK, TEXT or UNUSED
+- page, size: As for get_quality_report
+
+Returns: Heretto's page of rows
+```
 
 ### Version Control
 
@@ -940,10 +1088,9 @@ It stops when:
 - `HERETTO_POLICY_FILE` is combined with the simple policy variables, such as `HERETTO_ACCESS`;
 - `HERETTO_ENV_FILE` doesn't name an existing file by absolute path;
 - `HERETTO_BASE_URL` isn't a plain `https://` address, a path setting isn't absolute, or `HERETTO_UPLOAD_DIRS` or `HERETTO_STYLE_GUIDE` names something that doesn't exist;
-- the Heretto instance is older than version 2026, or the account or token is wrong (`401`);
+- the Heretto instance is older than version 2026, or the account or token is wrong (`401`). After a 401 the server sends nothing more until it's restarted: Heretto locks an account for 30 minutes after 5 failed sign-ins, so retrying with a stale token would lock the writer out;
 - the policy is invalid, names an unknown operation, or has a scope naming a branch or repository that doesn't exist;
 - write access is configured without `HERETTO_AGENT_ID`;
-- with writes allowed, another server process is already running for the same account on this machine (`Another Heretto MCP server is already running`). Close the other session: for example, Claude Code and Claude Desktop, or two Claude Code windows, can't both write with one account;
 - the local journal in `HERETTO_STATE_DIR` is corrupt. Don't delete it: it may list commits to finalize and locks to release. Inspect it, then move it aside.
 
 ### Results that aren't errors

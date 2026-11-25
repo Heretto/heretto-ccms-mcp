@@ -1,5 +1,7 @@
 """Heretto CCMS API Client."""
 
+import csv
+import io
 import json
 import logging
 import posixpath
@@ -10,13 +12,17 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from urllib.parse import unquote
 from xml.etree import ElementTree as ET
+from xml.sax.saxutils import escape
 
 import httpx
 
 from . import __version__
 from .backoff import REPEATABLE, AsyncBackoffClient
+from .comments import STATUSES, parse_record, parse_records, parse_reply
 from .config import Settings
+from .content import ContentError
 from .policy import (
+    BRANCH_OPERATIONS,
     OPERATIONS,
     Access,
     Decision,
@@ -29,6 +35,21 @@ from .policy import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class CredentialsRefused(RuntimeError):
+    """Heretto refused the account's credentials; nothing more is sent."""
+
+
+CREDENTIALS_REFUSED = (
+    "Heretto refused this account's credentials (HTTP 401). The server has "
+    "stopped contacting Heretto: Heretto locks an account for 30 minutes after "
+    "5 failed sign-ins, even once the token is corrected. Check the account and "
+    "API token in the settings (or the system keychain), make sure no other "
+    "session is using an old token for the same account, then restart the "
+    "server (in Claude Code: /mcp, reconnect). If the account was locked, wait "
+    "30 minutes first."
+)
 
 MIN_PLATFORM_YEAR = 2026
 MAX_SEARCH_PAGE = 100
@@ -57,6 +78,68 @@ def _check_id(value: Optional[str], what: str = "resource id") -> str:
     if not isinstance(value, str) or not _RESOURCE_ID.fullmatch(value):
         raise ValueError(f"Invalid {what} {value!r}: expected a Heretto UUID")
     return value
+
+
+JSON_HEADERS = {"Content-Type": "application/json", "Accept": "application/json"}
+
+# Reports cover one folder or map. The whole-repository scopes aren't offered,
+# because the safety policy couldn't confine them.
+QUALITY_SCOPES = frozenset({"FOLDER", "MAP"})
+MAX_REPORT_PAGE = 100
+QUALITY_COLUMNS = (
+    ("fileName", "File"),
+    ("severity", "Severity"),
+    ("category", "Category"),
+    ("checkCode", "Check"),
+    ("message", "Message"),
+    ("sourceLocation", "Location"),
+    ("resourceUuid", "Document ID"),
+)
+# Insights reports, by the path under insights/ that reads them. Heretto's
+# relationships, localization and links reports answered 404 on 2026-11-24, so
+# they aren't offered.
+SCOPED_REPORTS = {
+    "content_detail": "content/detail",
+    "reuse_fragments": "reuse/fragments",
+    "reuse_keys": "reuse/keys",
+    "reuse_pairs": "reuse/pairs",
+    "reuse_rankings": "reuse/rankings",
+    "reuse_topics": "reuse/topics",
+    "reuse_scope": "reuse/scope",
+}
+KEY_KINDS = frozenset({"LINK", "TEXT", "UNUSED"})
+# The only POSTs a report read may send, as paths under insights/. Other paths
+# there change things, such as views and snapshots.
+REPORT_POSTS = frozenset(
+    {
+        "quality/session",
+        "quality/issues",
+        "quality/export/csv",
+        *(p for r, p in SCOPED_REPORTS.items() if r != "reuse_keys"),
+        *(f"{SCOPED_REPORTS['reuse_keys']}/{kind}" for kind in KEY_KINDS),
+    }
+)
+# Localization jobs: the statuses Heretto files them under, and the job types
+# an agent may start. XTM jobs (xtmpackage) send content to an outside service.
+JOB_STATUSES = ("active", "overdue", "completed", "cancelled")
+JOB_TYPES = frozenset({"xliffpackage", "sourcepackage"})
+MAX_JOBS_LISTED = 200
+
+
+def _millis(value: Any) -> Optional[str]:
+    """An epoch-milliseconds time as ISO 8601 UTC; None for 0 or missing."""
+    try:
+        millis = int(value)
+    except (TypeError, ValueError):
+        return None
+    if millis <= 0:
+        return None
+    return datetime.fromtimestamp(millis / 1000, timezone.utc).isoformat()
+
+
+# A report shows a scope's content (file names, messages, reused text), so it
+# needs both everywhere it covers.
+REPORT_READS = ("get_quality_report", "get_document_content")
 
 
 class PartialCreateError(RuntimeError):
@@ -155,6 +238,10 @@ class HerettoCCMSClient:
         """
         self.settings = settings
         self.policy = policy or Policy()
+        # The active unit of work's branch: changes elsewhere are refused.
+        self.work_branch: Optional[str] = None
+        # Set once Heretto refuses the credentials; nothing is sent after that.
+        self._credentials_refused = False
         self.auth = httpx.BasicAuth(settings.heretto_account, settings.api_token)
         self.headers = {
             "Accept": "application/xml",
@@ -192,17 +279,28 @@ class HerettoCCMSClient:
     ) -> Decision:
         """Check ``op`` against the policy, resolving the target path if needed.
 
+        While a unit of work has a branch, changes elsewhere are refused too.
         Raises PolicyDenied if the policy refuses the operation.
         """
+        on_branch = self.work_branch is not None and op in BRANCH_OPERATIONS
         if (
             OPERATIONS[op].target == "path"
             and path is None
-            and self.policy.path_sensitive(op)
+            and (on_branch or self.policy.path_sensitive(op))
         ):
             path = await self._resource_path(resource_id)
         decision = self.policy.check(
             op, path if OPERATIONS[op].target == "path" else None
         )
+        if decision.allowed and on_branch and (not path or path[0] != self.work_branch):
+            where = "/".join(path) if path else "that location"
+            decision = Decision(
+                op,
+                False,
+                f"This unit of work is on branch {self.work_branch!r}, and {where} "
+                "isn't. Finish or pause this work, then begin work on that branch "
+                "to change it",
+            )
         if OPERATIONS[op].level == Access.WRITE:
             target = "/".join(path) if path else resource_id
             logger.info(
@@ -217,7 +315,7 @@ class HerettoCCMSClient:
 
         Results feed policy decisions and are never returned to callers.
         """
-        response = await self._http.get(url, headers=self.headers, auth=self.auth)
+        response = await self._send("GET", url, headers=self.headers)
         response.raise_for_status()
         return response.text
 
@@ -273,13 +371,19 @@ class HerettoCCMSClient:
         """Make an authenticated request to the Heretto API.
 
         ``decision`` must be an allowed policy Decision; read operations may only
-        GET (or POST to the search endpoint). This backstop stops any code path
+        GET (or POST to the search endpoint, or reports to the report reads). This backstop stops any code path
         from reaching the API without passing the policy check.
         """
         if not isinstance(decision, Decision) or not decision.allowed:
             raise PolicyDenied("Request was not authorized by the safety policy")
         if OPERATIONS[decision.op].level == Access.READ and not (
-            method == "GET" or (method == "POST" and url == self.settings.search_url)
+            method == "GET"
+            or (method == "POST" and url == self.settings.search_url)
+            or (
+                method == "POST"
+                and decision.op == "get_quality_report"
+                and self._reads_report(url)
+            )
         ):
             raise PolicyDenied(f"Read operation '{decision.op}' cannot send {method}")
 
@@ -287,11 +391,10 @@ class HerettoCCMSClient:
         if headers:
             request_headers.update(headers)
 
-        response = await self._http.request(
-            method=method,
-            url=url,
+        response = await self._send(
+            method,
+            url,
             headers=request_headers,
-            auth=self.auth,
             json=json_data,
             content=data,
             params=params,
@@ -300,16 +403,31 @@ class HerettoCCMSClient:
         response.raise_for_status()
         return response
 
+    async def _send(self, method: str, url: str, **kwargs) -> httpx.Response:
+        """Every request to Heretto goes through here.
+
+        Heretto locks an account for 30 minutes after 5 failed sign-ins, even
+        for a correct token afterwards, so after one refusal nothing more is
+        sent until the server is restarted with corrected credentials.
+        """
+        if self._credentials_refused:
+            raise CredentialsRefused(CREDENTIALS_REFUSED)
+        response = await self._http.request(method, url, auth=self.auth, **kwargs)
+        if response.status_code == 401:
+            self._credentials_refused = True
+            raise CredentialsRefused(CREDENTIALS_REFUSED)
+        return response
+
     async def check_version(self) -> str:
         """Return the platform version, or raise if it predates 2026.x.
 
         Only ``implementationVersion`` is read; the rest of the response holds
         infrastructure details that must not be logged or returned.
         """
-        response = await self._http.get(
+        response = await self._send(
+            "GET",
             f"{self.settings.base_url}/ezdnxtgen/api/version-info",
             headers={**self.headers, "Accept": "application/json"},
-            auth=self.auth,
         )
         response.raise_for_status()
         version = response.json().get("implementationVersion") or ""
@@ -511,21 +629,13 @@ class HerettoCCMSClient:
                 raise PolicyDenied(
                     "Policy does not allow reading this document's content"
                 )
-            deps = ET.fromstring(
-                await self._system_get(
-                    self._file_url(document_id, "links", "dependencies")
+            if not await self._dependencies_allow(
+                document_id, path, ("get_document_content", "get_document_bundle")
+            ):
+                raise PolicyDenied(
+                    "Bundle includes dependencies outside what this policy "
+                    "allows to be read"
                 )
-            )
-            for dep in deps:
-                dep_path = self._dependency_path(path, dep)
-                if dep_path is None or not all(
-                    self.policy.check(op, dep_path).allowed
-                    for op in ("get_document_content", "get_document_bundle")
-                ):
-                    raise PolicyDenied(
-                        "Bundle includes dependencies outside what this policy "
-                        "allows to be read"
-                    )
 
         url = self._file_url(document_id, "bundle")
         params = {}
@@ -536,6 +646,21 @@ class HerettoCCMSClient:
 
         response = await self._request(decision, "GET", url, params=params)
         return response.content
+
+    async def _dependencies_allow(
+        self, document_id: str, path: Path, ops: tuple[str, ...]
+    ) -> bool:
+        """Whether the policy allows ``ops`` on every dependency of a document."""
+        deps = ET.fromstring(
+            await self._system_get(self._file_url(document_id, "links", "dependencies"))
+        )
+        for dep in deps:
+            dep_path = self._dependency_path(path, dep)
+            if dep_path is None or not all(
+                self.policy.check(op, dep_path).allowed for op in ops
+            ):
+                return False
+        return True
 
     async def get_published_document(self, output_id: str) -> bytes:
         """Download published output.
@@ -794,6 +919,592 @@ class HerettoCCMSClient:
         org = self.settings.heretto_org
         return f"/db/organizations/{org}/repositories/{'/'.join(path)}/"
 
+    # Review store: Review panel comments, plain REST with the API token
+
+    def _store_url(self, *parts: str) -> str:
+        return "/".join([f"{self.settings.base_url}/ezdnxtgen/api", *parts])
+
+    async def _comment(self, operation: str, document_id: str, comment_id: str):
+        """The policy decision for acting on a comment, once the comment is
+        shown to belong to the document. The API takes only a comment ID, which
+        the policy can't place, so the document is what it checks."""
+        decision = await self._authorize(operation, document_id)
+        _check_id(comment_id, "comment id")
+        if not any(c["id"] == comment_id for c in await self.get_comments(document_id)):
+            raise ContentError(f"Comment {comment_id} isn't on {document_id}")
+        return decision
+
+    async def get_comments(self, document_id: str) -> List[Dict[str, Any]]:
+        """Comments and tracked-change records, with text, replies and status."""
+        decision = await self._authorize("get_comments", document_id)
+        url = self._store_url("file", _check_id(document_id), "comments")
+        response = await self._request(decision, "GET", url)
+        return parse_records(response.text)
+
+    async def add_comment(
+        self, document_id: str, text: str, quote: str
+    ) -> Dict[str, Any]:
+        """Create a comment in the store. Heretto chooses its ID, and anchoring
+        it in the content is up to the caller."""
+        decision = await self._authorize("add_comment", document_id)
+        body = (
+            f'<record type="comment"><comment>{escape(text)}</comment>'
+            f"<original_text>{escape(quote)}</original_text></record>"
+        )
+        response = await self._request(
+            decision,
+            "POST",
+            self._store_url("file", _check_id(document_id), "comments"),
+            headers={"Content-Type": "application/xml"},
+            data=body.encode("utf-8"),
+        )
+        return parse_record(response.text)
+
+    async def add_comment_reply(
+        self, document_id: str, comment_id: str, text: str
+    ) -> Dict[str, Any]:
+        decision = await self._comment("add_comment_reply", document_id, comment_id)
+        response = await self._request(
+            decision,
+            "POST",
+            self._store_url("comments", comment_id, "replies", ""),
+            headers={"Content-Type": "application/xml"},
+            data=f"<reply>{escape(text)}</reply>".encode("utf-8"),
+        )
+        return parse_reply(response.text)
+
+    async def set_comment_status(
+        self, document_id: str, comment_id: str, status: str
+    ) -> Dict[str, Any]:
+        """Change a comment's status, confirmed by the response or, if that's
+        empty, by reading the store again."""
+        if status not in STATUSES:
+            raise ContentError(
+                f"Unknown status {status!r}: use one of {sorted(STATUSES)}"
+            )
+        decision = await self._comment("set_comment_status", document_id, comment_id)
+        response = await self._request(
+            decision,
+            "POST",
+            self._store_url("comments", comment_id, "status"),
+            params={"status": status},
+        )
+        try:
+            record = parse_record(response.text)
+        except ContentError:
+            record = None
+        if record is None or record["status"] != status:
+            record = next(
+                (
+                    c
+                    for c in await self.get_comments(document_id)
+                    if c["id"] == comment_id
+                ),
+                None,
+            )
+            if record is None or record["status"] != status:
+                raise ContentError(
+                    f"Heretto didn't confirm the status change of {comment_id}"
+                )
+        return record
+
+    async def delete_comment(self, document_id: str, comment_id: str) -> None:
+        """Remove a comment, confirmed by reading the store again: the API
+        answers with an empty 200 either way."""
+        decision = await self._comment("delete_comment", document_id, comment_id)
+        await self._request(
+            decision, "DELETE", self._store_url("comments", comment_id, "delete")
+        )
+        if any(c["id"] == comment_id for c in await self.get_comments(document_id)):
+            raise ContentError(f"Heretto didn't remove comment {comment_id}")
+
+    # Quality and insights reports
+
+    def _insights_url(self, path: str) -> str:
+        return self._store_url("turbo", "proxy", "insights", path)
+
+    def _reads_report(self, url: str) -> bool:
+        """Whether a POST is one of the report reads, and nothing else there."""
+        base = self._insights_url("")
+        if not url.startswith(base):
+            return False
+        rest = url[len(base) :]
+        return rest in REPORT_POSTS
+
+    def _reports_scoped(self) -> bool:
+        return self.policy.reads_restricted() or any(
+            self.policy.path_sensitive(op) for op in REPORT_READS
+        )
+
+    async def _report_target(self, resource_id: str, scope: str) -> tuple:
+        """Authorize a report on a folder or map: (decision, scoped).
+
+        While reads depend on the path, a report could show content the agent
+        can't read, so the folder must be readable throughout, and a map and
+        everything it pulls in must be readable.
+        """
+        if scope not in QUALITY_SCOPES:
+            raise ValueError(f"scope must be one of {sorted(QUALITY_SCOPES)}")
+        _check_id(resource_id)
+        scoped = self._reports_scoped()
+        path = None
+        if scoped:
+            root = ET.fromstring(await self._system_get(self._file_url(resource_id)))
+            path = self._path_from_xmldb_uri(root.findtext("xmldb-uri"))
+            if (root.tag == "folder") != (scope == "FOLDER"):
+                raise ValueError(f"{resource_id} isn't a {scope.lower()}")
+        decision = await self._authorize("get_quality_report", resource_id, path)
+        if scoped:
+            if not all(self.policy.permits_all_under(op, path) for op in REPORT_READS):
+                raise PolicyDenied(
+                    "Policy does not allow reading all of this folder, so its "
+                    "reports could show content you can't read. Ask for a report "
+                    "on a folder or map you can read in full"
+                )
+            if scope == "MAP" and not await self._dependencies_allow(
+                resource_id, path, REPORT_READS
+            ):
+                raise PolicyDenied(
+                    "This map uses content outside what this policy allows to be "
+                    "read, so its reports could show it"
+                )
+        return decision, scoped
+
+    async def _readable_ids(self, ids) -> set:
+        """The resource IDs whose content the policy allows reading."""
+        readable = set()
+        for resource_id in set(ids):
+            try:
+                path = await self._resource_path(_check_id(resource_id))
+            except (ValueError, PolicyDenied, httpx.HTTPStatusError):
+                continue
+            if all(self.policy.check(op, path).allowed for op in REPORT_READS):
+                readable.add(resource_id)
+        return readable
+
+    async def insights_report(
+        self,
+        report: str,
+        resource_id: str,
+        scope: Optional[str] = None,
+        kind: Optional[str] = None,
+        page: int = 0,
+        size: int = 25,
+    ) -> Dict[str, Any]:
+        """One page of an insights report on a folder or map."""
+        if not 1 <= size <= MAX_REPORT_PAGE:
+            raise ValueError(f"size must be 1 to {MAX_REPORT_PAGE}")
+        if report not in SCOPED_REPORTS:
+            raise ValueError(f"Unknown report {report!r}")
+        path = SCOPED_REPORTS[report]
+        if report == "reuse_keys":
+            if kind not in KEY_KINDS:
+                raise ValueError(f"kind must be one of {sorted(KEY_KINDS)}")
+            path = f"{path}/{kind}"
+        decision, _ = await self._report_target(resource_id, scope)
+        response = await self._request(
+            decision,
+            "POST",
+            self._insights_url(path),
+            headers=JSON_HEADERS,
+            params={"page": str(page), "size": str(size)},
+            json_data={"context": {"type": scope, "id": resource_id}},
+        )
+        return response.json()
+
+    async def _quality_session(self, decision, resource_id: str, scope: str) -> dict:
+        response = await self._request(
+            decision,
+            "POST",
+            self._insights_url("quality/session"),
+            headers=JSON_HEADERS,
+            json_data={"context": {"type": scope, "id": resource_id}},
+        )
+        return response.json()
+
+    async def _quality_read(self, decision, resource_id, scope, read):
+        """Call ``read`` with a session, rebuilding it once if it has expired,
+        as the sessions do after 30 minutes or on a server restart."""
+        session = await self._quality_session(decision, resource_id, scope)
+        try:
+            return session, await read(session["sessionId"])
+        except httpx.HTTPStatusError as error:
+            if error.response.status_code != 404:
+                raise
+        session = await self._quality_session(decision, resource_id, scope)
+        return session, await read(session["sessionId"])
+
+    async def quality_report(
+        self, resource_id: str, scope: str, page: int = 0, size: int = 25
+    ) -> Dict[str, Any]:
+        """One page of the quality report's issues, with totals."""
+        if not 1 <= size <= MAX_REPORT_PAGE:
+            raise ValueError(f"size must be 1 to {MAX_REPORT_PAGE}")
+        decision, scoped = await self._report_target(resource_id, scope)
+
+        async def read(session_id):
+            response = await self._request(
+                decision,
+                "POST",
+                self._insights_url("quality/issues"),
+                headers=JSON_HEADERS,
+                params={"page": str(page), "size": str(size)},
+                json_data={"sessionId": session_id},
+            )
+            return response.json()
+
+        session, issues = await self._quality_read(decision, resource_id, scope, read)
+        rows = issues.get("content", [])
+        result = {
+            "branch": session.get("branchName"),
+            "total_issues": session.get("totalIssues"),
+            "total_resources": session.get("totalResources"),
+            "page": issues.get("page"),
+            "issues": rows,
+        }
+        if scoped:
+            # A second check: every row's file must be readable on its own.
+            readable = await self._readable_ids(r.get("resourceUuid") for r in rows)
+            result["issues"] = [r for r in rows if r.get("resourceUuid") in readable]
+            result["resultsScopedByPolicy"] = True
+        return result
+
+    async def content_overview(self, resource_id: str, scope: str) -> Dict[str, Any]:
+        """Counts of a folder's or map's files, folders, words and content types."""
+        decision, _ = await self._report_target(resource_id, scope)
+        response = await self._request(
+            decision,
+            "GET",
+            self._insights_url("overview"),
+            headers=JSON_HEADERS,
+            params={"type": scope, "id": resource_id},
+        )
+        return response.json()
+
+    async def quality_report_csv(self, resource_id: str, scope: str) -> str:
+        """Every issue in the report, as CSV."""
+        decision, scoped = await self._report_target(resource_id, scope)
+
+        async def read(session_id):
+            response = await self._request(
+                decision,
+                "POST",
+                self._insights_url("quality/export/csv"),
+                headers={**JSON_HEADERS, "Accept": "text/csv"},
+                json_data={
+                    "sessionId": session_id,
+                    "filters": [],
+                    "columns": [
+                        {"id": key, "displayName": name}
+                        for key, name in QUALITY_COLUMNS
+                    ],
+                },
+            )
+            return response.text
+
+        text = (await self._quality_read(decision, resource_id, scope, read))[1]
+        return await self._readable_csv(text) if scoped else text
+
+    async def _readable_csv(self, text: str) -> str:
+        """The CSV with only rows whose file is readable."""
+        rows = list(csv.reader(io.StringIO(text)))
+        if not rows:
+            return text
+        header, body = rows[0], rows[1:]
+        column = dict(QUALITY_COLUMNS)["resourceUuid"]
+        if column not in header:
+            raise PolicyDenied(
+                "The report has no document IDs to check against the policy"
+            )
+        at = header.index(column)
+        readable = await self._readable_ids(r[at] for r in body if len(r) > at)
+        out = io.StringIO()
+        writer = csv.writer(out, lineterminator="\n")
+        writer.writerow(header)
+        writer.writerows(r for r in body if len(r) > at and r[at] in readable)
+        return out.getvalue()
+
+    # Localization (v2 API)
+
+    def _l10n_url(self, *parts: str) -> str:
+        """A URL under the v2 localization-jobs API.
+
+        Action routes there (``:startXtmProject``, ``:mark-current``,
+        ``:rebuild-cache-from-tm``) end in a colon form; no part may hold one,
+        so nothing here can reach them.
+        """
+        for part in parts:
+            if ":" in part or "/" in part or part in (".", ".."):
+                raise ValueError(f"Invalid localization path part {part!r}")
+        return "/".join([self.settings.l10n_url, *parts])
+
+    async def _l10n_get(self, decision: Decision, *parts: str, params=None) -> Any:
+        response = await self._request(
+            decision,
+            "GET",
+            self._l10n_url(*parts),
+            headers={"Accept": "application/json"},
+            params=params,
+        )
+        return response.json() if response.content else None
+
+    async def _system_locales(self, decision: Decision) -> List[Dict[str, Any]]:
+        data = await self._l10n_get(decision, "system-locales")
+        return [
+            {"locale": d.get("localeName"), "name": d.get("localeDisplayName")}
+            for d in data or []
+            if d.get("localeName")
+        ]
+
+    async def list_locales(self) -> List[Dict[str, Any]]:
+        """The locales Heretto can translate into: code and display name."""
+        decision = await self._authorize("list_locales")
+        return await self._system_locales(decision)
+
+    async def _check_locales(self, decision: Decision, locales: List[str]) -> List[str]:
+        """The locales as Heretto names them, refusing any it doesn't know.
+
+        Heretto answers for an unknown locale as if it were merely untranslated,
+        so a typo would otherwise look like missing translations.
+        """
+        known = {
+            entry["locale"].lower(): entry["locale"]
+            for entry in await self._system_locales(decision)
+        }
+        unknown = [loc for loc in locales if loc.lower() not in known]
+        if unknown:
+            raise ValueError(
+                f"Unknown locale(s) {unknown}; list_locales shows the ones Heretto has"
+            )
+        return [known[loc.lower()] for loc in locales]
+
+    async def localization_status(
+        self, resource_id: str, locale: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Each locale's translation status for a document and what it uses.
+
+        Heretto's dependency list for a locale leaves out documents that have
+        never been translated, so they are found by comparing it with the
+        document's own dependencies. While reads depend on the path, a document
+        that uses anything the agent can't read is refused, and rows are
+        filtered to readable documents as well.
+        """
+        _check_id(resource_id)
+        op = "get_localization_status"
+        scoped = self.policy.reads_restricted() or self.policy.path_sensitive(op)
+        path = await self._resource_path(resource_id) if scoped else None
+        decision = await self._authorize(op, resource_id, path)
+
+        response = await self._request(
+            decision, "GET", self._file_url(resource_id, "links", "dependencies")
+        )
+        deps_root = ET.fromstring(response.text)
+        base = path or self._try_path(deps_root.get("target-resource-uri"))
+        uses = []  # (id, path) of everything the document uses
+        for dep in deps_root:
+            dep_path = self._dependency_path(base, dep)
+            if scoped and (
+                dep_path is None or not self.policy.check(op, dep_path).allowed
+            ):
+                raise PolicyDenied(
+                    "This document uses content outside what this policy allows "
+                    "to be read, so its translation status could show it"
+                )
+            dep_id = dep.get("id")
+            if dep_id and dep_id != resource_id:
+                uses.append((dep_id, dep_path))
+
+        summaries = {
+            (s.get("localeDto") or {}).get("localeName", "").lower(): s
+            for s in await self._l10n_get(
+                decision, "locales-status", params={"context-id": resource_id}
+            )
+            or []
+        }
+        if locale:
+            locales = await self._check_locales(decision, [locale])
+        else:
+            locales = [
+                (s.get("localeDto") or {}).get("localeName") for s in summaries.values()
+            ]
+
+        def readable(row_path: Optional[Path]) -> bool:
+            return not scoped or (
+                row_path is not None and self.policy.check(op, row_path).allowed
+            )
+
+        result_locales = []
+        for code in locales:
+            detail = await self._l10n_get(
+                decision, "resources", resource_id, "locales", code, "detail"
+            )
+            translated = await self._l10n_get(
+                decision, "resources", resource_id, "locales", code, "dependencies"
+            )
+            groups: Dict[str, List[Dict[str, Any]]] = {
+                "out_of_date": [],
+                "untranslated": [],
+                "invalid": [],
+                "current": [],
+            }
+            seen = {resource_id}
+            for translation_id, entry in (translated or {}).items():
+                file = entry.get("fileDto") or {}
+                source_id = file.get("uuid")
+                if not source_id or source_id in seen:
+                    continue
+                seen.add(source_id)
+                row_path = self._try_path(file.get("uri"))
+                if not readable(row_path):
+                    continue
+                status = entry.get("status") or "UNAVAILABLE"
+                group = {
+                    "CURRENT": "current",
+                    "OUT_OF_DATE": "out_of_date",
+                    "INVALID": "invalid",
+                }.get(status, "untranslated")
+                groups[group].append(
+                    {
+                        "id": source_id,
+                        "path": "/".join(row_path) if row_path else None,
+                        "title": file.get("title"),
+                        "translation_id": translation_id,
+                        "translated": _millis(entry.get("lastUpdated")),
+                        "source_modified": _millis(file.get("lastModifiedDate")),
+                    }
+                )
+            for dep_id, dep_path in uses:
+                if dep_id in seen or not readable(dep_path):
+                    continue
+                seen.add(dep_id)
+                groups["untranslated"].append(
+                    {"id": dep_id, "path": "/".join(dep_path) if dep_path else None}
+                )
+            summary = summaries.get(code.lower()) or {}
+            result_locales.append(
+                {
+                    "locale": code,
+                    "name": (summary.get("localeDto") or {}).get("localeDisplayName"),
+                    "status": (detail or {}).get("status"),
+                    "translated": _millis((detail or {}).get("lastUpdated")),
+                    "counts": {k: len(v) for k, v in groups.items()},
+                    **groups,
+                }
+            )
+        result: Dict[str, Any] = {
+            "resource_id": resource_id,
+            "path": "/".join(base) if base else None,
+            "locales": result_locales,
+        }
+        if not result_locales:
+            result["note"] = (
+                "Nothing here has been translated yet. Pass a locale to see what "
+                "a translation into it would need"
+            )
+        if scoped:
+            result["resultsScopedByPolicy"] = True
+        return result
+
+    def _job_row(self, raw: Dict[str, Any], status: Optional[str]) -> Dict[str, Any]:
+        job_path = self._try_path(raw.get("content"))
+        return {
+            "id": raw.get("id"),
+            "type": (raw.get("type") or "").lower().replace("_", "") or None,
+            "status": status,
+            "resource_id": raw.get("resourceUuid"),
+            "path": "/".join(job_path) if job_path else None,
+            "locales": raw.get("locales"),
+            "created": raw.get("createdTime"),
+            "completed": raw.get("completed"),
+            "due": _millis(raw.get("dueTime")),
+            "manager": raw.get("manager"),
+            "notes": raw.get("projectNotes"),
+        }
+
+    async def list_localization_jobs(
+        self,
+        resource_id: Optional[str] = None,
+        statuses: Optional[List[str]] = None,
+        limit: int = 50,
+    ) -> Dict[str, Any]:
+        """Localization jobs, newest first, optionally for one document.
+
+        Heretto's job records carry no status, and with no status filter it
+        returns none, so each status is asked for in turn and labels its jobs.
+        While reads are limited by path, only jobs on readable documents are
+        listed.
+        """
+        if not 1 <= limit <= MAX_JOBS_LISTED:
+            raise ValueError(f"limit must be 1 to {MAX_JOBS_LISTED}")
+        statuses = statuses or list(JOB_STATUSES)
+        bad = [s for s in statuses if s not in JOB_STATUSES]
+        if bad:
+            raise ValueError(f"Unknown job status {bad}; use {list(JOB_STATUSES)}")
+        decision = await self._authorize("list_localization_jobs")
+        restricted = self.policy.reads_restricted()
+        params: List[tuple] = []
+        if resource_id is not None:
+            _check_id(resource_id)
+            if restricted and not self._readable(
+                await self._resource_path(resource_id)
+            ):
+                raise PolicyDenied("Policy does not allow reading that document")
+            params.append(("context-id", resource_id))
+        jobs: Dict[Any, Dict[str, Any]] = {}
+        for status in statuses:
+            data = await self._l10n_get(
+                decision, params=[*params, ("status", status.upper())]
+            )
+            for raw in (data or {}).get("content") or []:
+                jobs.setdefault(raw.get("id"), self._job_row(raw, status))
+        rows = sorted(jobs.values(), key=lambda j: j["id"] or 0, reverse=True)
+        if restricted:
+            rows = [j for j in rows if self._readable(self._try_path(j["path"]))]
+        return {
+            "jobs": rows[:limit],
+            "total": len(rows),
+            **({"resultsScopedByPolicy": True} if restricted else {}),
+        }
+
+    async def create_localization_job(
+        self,
+        map_id: str,
+        locales: List[str],
+        job_type: str,
+        notes: str = "",
+    ) -> Dict[str, Any]:
+        """Start a localization job on a map, managed by this account.
+
+        Only package jobs are offered: XTM jobs hand content to an outside
+        translation service, so they are refused here.
+        """
+        if job_type not in JOB_TYPES:
+            raise PolicyDenied(
+                f"Job type {job_type!r} isn't allowed; use one of {sorted(JOB_TYPES)}"
+            )
+        if not locales:
+            raise ValueError("Name at least one locale")
+        path = await self._resource_path(_check_id(map_id))
+        decision = await self._authorize("create_localization_job", map_id, path)
+        locales = list(dict.fromkeys(await self._check_locales(decision, locales)))
+        org = self.settings.heretto_org
+        response = await self._request(
+            decision,
+            "POST",
+            self._l10n_url(),
+            headers=JSON_HEADERS,
+            json_data={
+                "jobType": job_type,
+                "contextUri": f"/db/organizations/{org}/repositories/{'/'.join(path)}",
+                "manager": self.settings.heretto_account,
+                "locales": locales,
+                "notes": notes,
+                "localeJobFilesIncluded": "all",
+                "xliffIncludeMatches": "false",
+            },
+        )
+        return self._job_row(response.json(), "active")
+
     # Publishing (v2 API)
 
     def _publish_url(self, *parts: str) -> str:
@@ -905,7 +1616,8 @@ class HerettoCCMSClient:
 
         Heretto searches exactly one folder per request, and finds nothing when
         asked to search the whole organization, so a folder is required unless
-        reads are scoped to a single root. When reads are scoped, hits outside
+        a unit of work has a branch (it's searched) or reads are scoped to a
+        single root. When reads are scoped, hits outside
         the readable scope are removed.
         """
         _check_query(query)
@@ -949,6 +1661,8 @@ class HerettoCCMSClient:
                 raise PolicyDenied(f"Not a folder in this organization: {folder}")
             if restricted and not self.policy.can_read_under(folder_path):
                 raise PolicyDenied(f"Policy does not allow searching in {folder}")
+        elif self.work_branch and self.policy.can_read_under((self.work_branch,)):
+            folder_path = (self.work_branch,)  # the unit of work's branch
         else:
             roots = self.policy.readable_roots() if restricted else None
             if roots and len(roots) == 1:

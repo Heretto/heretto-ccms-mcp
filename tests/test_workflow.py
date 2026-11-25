@@ -16,6 +16,10 @@ from heretto_ccms_mcp.workflow import WorkError, WorkManager, build_workflow_set
 from .fake_heretto import FakeHeretto
 
 ME = "user@example.com"  # the client's account (see conftest settings)
+# New DITA documents need a DOCTYPE.
+NEW_TOPIC = (
+    b'<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">' b"<topic/>"
+)
 
 
 class Clock:
@@ -232,12 +236,12 @@ async def test_create_document_in_commit(manager, fake, folder):
     result = await manager.create_document(
         folder,
         "new.dita",
-        b"<topic/>",
+        NEW_TOPIC,
         reason="Add v4.2 install topic",
         metadata={"status": "draft"},
     )
     new = result["document_id"]
-    assert fake.docs[new].content == b"<topic/>"
+    assert fake.docs[new].content == NEW_TOPIC
     assert fake.docs[new].meta["status"] == "draft"
     assert fake.revisions[0]["message"].startswith("Add v4.2 install topic")
     assert not [r for r in fake.requests if r.url.path.endswith("/lock")]
@@ -431,7 +435,7 @@ async def test_metadata_values_are_validated(manager, fake, folder):
         await manager.update_metadata(a, {"status": "review"}, reason="r")
     with pytest.raises(ValueError, match="status"):
         await manager.create_document(
-            folder, "n.dita", b"<topic/>", reason="r", metadata={"status": "Review"}
+            folder, "n.dita", NEW_TOPIC, reason="r", metadata={"status": "Review"}
         )
     assert fake.writes() == []
 
@@ -610,7 +614,7 @@ async def test_create_refuses_duplicate_names(manager, fake, folder):
     fake.add_folder("chapter", parent_path=fake.docs[folder].path)
     await begin(manager)
     with pytest.raises(ContentError, match="already exists"):
-        await manager.create_document(folder, "existing.dita", b"<topic/>", reason="r")
+        await manager.create_document(folder, "existing.dita", NEW_TOPIC, reason="r")
     with pytest.raises(ContentError, match="already exists"):
         await manager.create_folder(folder, "chapter", reason="r")
     assert fake.writes() == []
@@ -703,7 +707,10 @@ async def test_valid_write_is_clean(manager, fake, folder):
 async def test_new_invalid_document_is_reported(manager, fake, folder):
     await begin(manager)
     result = await manager.create_document(
-        folder, "n.dita", b"<topic>INVALID</topic>", reason="r"
+        folder,
+        "n.dita",
+        NEW_TOPIC.replace(b"<topic/>", b"<topic>INVALID</topic>"),
+        reason="r",
     )
     assert result["validation"]["regressed"] is True
 
@@ -887,7 +894,7 @@ async def test_failed_content_upload_on_create_is_recorded(manager, fake, folder
     fake._files = put_fails
     await begin(manager)
     with pytest.raises(Exception) as e:
-        await manager.create_document(folder, "n.dita", b"<t/>", reason="r")
+        await manager.create_document(folder, "n.dita", NEW_TOPIC, reason="r")
     created = [d for d in fake.docs.values() if d.path.endswith("/n.dita")]
     assert created and created[0].id in str(e.value)
     report = await manager.finish_work("done")
@@ -1429,7 +1436,7 @@ async def test_created_document_is_reported_when_finalize_fails(manager, fake, f
     stick_first_finalize(fake)
     await begin(manager)
     with pytest.raises(RuntimeError) as e:
-        await manager.create_document(folder, "new.dita", b"<t/>", reason="r")
+        await manager.create_document(folder, "new.dita", NEW_TOPIC, reason="r")
     created = [d for d in fake.docs.values() if d.path.endswith("/new.dita")][0]
     assert created.id in str(e.value)
     report = await manager.current_work()
@@ -1602,8 +1609,15 @@ async def test_large_change_group_is_committed_automatically(
     assert not fake.commits[first["commit_id"]].open
 
 
-async def test_begin_work_refuses_while_the_journal_holds_work(manager, state):
+async def test_work_left_in_the_journal_is_paused_before_new_work(manager, state):
+    # Another session crashed mid-work; claiming the account recovers it.
     state.set_work({"id": "w-1", "title": "Crashed"})
+    await begin(manager)
+    assert [(w["id"], w["interrupted"]) for w in state.suspended] == [("w-1", True)]
+
+
+async def test_begin_work_refuses_while_this_session_has_work(manager):
+    await begin(manager)
     with pytest.raises(WorkError, match="already active"):
         await begin(manager)
 

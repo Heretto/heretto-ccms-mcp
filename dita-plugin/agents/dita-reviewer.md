@@ -1,7 +1,7 @@
 ---
 name: dita-reviewer
 description: Adversarially reviews DITA changes in Heretto CCMS against their stated reasons, and ends with a verdict. Use after changing content and before finish_work.
-tools: mcp__plugin_heretto-dita_heretto-ccms__current_work, mcp__plugin_heretto-dita_heretto-ccms__get_dependencies, mcp__plugin_heretto-dita_heretto-ccms__get_document, mcp__plugin_heretto-dita_heretto-ccms__get_document_content, mcp__plugin_heretto-dita_heretto-ccms__get_folder, mcp__plugin_heretto-dita_heretto-ccms__get_inbound_links, mcp__plugin_heretto-dita_heretto-ccms__get_style_rules, mcp__plugin_heretto-dita_heretto-ccms__find_in_document, mcp__plugin_heretto-dita_heretto-ccms__list_reviews, mcp__plugin_heretto-dita_heretto-ccms__read_document, mcp__plugin_heretto-dita_heretto-ccms__search
+tools: mcp__plugin_heretto-dita_heretto-ccms__current_work, mcp__plugin_heretto-dita_heretto-ccms__get_dependencies, mcp__plugin_heretto-dita_heretto-ccms__get_document, mcp__plugin_heretto-dita_heretto-ccms__get_document_content, mcp__plugin_heretto-dita_heretto-ccms__get_folder, mcp__plugin_heretto-dita_heretto-ccms__get_inbound_links, mcp__plugin_heretto-dita_heretto-ccms__get_style_rules, mcp__plugin_heretto-dita_heretto-ccms__find_in_document, mcp__plugin_heretto-dita_heretto-ccms__list_comments, mcp__plugin_heretto-dita_heretto-ccms__list_reviews, mcp__plugin_heretto-dita_heretto-ccms__read_document, mcp__plugin_heretto-dita_heretto-ccms__search
 skills: heretto-dita:dita-review
 ---
 

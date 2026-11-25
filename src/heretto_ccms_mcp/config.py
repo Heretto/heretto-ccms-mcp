@@ -30,7 +30,8 @@ class Settings(BaseSettings):
     # Heretto Organization Details
     heretto_org: str
     heretto_account: str
-    heretto_api_token: SecretStr
+    # Unset: read from the system keychain (see keychain.py).
+    heretto_api_token: Optional[SecretStr] = None
 
     # Optional settings
     heretto_base_url: Optional[str] = None
@@ -194,6 +195,11 @@ class Settings(BaseSettings):
         return f"{self.base_url}/ezdnxtgen/api/v2"
 
     @property
+    def l10n_url(self) -> str:
+        """The localization jobs API (v2)."""
+        return f"{self.base_url}/ezdnxtgen/api/v2/localization-jobs"
+
+    @property
     def search_url(self) -> str:
         """Get the search API URL."""
         return f"{self.base_url}/ezdnxtgen/api/search"
@@ -220,7 +226,24 @@ def _env_file() -> Optional[Path]:
 
 
 def get_settings() -> Settings:
-    """Load settings from the environment and, if present, the user's env file.
+    """Load settings from the environment and, if present, the user's env file,
+    with the API token from the system keychain if they don't set it."""
+    settings = read_settings()
+    if settings.heretto_api_token is None:
+        from .keychain import load_token
+
+        token = load_token(settings.base_url, settings.heretto_account)
+        if not token:
+            raise ConfigError(
+                "No API token: set HERETTO_API_TOKEN, or store the token in the "
+                "system keychain by running: heretto-ccms-mcp store-token"
+            )
+        settings.heretto_api_token = SecretStr(token)
+    return settings
+
+
+def read_settings() -> Settings:
+    """Settings as given, without looking in the keychain.
 
     Unknown ``HERETTO_*`` variables are refused (``HERETTO_TEST_*`` belong to the
     integration tests).

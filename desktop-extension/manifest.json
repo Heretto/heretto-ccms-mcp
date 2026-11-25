@@ -4,7 +4,7 @@
   "display_name": "Heretto CCMS",
   "version": "0.1.0",
   "description": "Read, write and review DITA content in Heretto CCMS.",
-  "long_description": "Lets Claude search and read your Heretto CCMS content and, if you allow it, edit, review and publish it. Every change is attributed to a unit of work and committed with a reason, so a reviewer can see what changed and why. Changes are off until you turn them on in these settings. To choose which branches and folders Claude works in, ask it to \"limit where you can work\".",
+  "long_description": "Lets Claude search and read your Heretto CCMS content and, if you allow it, edit, review and publish it. Every change is attributed to a unit of work and committed with a reason, so a reviewer can see what changed and why. Changes are off until you turn them on in these settings.\n\nTo choose which branches and folders Claude works in, don't use these settings: start a chat and ask Claude to \"limit where you can work\". A panel opens where you can browse your Heretto folders and pick them.\n\nGuide for testers: https://github.com/Heretto/heretto-ccms-mcp/blob/main/docs/TESTING.md\nReport a problem: https://github.com/Heretto/heretto-ccms-mcp/issues",
   "author": {
     "name": "Heretto"
   },
@@ -13,6 +13,7 @@
     "url": "https://github.com/Heretto/heretto-ccms-mcp"
   },
   "homepage": "https://github.com/Heretto/heretto-ccms-mcp",
+  "documentation": "https://github.com/Heretto/heretto-ccms-mcp/blob/main/docs/TESTING.md",
   "support": "https://github.com/Heretto/heretto-ccms-mcp/issues",
   "server": {
     "type": "uv",
@@ -64,20 +65,20 @@
     "api_token": {
       "type": "string",
       "title": "API token",
-      "description": "The account's API token. In Heretto, open your profile and create a token.",
+      "description": "The account's API token. Signed in to Heretto as that account, open /tools/token-management/tokens.xql on your Heretto address (for example https://acme.heretto.com/tools/token-management/tokens.xql), name a token \"Claude Desktop\" and create it. Step by step: https://github.com/Heretto/heretto-ccms-mcp/blob/main/README.md#getting-your-api-token",
       "sensitive": true,
       "required": true
     },
     "allow_changes": {
       "type": "boolean",
       "title": "Allow changes",
-      "description": "Off: Claude can only read. On: Claude can also edit, review and create content, and each change is recorded with a reason.",
+      "description": "Off: Claude can only read. On: Claude can also edit, review and create content, and each change is recorded with a reason. To pick the folders Claude may change, turn this on, then ask Claude in a chat to \"limit where you can work\".",
       "default": false
     },
     "write_paths": {
       "type": "string",
-      "title": "Only change content in these folders",
-      "description": "Optional. The most Claude may ever change; leave empty to allow anywhere the account can write. You can also narrow this later from the conversation: ask Claude to \"limit where you can work\" and pick folders from a list. Paths look like branch/repository/documents/folder; separate several with commas.",
+      "title": "Advanced: hard limit on changes (most people leave this blank)",
+      "description": "Leave this blank. To choose folders, ask Claude in a chat to \"limit where you can work\": a panel opens where you can browse and pick them. This field is for administrators who want a limit the chat can never go past. Paths look like branch/repository/documents/folder; separate several with commas. More: https://github.com/Heretto/heretto-ccms-mcp/blob/main/README.md#choosing-where-claude-works-the-access-picker",
       "required": false
     },
     "agent_id": {
@@ -106,11 +107,19 @@
     }
   },
   "compatibility": {
-    "platforms": ["darwin", "win32"],
+    "platforms": [
+      "darwin",
+      "win32"
+    ],
     "runtimes": {
       "python": ">=3.11"
     }
   },
-  "keywords": ["heretto", "dita", "ccms", "documentation"],
+  "keywords": [
+    "heretto",
+    "dita",
+    "ccms",
+    "documentation"
+  ],
   "license": "MIT"
 }

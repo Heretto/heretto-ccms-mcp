@@ -5,9 +5,12 @@ restarted server can finalize the commits (they can only be finalized) and relea
 locks. Heretto lock tokens rotate and a same-account re-lock silently succeeds,
 so the journal is also the only way to know a lock is ours.
 
-One server process per account per machine is enforced with an OS file lock;
-two agents sharing an account would otherwise treat each other's locks as their
-own. Sharing across machines can't be detected: use one account per agent.
+Several server processes may run with one account on a machine (Claude Desktop
+starts one for chat and one for Cowork and Code), but only one may write at a
+time: an OS file lock is held from the start of a unit of work to its end, so
+two sessions never treat each other's locks and commits as their own. Whoever
+takes the lock next finishes anything left in the journal. Sharing an account
+across machines can't be detected: use one account per agent.
 """
 
 from __future__ import annotations
@@ -25,6 +28,13 @@ class StateError(RuntimeError):
     """Agent state can't be used, e.g. another process owns this account."""
 
 
+BUSY = (
+    "Another Claude session on this computer is working with this Heretto "
+    "account (for example a chat, Cowork or Code session). Wait until it "
+    "finishes or pauses its work, then try again."
+)
+
+
 # Work ids become file names: keep them to one plain path segment.
 WORK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,63}")
 
@@ -40,6 +50,12 @@ if os.name == "nt":
             return False
         return True
 
+    def _unlock(handle) -> None:
+        # The lock covers byte 0; msvcrt unlocks from the current position.
+        handle.flush()
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+
 else:
     import fcntl
 
@@ -50,6 +66,9 @@ else:
         except BlockingIOError:
             return False
         return True
+
+    def _unlock(handle) -> None:
+        fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def _open_private(path: Path, flags: int):
@@ -141,22 +160,54 @@ class AgentState:
         self.suspended = suspended
         self.finalize_failures = failures
 
-    def acquire_instance_lock(self) -> None:
-        """Claim this account for this process, or raise StateError."""
+    @property
+    def holds_lock(self) -> bool:
+        return self._instance_lock is not None
+
+    def try_acquire(self) -> bool:
+        """Claim writing for this account, or return False if another process
+        on this machine has it. The journal is read again once claimed."""
+        if self._instance_lock is not None:
+            return True
         handle = _open_private(self.directory / f"{self.key}.lock", os.O_WRONLY)
         if not _try_lock(handle):
             handle.close()
-            raise StateError(
-                "Another Heretto MCP server is already running with this account on "
-                "this machine. Give each agent its own Heretto account."
-            ) from None
-        handle.write(str(os.getpid()))
-        handle.flush()
+            return False
+        try:
+            handle.seek(0)
+            handle.truncate()
+            handle.write(str(os.getpid()))
+            handle.flush()
+            # A process that held the lock until now may have changed the
+            # journal since this object last read it.
+            self.reload()
+        except BaseException:
+            _unlock(handle)
+            handle.close()
+            raise
         self._instance_lock = handle
-        # Read the journal again: a process that held the lock until now may
-        # have changed it since this object first read it.
+        return True
+
+    def acquire_instance_lock(self) -> None:
+        """Claim writing for this account, or raise StateError."""
+        if not self.try_acquire():
+            raise StateError(BUSY)
+
+    def release_instance_lock(self) -> None:
+        handle, self._instance_lock = self._instance_lock, None
+        if handle is not None:
+            try:
+                _unlock(handle)
+            finally:
+                handle.close()
+
+    def reload(self) -> None:
+        """Read the journal again, as another process may have changed it."""
         if self._path.exists():
             self._load()
+        else:
+            self.open_commits, self.locks, self.work = [], {}, None
+            self.suspended, self.finalize_failures = [], {}
 
     def _save(self) -> None:
         tmp = self._path.with_suffix(".json.tmp")

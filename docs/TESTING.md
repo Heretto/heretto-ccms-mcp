@@ -29,7 +29,7 @@ Every change Claude makes is a commit in the document's history, with Claude's r
 - **A computer running macOS, Windows or Linux.**
 - **Python 3.11 or later.** See [Check Python](#check-python).
 - **Claude Code or Claude Desktop.** Claude Desktop runs on macOS and Windows. Claude Code runs on all three.
-- **A Heretto agent account and API token.** This is a separate Heretto account for Claude, not your own login, so its changes are clearly Claude's and its permissions can be kept small. Ask your Heretto administrator to create the account and its API token, and to give it permission to read the content you'll test with and edit your sandbox folder.
+- **A Heretto agent account and API token.** This is a separate Heretto account for Claude, not your own login, so its changes are clearly Claude's and its permissions can be kept small. Ask your Heretto administrator to create the account and to give it permission to read the content you'll test with and edit your sandbox folder. To create its API token, sign in to Heretto as that account and open `https://<organization>.heretto.com/tools/token-management/tokens.xql`: name the token (for example "Claude testing"), click **create token**, and copy it. Use one token everywhere you set up this account, and when you replace it, update every place before using any of them: 5 failed sign-ins lock the account for 30 minutes.
 - **Your organization name.** It's the first part of your Heretto web address: `acme` in `acme.heretto.com`.
 
 Your Heretto instance must be on version 2026 or later. The server checks this when it starts. If you're not sure, ask your Heretto administrator.
@@ -104,7 +104,7 @@ You'll find the folder's exact path in [Step 5](#step-5-check-it-works-and-find-
 
 ## Step 3: Create your settings file
 
-The server reads its settings from a file. Keeping them in a file, rather than in Claude's configuration, keeps your token out of command lines and makes changes easy.
+The server reads its settings from a file, which makes changes easy. Your API token doesn't go in the file: it goes in your computer's keychain (next section), where it's encrypted.
 
 ### macOS and Linux
 
@@ -133,10 +133,24 @@ Start read-only. Paste this and fill in your values:
 ```env
 HERETTO_ORG=acme
 HERETTO_ACCOUNT=agent-account@example.com
-HERETTO_API_TOKEN=paste-the-token-here
 ```
 
 Save the file. Each line is `NAME=value`, with no spaces around `=` and no quotes. Lines starting with `#` are notes.
+
+If your Heretto address isn't `https://<organization>.heretto.com`, add a line `HERETTO_BASE_URL=` with the address you sign in at, such as `https://docs.example.com`.
+
+### Store your API token in the keychain
+
+Run this once. It asks for the token; paste it and press Enter (nothing appears as you paste, on purpose).
+
+| macOS and Linux | Windows |
+|---|---|
+| `~/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp store-token` | `~\heretto-ccms-mcp\.venv\Scripts\heretto-ccms-mcp.exe store-token` |
+
+It reads the organization and account from your settings file, and stores the token in the macOS Keychain, the Windows Credential Manager, or on Linux your desktop's keyring (GNOME Keyring or KWallet). Run it again to replace the token, or with `forget-token` instead to remove it.
+
+- **macOS:** if you later see "heretto-ccms-mcp wants to use your confidential information stored in your keychain" (for example after updating Python), choose **Always Allow**.
+- **Linux without a desktop** (over SSH, in a container or in WSL) usually has no keyring, and `store-token` says so. Put the token in the settings file instead, as a line `HERETTO_API_TOKEN=paste-the-token-here`. The file is readable only by you (`chmod 600` above).
 
 Only use the setting names in this guide or the [README](../README.md#configuration). A misspelled `HERETTO_` name stops the server, on purpose, so a typo can't leave a limit switched off.
 
@@ -284,10 +298,11 @@ Do these in order. Replace the names in *italics* with your own.
 
 > In the sandbox, in the topic *t-installing.dita*, fix *the typo in step 2*. Do it as a unit of work, and when you're done, show me the finish_work report.
 
-**What to expect:** Claude calls `begin_work`, reads the part of the topic it needs with `read_document` or `find_in_document`, makes the change with `edit_document` and a reason, and calls `finish_work`. Check the report:
+**What to expect:** Claude calls `begin_work`. If it may change content in more than one branch, it needs to know which one this task is in: the same topic often exists on several branches, such as a working copy and the production copy. It may ask you; say the sandbox's branch. Until the task ends, it can't change anything on other branches. Then it reads the part of the topic it needs with `read_document` or `find_in_document`, makes the change with `edit_document` and a reason, and calls `finish_work`. Check the report:
 
 | Report field | What it tells you |
 |---|---|
+| `branch` | The branch the task worked on |
 | `commits` | Each commit and its reason |
 | `documents_changed` | The documents Claude changed |
 | `skipped` | Documents it skipped because they were locked, and why |
@@ -343,10 +358,12 @@ If the settings are fine, it prints `Configured for organization: ...` and waits
 | `is set but empty` | A setting has nothing after `=`. Remove the line, or fill it in |
 | `HERETTO_ENV_FILE must name an existing file` | The path to the settings file is wrong. Use the full path |
 | `Writing requires HERETTO_AGENT_ID` | Add `HERETTO_AGENT_ID` |
-| `Another Heretto MCP server is already running with this account` | Another Claude session is using the agent account with writing on. Close it |
+| `No API token` | The token isn't in the keychain for this account. Run `store-token` ([Step 3](#store-your-api-token-in-the-keychain)). If you changed `HERETTO_ACCOUNT` or `HERETTO_BASE_URL`, store it again: the keychain keeps one token per account and address |
+| `There's no system keychain available here` | On Linux without a desktop: put `HERETTO_API_TOKEN` in the settings file instead |
 | `Scope ...: branch ... doesn't exist` or `repository ... doesn't exist` | The path in `HERETTO_WRITE_PATHS` is wrong. Find it again ([Step 5](#step-5-check-it-works-and-find-your-sandbox-path)) |
 | `HERETTO_POLICY_FILE cannot be combined with` | Use either a policy file or the simple settings, not both |
-| `401` or `403` | The account name or token is wrong, or the token has expired. Ask your Heretto administrator |
+| `Heretto refused this account's credentials` (`401`) | The account name or token is wrong, or the token was replaced. The server stops contacting Heretto after the first refusal, because 5 failed sign-ins lock the account for 30 minutes, even for the right token. Fix the token (and anywhere else the same account's old token is still used, such as Claude Desktop), wait 30 minutes if the account was locked, then restart the server |
+| `403` | The account isn't allowed to do this in Heretto. Ask your Heretto administrator |
 | `is not supported` | Your Heretto instance is older than version 2026 |
 | `Agent journal ... is corrupt` | Report it (see below). Don't delete the file: it lists changes that may still need finishing |
 
@@ -368,6 +385,7 @@ Refusals are normal; nothing in Heretto changed. The message says why:
 | `is a beta tool and isn't turned on` | Add the tool to `HERETTO_ENABLE_TOOLS` if you want it |
 | `edit_document's comment operation is off` (or `resolve_comment`, `resolve_suggestion`) | Adding or resolving draft comments, or accepting suggestions, needs the matching review tool turned on |
 | `is protected` | The document's status is protected from changes |
+| `Another Claude session on this computer is working with this Heretto account` | Another chat, Cowork or Code session is in the middle of a task with the same account. Let it finish (or ask it to pause), then try again |
 | `Heretto isn't responding, so calls are paused` | Heretto didn't answer. Wait the time it says |
 
 ### A document was skipped: `blocked`

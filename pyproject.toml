@@ -11,6 +11,7 @@ requires-python = ">=3.11"
 dependencies = [
     "httpx>=0.24.0",
     "jsonschema>=4.0",
+    "keyring>=25",  # the API token in the system keychain
     "lxml>=6.1",  # XPath for find_in_document; 6.1 fixes a CVE
     "mcp>=1.30,<2",  # 2.x renames Tool.inputSchema; 1.30 has the security fixes
     "pydantic>=2.4",

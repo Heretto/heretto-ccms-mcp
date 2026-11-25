@@ -18,6 +18,8 @@ from typing import Any, Callable, Optional
 from .content import ContentError
 from .docmodel import DocSession
 from .tracking import (
+    END,
+    START,
     PlainMutator,
     TrackingMutator,
     as_range,
@@ -943,6 +945,22 @@ def add_draft_comment(
     )
     node.parent.insert(after.index, element)
     merge_text(node.parent)
+    edited._assign()
+    return edited
+
+
+def anchor_comment(
+    session: DocSession, find: str, comment_id: str, author: str, millis: int
+) -> DocSession:
+    """Mark ``find`` as the text a Review panel comment is about."""
+    edited = session.copy()
+    node, at = _locate_once(edited.doc.root, find)
+    parent = node.parent
+    middle = split_text(node, at) if at else node
+    after = split_text(middle, len(find))
+    parent.insert(middle.index, PI(START, f"{comment_id}:comment:{author}:{millis}"))
+    parent.insert(after.index, PI(END, comment_id))
+    merge_text(parent)
     edited._assign()
     return edited
 

@@ -1,12 +1,44 @@
 """Shared fixtures. All HTTP goes through httpx.MockTransport - no network access."""
 
 import httpx
+import keyring
+import keyring.errors
 import pytest
+from keyring.backend import KeyringBackend
 
 from heretto_ccms_mcp import server as server_module
 from heretto_ccms_mcp.client import HerettoCCMSClient
 from heretto_ccms_mcp.config import Settings
 from heretto_ccms_mcp.policy import Access, Policy
+
+
+class MemoryKeychain(KeyringBackend):
+    """A system keychain for tests, so they never touch the real one."""
+
+    priority = 1
+
+    def __init__(self):
+        super().__init__()
+        self.entries: dict[tuple[str, str], str] = {}
+
+    def get_password(self, service, username):
+        return self.entries.get((service, username))
+
+    def set_password(self, service, username, password):
+        self.entries[(service, username)] = password
+
+    def delete_password(self, service, username):
+        if self.entries.pop((service, username), None) is None:
+            raise keyring.errors.PasswordDeleteError(username)
+
+
+@pytest.fixture(autouse=True)
+def keychain():
+    previous = keyring.get_keyring()
+    memory = MemoryKeychain()
+    keyring.set_keyring(memory)
+    yield memory
+    keyring.set_keyring(previous)
 
 
 class MockAPI:

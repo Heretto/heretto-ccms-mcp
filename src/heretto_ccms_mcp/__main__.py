@@ -1,12 +1,19 @@
 """Main entry point for the Heretto CCMS MCP server."""
 
 import asyncio
-
-from .server import main
+import sys
 
 
 def run() -> None:
-    """Console-script entry point."""
+    """Console-script entry point: the server, or a keychain command."""
+    from .keychain import COMMANDS
+
+    if sys.argv[1:2] and sys.argv[1] in COMMANDS:
+        from .keychain import main as keychain
+
+        sys.exit(keychain(sys.argv[1:]))
+    from .server import main
+
     asyncio.run(main())
 
 

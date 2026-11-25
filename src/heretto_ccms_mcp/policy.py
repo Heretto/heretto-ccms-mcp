@@ -79,6 +79,15 @@ OPERATIONS: dict[str, OperationSpec] = {
     "create_folder": OperationSpec(Access.WRITE, "path"),
     "update_document_content": OperationSpec(Access.WRITE, "path"),
     "update_metadata": OperationSpec(Access.WRITE, "path"),
+    # Review panel comments, in Heretto's review store: checked against the
+    # document they're on.
+    "get_comments": OperationSpec(Access.READ, "path"),
+    "add_comment": OperationSpec(Access.WRITE, "path"),
+    "add_comment_reply": OperationSpec(Access.WRITE, "path"),
+    "set_comment_status": OperationSpec(Access.WRITE, "path"),
+    "delete_comment": OperationSpec(Access.WRITE, "path"),
+    # Quality and insights reports on a folder or map.
+    "get_quality_report": OperationSpec(Access.READ, "path"),
     "add_lock": OperationSpec(Access.WRITE, "path"),
     "remove_lock": OperationSpec(Access.WRITE, "path"),
     "list_publishing_scenarios": OperationSpec(Access.READ, "anywhere"),
@@ -87,9 +96,35 @@ OPERATIONS: dict[str, OperationSpec] = {
     # Publishing changes no content, but uses the map and can deploy output, so
     # it needs write access where the map is.
     "publish": OperationSpec(Access.WRITE, "path"),
+    # Localization (translation) status and jobs. Starting a job changes no
+    # content, but sends the map's content out for translation, so it needs
+    # write access where the map is.
+    "list_locales": OperationSpec(Access.READ, "anywhere"),
+    "get_localization_status": OperationSpec(Access.READ, "path"),
+    "list_localization_jobs": OperationSpec(Access.READ, "anywhere"),
+    "create_localization_job": OperationSpec(Access.WRITE, "path"),
     "open_commit": OperationSpec(Access.WRITE, "anywhere"),
     "finalize_commit": OperationSpec(Access.WRITE, "anywhere"),
 }
+
+# Operations a unit of work's branch confines: changing content and comments,
+# taking locks, publishing and starting localization jobs. Releasing locks and
+# finalizing commits are cleanup, allowed anywhere.
+BRANCH_OPERATIONS = frozenset(
+    {
+        "create_document",
+        "create_folder",
+        "update_document_content",
+        "update_metadata",
+        "add_comment",
+        "add_comment_reply",
+        "set_comment_status",
+        "delete_comment",
+        "add_lock",
+        "publish",
+        "create_localization_job",
+    }
+)
 
 Path = tuple[str, ...]
 
@@ -227,6 +262,19 @@ class Policy:
         return self.can_read(path) or any(
             is_within(s.path, path) and min(s.access, self.access) >= Access.READ
             for s in self.scopes
+        )
+
+    def permits_all_under(self, op: str, path: Path) -> bool:
+        """Whether ``op`` is permitted at ``path`` and everywhere below it: no
+        scope inside it lowers access or denies the operation."""
+        return (
+            self._globally_allowed(op)
+            and self._permits_at(op, path)
+            and all(
+                self._permits_at(op, s.path)
+                for s in self.scopes
+                if is_within(s.path, path)
+            )
         )
 
     def readable_roots(self) -> Optional[list[Path]]:

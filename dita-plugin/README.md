@@ -29,7 +29,7 @@ HERETTO_WRITE_PATHS=master/docs/documents/agent-sandbox
 HERETTO_AGENT_ID=claude-yourname
 
 # The review tools the dita-review skill uses are beta, so turn them on
-HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,resolve_suggestion
+HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,resolve_suggestion,add_comment,reply_to_comment,set_comment_status
 
 # Optional: your house style guide, for get_style_rules
 HERETTO_STYLE_GUIDE=/Users/you/style-guide.md
@@ -79,7 +79,7 @@ When an agent calls `finish_work`, the gate checks the unit of work's audit log.
 
 - **What counts as a review:** the configured subagent finishing, recorded by a `SubagentStop` hook. It records on stop because subagents run in the background, so a hook on the Agent tool would fire when the review starts.
 - **What counts as approval:** the subagent's reply having `VERDICT: APPROVED` as its last verdict line. A reply with no verdict isn't an approval.
-- **What counts as a change:** any write except draft comments and metadata.
+- **What counts as a change:** any write except Review panel comments, draft comments and metadata.
 - **Where evidence goes:** `HERETTO_STATE_DIR/review-gate/<work-id>.jsonl`.
 - **When it can't tell:** if it can't read the logs, it lets the work finish. `finish_work` releases the agent's locks, so a broken gate must not strand them.
 
@@ -93,7 +93,7 @@ Put settings in a JSON file and point `DITA_REVIEW_GATE_CONFIG` at it. A file in
   "reviewer": "heretto-dita:dita-reviewer",
   "require_approval": true,
   "max_rounds": 3,
-  "ignore_kinds": ["draft_comment", "metadata"]
+  "ignore_kinds": ["comment", "draft_comment", "metadata"]
 }
 ```
 

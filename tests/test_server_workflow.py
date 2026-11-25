@@ -15,6 +15,7 @@ from heretto_ccms_mcp.state import AgentState
 from heretto_ccms_mcp.workflow import WorkManager, build_workflow_settings
 
 from .fake_heretto import FakeHeretto
+from .test_workflow import NEW_TOPIC
 
 
 @pytest.fixture
@@ -100,7 +101,7 @@ async def test_agent_workflow(tools, fake):
         "create_document",
         folder_id=folder,
         name="upgrade.dita",
-        content="<topic/>",
+        content=NEW_TOPIC.decode(),
         reason="Add upgrade notes for v4.2",
     )
     report = await tools("finish_work", summary="Prerequisites and upgrade notes")
@@ -384,7 +385,7 @@ async def test_create_document_takes_its_type_from_the_name(tools, fake):
         "create_document",
         folder_id=folder,
         name="guide.ditamap",
-        content="<map/>",
+        content='<!DOCTYPE map PUBLIC "-//OASIS//DTD DITA Map//EN" "map.dtd"><map/>',
         reason="r",
     )
     assert _created_mime(fake) == "application/xml"
@@ -396,7 +397,7 @@ async def test_create_document_takes_its_type_from_the_name(tools, fake):
         "create_document",
         folder_id=folder,
         name="a.dita",
-        content="<topic/>",
+        content=NEW_TOPIC.decode(),
         mime_type="text/plain",
         reason="r",
     )
@@ -456,7 +457,7 @@ async def test_list_reviews_reports_anchored_comments_and_changes(tools, fake):
             "text": "ZERO",
         }
     ]
-    assert "Review panel" in result["note"]
+    assert "list_comments" in result["note"]
 
 
 async def test_list_reviews_needs_content_read_access(tools, fake, monkeypatch):
@@ -1308,3 +1309,32 @@ async def test_begin_work_lists_the_configured_work_types(tools, monkeypatch):
     # The shared definition isn't changed.
     [shared] = [t for t in server_module.TOOLS if t.name == "begin_work"]
     assert "enum" not in shared.inputSchema["properties"]["kind"]
+
+
+async def test_begin_work_takes_the_branch(tools, fake):
+    fake.add_folder()  # dev
+    fake.add_folder(parent_path="production/docs/documents")
+    refused = await tools("begin_work", title="t", intent="i")
+    assert "Choose the branch" in refused["error"]
+    work = await tools("begin_work", title="t", intent="i", branch="production")
+    assert work["branch"] == "production"
+    assert (await tools("current_work"))["branch"] == "production"
+
+
+async def test_a_removal_shows_what_was_removed(tools, fake):
+    """An agent that targets the wrong handle can see it from the result
+    (found 2026-11-24: an agent removed the Status screen instead of PUR and
+    reported success, because the result only said "removed": true)."""
+    doc = fake.add_doc(fake.add_folder(), "t.dita", content=TOPIC)
+    await tools("begin_work", title="t", intent="i")
+    await tools("read_document", document_id=doc)
+    result = await tools(
+        "edit_document",
+        document_id=doc,
+        operations=[{"op": "remove_element", "target": "e7"}],
+        reason="Drop the waiting step",
+    )
+    [removed] = [u for u in result["updated"] if u["handle"] == "e7"]
+    assert removed["removed"] is True
+    assert removed["element"] == "step"
+    assert "Wait for the display." in removed["xml"]

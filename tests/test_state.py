@@ -65,7 +65,7 @@ def test_second_process_with_same_account_is_refused(tmp_path):
     other.start()
     try:
         assert ready.wait(10)
-        with pytest.raises(StateError, match="already running"):
+        with pytest.raises(StateError, match="Another Claude session"):
             AgentState(tmp_path, "shared").acquire_instance_lock()
         # A different account on the same machine is fine.
         AgentState(tmp_path, "other").acquire_instance_lock()
@@ -160,3 +160,39 @@ def test_existing_state_directory_is_made_private(tmp_path):
     directory.mkdir(mode=0o755)
     AgentState(directory, "k")
     assert directory.stat().st_mode & 0o077 == 0
+
+
+# Two sessions with one account (Claude Desktop runs one for chat and one for
+# Cowork and Code): writing is claimed per unit of work, not per process.
+
+
+def test_the_account_is_claimed_and_released(tmp_path):
+    chat, cowork = AgentState(tmp_path, "k"), AgentState(tmp_path, "k")
+    assert chat.try_acquire() and chat.holds_lock
+    assert chat.try_acquire()  # claiming again is harmless
+    assert not cowork.try_acquire() and not cowork.holds_lock
+    chat.release_instance_lock()
+    assert not chat.holds_lock
+    assert cowork.try_acquire()
+    cowork.release_instance_lock()
+    chat.release_instance_lock()  # releasing twice is harmless
+
+
+def test_claiming_reads_the_journal_again(tmp_path):
+    chat, cowork = AgentState(tmp_path, "k"), AgentState(tmp_path, "k")
+    chat.try_acquire()
+    chat.add_commit("c-1")
+    chat.release_instance_lock()
+    assert cowork.open_commits == []  # read before chat wrote
+    cowork.try_acquire()
+    assert cowork.open_commits == ["c-1"]
+
+
+def test_a_corrupt_journal_found_when_claiming_leaves_the_account_free(tmp_path):
+    chat, cowork = AgentState(tmp_path, "k"), AgentState(tmp_path, "k")
+    (tmp_path / "k.json").write_text("{not json")
+    with pytest.raises(StateError, match="corrupt"):
+        chat.try_acquire()
+    assert not chat.holds_lock
+    (tmp_path / "k.json").unlink()
+    assert cowork.try_acquire()

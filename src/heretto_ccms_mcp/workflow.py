@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import functools
 import logging
 import re
@@ -23,8 +24,12 @@ import httpx
 
 from .backoff import NOT_SENT, Paused
 from .client import PartialCreateError
+from .comments import open_comments
 from .content import (
+    DITA_EXTENSIONS,
     ContentError,
+    check_doctype,
+    check_doctype_kept,
     check_name,
     check_reason,
     check_well_formed,
@@ -37,6 +42,7 @@ from .editing import (
     Scope,
     Target,
     add_draft_comment,
+    anchor_comment,
     apply_operations,
     set_disposition,
     suggest,
@@ -44,9 +50,9 @@ from .editing import (
 from .files import is_text, stored_type
 from .impact import MAX_DOCUMENTS, analyze_impact
 from .locks import Lock, LockKind, classify
-from .policy import PolicyConfig, PolicyDenied, PolicyError
+from .policy import PolicyConfig, PolicyDenied, PolicyError, is_within
 from .reviews import check_anchors, check_draft_comments, open_reviews
-from .state import AgentState, now
+from .state import BUSY, AgentState, now
 from .tracking import resolve
 from .xmltree import serialize
 
@@ -181,6 +187,32 @@ class WorkError(RuntimeError):
     """A workflow tool was used out of order, e.g. writing without begin_work."""
 
 
+MAX_BRANCHES_SHOWN = 30
+# How much of a removed element the edit result quotes.
+REMOVED_EXCERPT = 600
+
+# A DITA file Heretto didn't validate after a write: usually no DOCTYPE, which
+# also means publishing leaves it out.
+NOT_VALIDATED = (
+    "Heretto didn't validate this document. It usually means the DOCTYPE is "
+    "missing or unknown, and publishing will leave the document out"
+)
+
+
+def _changeable(policy, branch: str) -> bool:
+    """Whether the policy lets the agent change content somewhere in ``branch``."""
+    path = (branch,)
+    return any(
+        policy.check(op, path).allowed
+        or any(
+            policy.check(op, s.path).allowed
+            for s in policy.scopes
+            if is_within(s.path, path)
+        )
+        for op in ("update_document_content", "create_document")
+    )
+
+
 def _require_reason(reason: Optional[str]) -> str:
     return check_reason(reason)
 
@@ -268,13 +300,10 @@ class WorkManager:
         intent: str,
         kind: Optional[str] = None,
         ticket: Optional[str] = None,
+        branch: Optional[str] = None,
     ) -> dict:
-        if self._work or self.state.work:
-            active = (self._work or self.state.work).get("title")
-            raise WorkError(
-                f"Work {active!r} is already active; call finish_work, or "
-                "suspend_work to pause it"
-            )
+        if self._work:
+            self._refuse_if_active("call finish_work, or suspend_work to pause it")
         title = single_line(title, "title")
         if not title:
             raise ContentError("A title is required for the unit of work")
@@ -283,12 +312,20 @@ class WorkManager:
         if intent is not None and (not isinstance(intent, str) or len(intent) > 4000):
             raise ContentError("intent must be text of at most 4000 characters")
         locking = self.settings.lock_settings(kind)
+        branch = await self._choose_branch(branch)
+        await self._claim()
+        try:
+            self._refuse_if_active("call finish_work, or suspend_work to pause it")
+        except WorkError:
+            self._unclaim()
+            raise
         self._work = {
             "id": str(uuid.uuid4()),
             "title": title,
             "intent": intent,
             "kind": kind,
             "ticket": ticket,
+            "branch": branch,
             "agent": self.agent_id,
             "started_at": now(),
             "commits": [],
@@ -300,12 +337,14 @@ class WorkManager:
         }
         self._scopes = {}
         self._save_work()
+        self.client.work_branch = branch
         self._audit(
             "begin_work",
             title=title,
             intent=intent,
             kind=kind,
             ticket=ticket,
+            branch=branch,
             agent=self.agent_id,
             client=self._client_name(),
             accountable_user=self.account,
@@ -314,6 +353,7 @@ class WorkManager:
             "work_id": self._work["id"],
             "title": self._work["title"],
             "kind": kind,
+            "branch": branch,
             "locking": asdict(locking),
             "protected": {k: sorted(v) for k, v in self.settings.protected.items()},
             "allowed_metadata": {
@@ -333,6 +373,7 @@ class WorkManager:
             "title": work["title"],
             "kind": work["kind"],
             "ticket": work["ticket"],
+            "branch": work.get("branch"),
             "open_change": (
                 {
                     "commit_id": self._change["commit_id"],
@@ -359,12 +400,13 @@ class WorkManager:
         for document_id in list(self.state.locks):
             if not await self._release_quietly(document_id, always=True):
                 warning = (
-                    "Some locks could not be released; they are retried on restart"
+                    "Some locks could not be released; they are retried when work next "
+                    "begins, or on restart"
                 )
         if still_open:
             warning = (
                 "A commit is still open, so the locks protecting its change are kept; "
-                "it is finalized and they are released on the next finish_work or "
+                "it is finalized and they are released when work next begins, or on "
                 "restart"
             )
         reviews_open, unchecked = await self._open_reviews(work["documents_changed"])
@@ -372,6 +414,7 @@ class WorkManager:
         report = {
             "work_id": work["id"],
             "title": work["title"],
+            "branch": work.get("branch"),
             "summary": summary,
             "commits": work["commits"],
             "documents_changed": work["documents_changed"],
@@ -383,6 +426,11 @@ class WorkManager:
             "scopes": work.get("scopes", []),
             **({"impact": impact} if impact is not None else {}),
             **(
+                {"localization_jobs": work["localization_jobs"]}
+                if work.get("localization_jobs")
+                else {}
+            ),
+            **(
                 {"commits_abandoned": work["commits_abandoned"]}
                 if work.get("commits_abandoned")
                 else {}
@@ -392,7 +440,9 @@ class WorkManager:
         self._audit("finish_work", summary=summary, report=report)
         self._scopes = {}
         self._work = None
+        self.client.work_branch = None
         self.state.set_work(None)
+        self._unclaim()
         return report
 
     @_serialized
@@ -416,7 +466,8 @@ class WorkManager:
         for document_id in list(self.state.locks):
             if not await self._release_quietly(document_id, always=True):
                 warning = (
-                    "Some locks could not be released; they are retried on restart"
+                    "Some locks could not be released; they are retried when work next "
+                    "begins, or on restart"
                 )
         if still_open:
             warning = (
@@ -433,7 +484,9 @@ class WorkManager:
         self._audit("suspend_work", note=entry["note"])
         self.state.suspend(entry)
         self._work = None
+        self.client.work_branch = None
         self._scopes = {}
+        self._unclaim()
         return {
             "work_id": work["id"],
             "title": work["title"],
@@ -443,6 +496,8 @@ class WorkManager:
 
     @_serialized
     async def list_work(self) -> dict:
+        if not self.state.holds_lock:
+            self.state.reload()  # another session may have paused work since
         work = self._work
         return {
             "active": (
@@ -475,14 +530,17 @@ class WorkManager:
     @_serialized
     async def resume_work(self, work_id: str) -> dict:
         """Make suspended work active again and say what changed meanwhile."""
-        if self._work or self.state.work:
-            active = (self._work or self.state.work).get("title")
-            raise WorkError(
-                f"Work {active!r} is already active; finish or suspend it first"
-            )
-        entry = next((w for w in self.state.suspended if w["id"] == work_id), None)
-        if entry is None:
-            raise WorkError(f"No suspended work {work_id!r}; see list_work")
+        if self._work:
+            self._refuse_if_active("finish or suspend it first")
+        await self._claim()
+        try:
+            self._refuse_if_active("finish or suspend it first")
+            entry = next((w for w in self.state.suspended if w["id"] == work_id), None)
+            if entry is None:
+                raise WorkError(f"No suspended work {work_id!r}; see list_work")
+        except WorkError:
+            self._unclaim()
+            raise
         changed, unavailable = [], []
         for document_id, before in (entry.get("checksums") or {}).items():
             try:
@@ -505,6 +563,7 @@ class WorkManager:
         work.setdefault("scopes", [])
         self.state.resume(work_id, work)
         self._work = work
+        self.client.work_branch = work.get("branch")
         self._scopes = {}
         self._audit(
             "resume_work",
@@ -551,12 +610,28 @@ class WorkManager:
                 content = await self.client.get_document_content(document_id)
                 if len(content) > MAX_CONTENT_BYTES:
                     raise ContentError("Document is too large to check")
-                items = open_reviews(content)
+                items = {**open_reviews(content), "comments": []}
             except Exception:
                 logger.exception(f"Could not check reviews in {document_id}")
                 unchecked.append(document_id)
                 continue
-            if items["reviews"] or items["draft_comments"]:
+            try:
+                records = await self.client.get_comments(document_id)
+            except Exception:
+                # The anchors in the content still show where comments are.
+                logger.warning(f"Could not read comments on {document_id}")
+            else:
+                # The store says which comments are settled, and has their
+                # text, so their anchors aren't listed again. Anchors with no
+                # record stay listed.
+                known = {r["id"] for r in records if r["type"] == "comment"}
+                items["reviews"] = [
+                    r
+                    for r in items["reviews"]
+                    if r["type"] != "comment" or r["id"] not in known
+                ]
+                items["comments"] = open_comments(records)
+            if any(items.values()):
                 found.append({"document_id": document_id, **items})
         return found, unchecked
 
@@ -790,6 +865,7 @@ class WorkManager:
                 current = await self.client.get_document_content(document_id)
                 check_anchors(current, content, self.account)
                 check_draft_comments(current, content, self.account)
+                check_doctype_kept(current, content, info["name"])
 
         return await self._write(
             document_id,
@@ -903,7 +979,21 @@ class WorkManager:
 
         rewrites: dict = {}
 
+        removing: dict[str, dict] = {}
+
         def make(session):
+            # What each removal takes out, from the version the agent targeted,
+            # so the result can show it (the element is gone afterwards).
+            for op in operations:
+                if isinstance(op, dict) and op.get("op") == "remove_element":
+                    try:
+                        element = session.element(op.get("target"))
+                    except ContentError:
+                        continue
+                    removing[op["target"]] = {
+                        "element": describe(element)["element"],
+                        "xml": session.render(element, REMOVED_EXCERPT),
+                    }
             root = session.doc.root.handle
             rewrites["root"] = any(
                 isinstance(op, dict)
@@ -945,7 +1035,13 @@ class WorkManager:
             try:
                 element = session.element(target.handle)
             except ContentError:
-                updated.append({"handle": target.handle, "removed": True})
+                updated.append(
+                    {
+                        "handle": target.handle,
+                        "removed": True,
+                        **removing.get(target.handle, {}),
+                    }
+                )
                 continue
             entry = describe(element)
             if target.attribute is not None:
@@ -1094,6 +1190,114 @@ class WorkManager:
             ),
         )
 
+    # Review panel comments: records in Heretto's review store, anchored in
+    # the content
+
+    async def list_comments(self, document_id: str) -> list[dict]:
+        return await self.client.get_comments(document_id)
+
+    @_serialized
+    async def add_comment(
+        self,
+        document_id: str,
+        find: str,
+        comment: str,
+        reason: str,
+        if_locked: Optional[str] = None,
+    ) -> dict:
+        """Add a Review panel comment on exact text. Heretto assigns the ID the
+        anchor needs, so the record comes first, and is withdrawn if the anchor
+        isn't written."""
+        self._require_work()
+        reason = _require_reason(reason)
+        if not isinstance(comment, str) or not comment.strip():
+            raise ContentError("The comment must not be empty")
+        # Fail on text that can't be anchored before a record exists.
+        anchor_comment(await self.documents.session(document_id), find, "", "", 0)
+        record = await self.client.add_comment(document_id, comment, find)
+        comment_id = record["id"]
+        millis = int(time.time() * 1000)
+        try:
+            result = await self._edit_tree(
+                document_id,
+                reason,
+                if_locked,
+                "comment",
+                lambda session: (
+                    anchor_comment(session, find, comment_id, self.account, millis),
+                    {"comment_id": comment_id},
+                ),
+            )
+        except BaseException:
+            await self._withdraw_comment(document_id, comment_id, unless_anchored=True)
+            raise
+        if result.get("status") in ("blocked", "needs_decision"):
+            await self._withdraw_comment(document_id, comment_id)
+            return result
+        self._audit(
+            "comment",
+            action="add",
+            document_id=document_id,
+            comment_id=comment_id,
+            reason=reason,
+        )
+        return result
+
+    async def _withdraw_comment(
+        self, document_id: str, comment_id: str, unless_anchored: bool = False
+    ) -> None:
+        """Remove a comment record whose anchor wasn't written. If the write
+        may have landed and its anchor is (or may be) in the content, the record
+        stays: an anchor without one would show nothing in the Review panel."""
+        try:
+            if unless_anchored:
+                content = await self.client.get_document_content(document_id)
+                if comment_id.encode() in content:
+                    return
+            await self.client.delete_comment(document_id, comment_id)
+        except Exception:
+            logger.exception(f"Couldn't withdraw unanchored comment {comment_id}")
+
+    @_serialized
+    async def reply_to_comment(
+        self, document_id: str, comment_id: str, text: str, reason: str
+    ) -> dict:
+        self._require_work()
+        reason = _require_reason(reason)
+        if not isinstance(text, str) or not text.strip():
+            raise ContentError("The reply must not be empty")
+        reply = await self.client.add_comment_reply(document_id, comment_id, text)
+        self._audit(
+            "comment",
+            action="reply",
+            document_id=document_id,
+            comment_id=comment_id,
+            reply_id=reply["id"],
+            reason=reason,
+        )
+        return {"status": "done", "comment_id": comment_id, "reply_id": reply["id"]}
+
+    @_serialized
+    async def set_comment_status(
+        self, document_id: str, comment_id: str, status: str, reason: str
+    ) -> dict:
+        self._require_work()
+        reason = _require_reason(reason)
+        record = await self.client.set_comment_status(document_id, comment_id, status)
+        self._audit(
+            "comment",
+            action="status",
+            document_id=document_id,
+            comment_id=comment_id,
+            to=status,
+            reason=reason,
+        )
+        return {
+            "status": "done",
+            "comment_id": comment_id,
+            "comment_status": record["status"],
+        }
+
     @_serialized
     async def resolve_draft_comment(
         self,
@@ -1150,6 +1354,7 @@ class WorkManager:
             # Review markup in new content must be the agent's own.
             check_anchors(b"", content, self.account)
             check_draft_comments(b"", content, self.account)
+            check_doctype(content, name)
         self._validate_metadata(metadata or {})
         await self._expire_change()
         await self._check_unique(folder_id, name)
@@ -1242,6 +1447,34 @@ class WorkManager:
             reason=reason,
         )
         return {"status": "created", "folder_id": folder_id}
+
+    @_serialized
+    async def create_localization_job(
+        self,
+        map_id: str,
+        locales: list[str],
+        job_type: str,
+        notes: str,
+        reason: str,
+    ) -> dict:
+        """Start a localization job on a map. It changes no content, so it is
+        recorded only in the work log and report."""
+        work = self._require_work()
+        reason = _require_reason(reason)
+        job = await self.client.create_localization_job(
+            map_id, locales, job_type, notes
+        )
+        work.setdefault("localization_jobs", []).append(job["id"])
+        self._save_work()
+        self._audit(
+            "create_localization_job",
+            map_id=map_id,
+            job_id=job["id"],
+            job_type=job_type,
+            locales=job["locales"],
+            reason=reason,
+        )
+        return {"status": "created", "job": job}
 
     async def _write(
         self,
@@ -1430,12 +1663,17 @@ class WorkManager:
         after: dict,
     ) -> dict:
         validation = {**after, "regressed": _regressed(before, after)}
-        if validation["regressed"]:
+        unvalidated = after["is_valid"] is None and (path or "").lower().endswith(
+            DITA_EXTENSIONS
+        )
+        if unvalidated:
+            validation["error"] = validation["error"] or NOT_VALIDATED
+        if validation["regressed"] or unvalidated:
             issue = {
                 "document_id": document_id,
                 "path": path,
                 "commit_id": commit_id,
-                "error": after["error"],
+                "error": validation["error"],
                 "broken_links": after["broken_links"],
             }
             self._work["validation_issues"].append(issue)
@@ -1671,6 +1909,8 @@ class WorkManager:
         lines.append(f"Accountable-User: {self.account}")
         if work.get("ticket"):
             lines.append(f"Ticket: {work['ticket']}")
+        if work.get("branch"):
+            lines.append(f"Branch: {work['branch']}")
         return f"{reason}\n\n" + "\n".join(lines)
 
     def _client_name(self) -> Optional[str]:
@@ -1694,6 +1934,9 @@ class WorkManager:
 
     @_serialized
     async def recover(self) -> dict:
+        return await self._recover()
+
+    async def _recover(self) -> dict:
         """Finish what a crashed session left behind: commits, then locks.
 
         Each entry is handled on its own so one bad entry can't stop startup.
@@ -1818,6 +2061,85 @@ class WorkManager:
         }
 
     # Bookkeeping
+
+    async def _choose_branch(self, branch: Optional[str]) -> Optional[str]:
+        """The branch this work changes: the one asked for, if the agent may
+        change content there, or the only one it may change content in."""
+        try:
+            listed = await self.client.get_branches()
+        except PolicyDenied:
+            listed = None  # can't list branches: take the one asked for as is
+        names = [b.get("name") for b in listed or [] if b.get("name")]
+        policy = self.client.policy
+        changeable = [n for n in names if _changeable(policy, n)]
+        shown = ", ".join(changeable[:MAX_BRANCHES_SHOWN]) or "none"
+        if len(changeable) > MAX_BRANCHES_SHOWN:
+            shown += f", and {len(changeable) - MAX_BRANCHES_SHOWN} more"
+        if branch is not None:
+            branch = single_line(branch, "branch", limit=200).strip().strip("/")
+            if not branch or "/" in branch:
+                raise ContentError("branch is a branch name, such as master")
+            if listed is None:
+                return branch
+            if branch not in names:
+                raise WorkError(
+                    f"There's no branch {branch!r} you can read. Branches you "
+                    f"can change content in: {shown}"
+                )
+            if branch not in changeable:
+                raise WorkError(
+                    f"You can't change content in branch {branch!r}. Branches you "
+                    f"can change content in: {shown}"
+                )
+            return branch
+        if len(changeable) == 1:
+            return changeable[0]
+        if not changeable:
+            return None
+        raise WorkError(
+            "Choose the branch this work changes: call begin_work again with "
+            f"branch set to one of: {shown}. If the user hasn't said which, ask "
+            "them; the same document often exists on several branches"
+        )
+
+    def _refuse_if_active(self, advice: str) -> None:
+        if self._work or self.state.work:
+            active = (self._work or self.state.work).get("title")
+            raise WorkError(f"Work {active!r} is already active; {advice}")
+
+    async def _claim(self) -> None:
+        """Take the account's one-writer lock for a unit of work, and finish
+        anything an earlier session left in the journal."""
+        if self.state.holds_lock:
+            return
+        if not self.state.try_acquire():
+            raise WorkError(BUSY)
+        try:
+            recovered = await self._recover()
+        except BaseException:
+            self.state.release_instance_lock()
+            raise
+        if any(recovered.values()):
+            logger.warning(f"Recovered from an earlier session: {recovered}")
+
+    @contextlib.asynccontextmanager
+    async def idle(self, refusal: str):
+        """Hold the account while no session on this machine has work open."""
+        async with self._operation_lock:
+            if self._work:
+                raise WorkError(refusal)
+            await self._claim()
+            try:
+                if self.state.locks:
+                    raise WorkError(refusal)
+                yield
+            finally:
+                self._unclaim()
+
+    def _unclaim(self) -> None:
+        """Let other sessions write once no work is active here."""
+        if not self._work:
+            self.state.release_instance_lock()
 
     def _require_work(self) -> dict:
         if not self._work:

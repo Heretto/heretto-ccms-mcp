@@ -36,6 +36,14 @@ async def test_lists_all_tools_but_beta_ones_by_default(server):
         "get_document_content",
         "get_document_bundle",
         "list_reviews",
+        "list_comments",
+        "get_quality_report",
+        "export_quality_report",
+        "get_content_overview",
+        "get_insights_report",
+        "list_locales",
+        "get_localization_status",
+        "list_localization_jobs",
         "read_document",
         "find_in_document",
         "declare_scope",
@@ -372,6 +380,43 @@ async def test_startup_recovers_unfinished_commits(
         (r.method, r.url.path) for r in api.requests
     ]
     assert fresh_server.manager.state.open_commits == []
+    await fresh_server.client.aclose()
+
+
+async def test_startup_succeeds_while_another_session_works(
+    fresh_server, monkeypatch, tmp_path
+):
+    """Claude Desktop starts the extension twice with one account."""
+    from heretto_ccms_mcp.state import AgentState, account_key
+
+    monkeypatch.setenv("HERETTO_ACCESS", "write")
+    other = AgentState(
+        tmp_path / "state", account_key("https://test-org.heretto.com", "x")
+    )
+    other.acquire_instance_lock()
+    other.add_commit(CID)  # the other session's open commit is left alone
+    try:
+        await fresh_server.initialize()
+        assert fresh_server.manager is not None
+        assert not fresh_server.manager.state.holds_lock
+        assert other.open_commits == [CID]
+    finally:
+        other.release_instance_lock()
+        await fresh_server.client.aclose()
+
+
+async def test_startup_releases_the_account_after_recovering(
+    fresh_server, monkeypatch, api, tmp_path
+):
+    from heretto_ccms_mcp.state import AgentState, account_key
+
+    monkeypatch.setenv("HERETTO_ACCESS", "write")
+    await fresh_server.initialize()
+    other = AgentState(
+        tmp_path / "state", account_key("https://test-org.heretto.com", "x")
+    )
+    assert other.try_acquire()
+    other.release_instance_lock()
     await fresh_server.client.aclose()
 
 

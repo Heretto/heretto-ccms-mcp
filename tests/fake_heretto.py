@@ -4,6 +4,13 @@
 * Writes during a collaborative lock fail with 400; another user's exclusive
   lock gives 405.
 * Writes attached to a commit become a revision only when it is finalized.
+* The review store keeps comment records by document. Like the real API, it
+  answers a write to a comment it doesn't know with an empty 200.
+* Localization follows the v2 API as recorded live (localization_examples.json):
+  a translation is current while the source's normalized checksum matches the
+  one it was translated from; the per-locale dependency list leaves out
+  documents never translated; the job list is empty unless a status is given;
+  an unknown locale answers as if untranslated.
 * Validity metadata is set on save: content containing ``INVALID`` is
   invalid, content containing ``BROKEN`` has broken links. Any content is
   stored, so the server's own checks are what's tested.
@@ -12,17 +19,28 @@
 from __future__ import annotations
 
 import base64
+import copy
+import csv
 import hashlib
+import io
 import itertools
 import json
+import pathlib
+import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Optional
 from xml.etree import ElementTree as ET
+from xml.sax.saxutils import escape
 
 import httpx
 
 ORG_ROOT = "dev/docs/documents"
+ORG = "test-org"
+L10N = ["ezdnxtgen", "api", "v2", "localization-jobs"]
+EXAMPLES = json.loads(
+    (pathlib.Path(__file__).parent / "localization_examples.json").read_text()
+)
 
 
 @dataclass
@@ -47,12 +65,26 @@ class Commit:
 
 class FakeHeretto:
     def __init__(self):
+        self.comments: dict[str, list[dict]] = {}  # document id -> records
+        # How comment writes answer: "normal"; "swallowed", an empty 200 and no
+        # change, as the real API does when a write fails; or "quiet", an empty
+        # 200 for a write that did land.
+        self.comment_writes = "normal"
+        # Quality report issues, as Heretto's rows, for every folder or map.
+        self.quality_issues: list[dict] = []
+        # document id -> relative URIs of what it depends on
+        self.dependencies: dict[str, list[str]] = {}
         self.docs: dict[str, Doc] = {}
+        self.extra_branches: list[str] = []
         self.commits: dict[str, Commit] = {}
         self.revisions: list[dict] = []  # {"doc", "commit", "message"}
         self.links: list[tuple[str, str, str]] = []  # (source, target, link-target)
         self.requests: list[httpx.Request] = []
         self._ids = itertools.count(1)
+        self.locales: list[dict] = EXAMPLES["system_locales"]
+        # (document id, locale) -> the checksum it was translated from, and when
+        self.translations: dict[tuple[str, str], tuple[str, int]] = {}
+        self.l10n_jobs: list[dict] = []  # LocalizationJobDto, plus "_status"
 
     # Setup helpers
 
@@ -91,6 +123,14 @@ class FakeHeretto:
         """Record that ``source`` links to ``target`` (Heretto's where-used)."""
         self.links.append((source, target, link_target))
 
+    def translate(self, doc_id: str, *locales: str) -> None:
+        """Record a translation of the document as it is now."""
+        for locale in locales:
+            self.translations[(doc_id, locale)] = (
+                self.docs[doc_id].meta["normalized-checksum"],
+                int(time.time() * 1000),
+            )
+
     def lock(self, doc_id: str, kind: str, user: str) -> None:
         self.docs[doc_id].lock = (kind, user)
 
@@ -109,12 +149,134 @@ class FakeHeretto:
             .split(":")[0]
         )
         parts = request.url.path.strip("/").split("/")
+        if parts[:4] == L10N:
+            return self._localization(request, parts[4:], user)
         if parts[:2] == ["ezdnxtgen", "api"] and parts[2] == "version-info":
             return httpx.Response(200, json={"implementationVersion": "2026.10.23"})
+        if parts[:5] == ["ezdnxtgen", "api", "turbo", "proxy", "insights"]:
+            return self._insights(request, "/".join(parts[5:]))
+        if parts[:2] == ["ezdnxtgen", "api"] and parts[2] in ("file", "comments"):
+            if request.method != "GET" and self.comment_writes == "swallowed":
+                return httpx.Response(200, text="")
+            response = self._comments(request, parts[2:], user)
+            if request.method != "GET" and self.comment_writes == "quiet":
+                return httpx.Response(200, text="")
+            return response
         if parts[:2] == ["rest", "commits"]:
             return self._commits(request, parts[2:])
         if parts[:2] == ["rest", "all-files"]:
             return self._files(request, parts[2:], user)
+        if parts[:2] == ["rest", "branches"]:
+            return self._branches()
+        return httpx.Response(404)
+
+    def _branches(self):
+        """Every branch a document or folder is in, plus ``extra_branches``."""
+        names = sorted({d.path.split("/")[0] for d in self.docs.values()})
+        names = sorted(set(names) | set(self.extra_branches))
+        body = "".join(f'<branch name="{n}"/>' for n in names)
+        return httpx.Response(200, text=f"<branches>{body}</branches>")
+
+    def _insights(self, request, path):
+        """Reports: the quality report from ``quality_issues``, and empty pages
+        for the rest. Only reads are modelled."""
+        if path == "quality/session" and request.method == "POST":
+            return httpx.Response(
+                200,
+                json={
+                    "sessionId": "s1",
+                    "branchName": "dev",
+                    "totalIssues": len(self.quality_issues),
+                    "totalResources": len(
+                        {i["resourceUuid"] for i in self.quality_issues}
+                    ),
+                },
+            )
+        if path == "quality/issues" and request.method == "POST":
+            return httpx.Response(
+                200, json={"content": self.quality_issues, "page": {"number": 0}}
+            )
+        if path == "quality/export/csv" and request.method == "POST":
+            columns = json.loads(request.content)["columns"]
+            out = io.StringIO()
+            writer = csv.writer(out, lineterminator="\n")
+            writer.writerow(c["displayName"] for c in columns)
+            for issue in self.quality_issues:
+                writer.writerow(issue.get(c["id"], "") for c in columns)
+            return httpx.Response(200, text=out.getvalue())
+        if path == "overview" and request.method == "GET":
+            return httpx.Response(200, json={"files": len(self.docs)})
+        if request.method == "POST":
+            return httpx.Response(200, json={"sessionId": "s2", "content": []})
+        return httpx.Response(404)
+
+    def _comments(self, request, rest, user):
+        """The review store: records keyed by document, as the REST API does."""
+
+        def xml(record):
+            replies = "".join(
+                f'<reply created-dateTime="t" id="{r["id"]}" user="{r["user"]}">'
+                f'{escape(r["text"])}</reply>'
+                for r in record["replies"]
+            )
+            history = "".join(
+                f'<status-set by-user="{user}" dateTime="t" to="{status}"/>'
+                for status in reversed(record["history"])
+            )
+            return (
+                f'<record archived="false" created-dateTime="t" id="{record["id"]}" '
+                f'status="{record["history"][-1]}" type="comment" '
+                f'user="{record["user"]}"><comment>{escape(record["text"])}</comment>'
+                f"<history>{history}</history><inContent>true</inContent>"
+                f'<original_text>{escape(record["quote"])}</original_text>'
+                f"<replies>{replies}</replies></record>"
+            )
+
+        def find(comment_id):
+            for records in self.comments.values():
+                for record in records:
+                    if record["id"] == comment_id:
+                        return records, record
+            return [], None
+
+        if rest[0] == "file" and rest[2:] == ["comments"]:
+            records = self.comments.setdefault(rest[1], [])
+            if request.method == "GET":
+                body = "".join(xml(r) for r in records)
+                return httpx.Response(200, text=f"<records>{body}</records>")
+            root = ET.fromstring(request.content)
+            record = {
+                "id": str(uuid.uuid4()),
+                "user": user,
+                "text": root.findtext("comment"),
+                "quote": root.findtext("original_text") or "",
+                "history": ["open"],
+                "replies": [],
+            }
+            records.append(record)
+            return httpx.Response(200, text=xml(record))
+        if rest[0] == "comments" and len(rest) >= 3:
+            records, record = find(rest[1])
+            if record is None:
+                return httpx.Response(200, text="")  # the real API swallows this
+            if rest[2] == "replies":
+                reply = {
+                    "id": str(uuid.uuid4()),
+                    "user": user,
+                    "text": ET.fromstring(request.content).text,
+                }
+                record["replies"].append(reply)
+                return httpx.Response(
+                    200,
+                    text=f'<reply created-dateTime="t" id="{reply["id"]}" '
+                    f'user="{user}">{escape(reply["text"])}</reply>',
+                )
+            if rest[2] == "status":
+                record["history"].append(request.url.params["status"])
+                return httpx.Response(200, text=xml(record))
+            if rest[2] == "delete":
+                records.remove(record)
+                return httpx.Response(200)
         return httpx.Response(404)
 
     def _commits(self, request, rest):
@@ -175,6 +337,18 @@ class FakeHeretto:
                 text=f'<incoming-links target-resource-id="{doc.id}" '
                 f'target-resource-uri="{doc.path}">{links}</incoming-links>',
             )
+        if sub == "links" and rest[2:] == ["dependencies"] and method == "GET":
+            deps = "".join(
+                f'<dependency relative-uri="{uri}"'
+                + (f' id="{dep_id}"' if dep_id else "")
+                + "/>"
+                for uri, dep_id in self._dependency_ids(doc)
+            )
+            return httpx.Response(
+                200,
+                text=f'<dependencies target-resource-uri="{doc.path}">'
+                f"{deps}</dependencies>",
+            )
         if sub == "content" and method == "GET":
             return httpx.Response(200, content=doc.content)
         if sub in ("content", "metadata") and method == "PUT":
@@ -196,6 +370,134 @@ class FakeHeretto:
             else:
                 self.revisions.append({"doc": doc.id, "commit": None, "message": None})
             return httpx.Response(200)
+        return httpx.Response(404)
+
+    def _dependency_ids(self, doc: Doc) -> list[tuple[str, Optional[str]]]:
+        """(relative URI, id or None) of what a document depends on."""
+        folder = doc.path.rsplit("/", 1)[0]
+        by_path = {d.path: d.id for d in self.docs.values()}
+        out = []
+        for uri in self.dependencies.get(doc.id, []):
+            parts = folder.split("/")
+            for seg in uri.split("/"):
+                if seg == "..":
+                    parts.pop()
+                elif seg not in ("", "."):
+                    parts.append(seg)
+            out.append((uri, by_path.get("/".join(parts))))
+        return out
+
+    # Localization (v2)
+
+    def _l10n_status(self, doc: Doc, locale: str) -> str:
+        translated = self.translations.get((doc.id, locale))
+        if translated is None:
+            return "UNAVAILABLE"
+        if translated[0] == doc.meta.get("normalized-checksum"):
+            return "CURRENT"
+        return "OUT_OF_DATE"
+
+    def _l10n_detail(self, doc: Doc, locale: str) -> dict:
+        detail = copy.deepcopy(EXAMPLES["detail"])
+        detail["fileDto"].update(
+            uri=f"/db/organizations/{ORG}/repositories/{doc.path}",
+            uuid=doc.id,
+            title=doc.path.rsplit("/", 1)[-1],
+        )
+        detail["status"] = self._l10n_status(doc, locale)
+        translated = self.translations.get((doc.id, locale))
+        detail["lastUpdated"] = translated[1] if translated else 0
+        return detail
+
+    def _l10n_job(self, raw: dict) -> dict:
+        return {k: v for k, v in raw.items() if not k.startswith("_")}
+
+    def _localization(self, request, rest, user):
+        method = request.method
+        if any(":" in part for part in rest):
+            return httpx.Response(404)  # action routes aren't modelled
+        if rest == ["system-locales"] and method == "GET":
+            return httpx.Response(200, json=self.locales)
+        if not rest and method == "GET":
+            statuses = request.url.params.get_list("status")
+            context = request.url.params.get("context-id")
+            jobs = [
+                self._l10n_job(j)
+                for j in reversed(self.l10n_jobs)
+                if j["_status"] in statuses
+                and (context is None or context in j["_resources"])
+            ]
+            page = {**EXAMPLES["jobs_page"], "content": jobs}
+            page.update(numberOfElements=len(jobs), totalElements=len(jobs))
+            return httpx.Response(200, json=page)
+        if not rest and method == "POST":
+            body = json.loads(request.content)
+            prefix = f"/db/organizations/{ORG}/repositories/"
+            path = body["contextUri"][len(prefix) :]
+            doc = next((d for d in self.docs.values() if d.path == path), None)
+            if doc is None:
+                return httpx.Response(400)
+            job = {
+                **copy.deepcopy(EXAMPLES["jobs_page"]["content"][0]),
+                "id": 2000 + len(self.l10n_jobs),
+                "type": body["jobType"].upper().replace("PACKAGE", "_PACKAGE"),
+                "resourceUuid": doc.id,
+                "content": body["contextUri"],
+                "locales": sorted(body["locales"]),
+                "completed": None,
+                "manager": body["manager"],
+                "projectNotes": body.get("notes"),
+                "_status": "ACTIVE",
+                "_resources": [doc.id] + [i for _, i in self._dependency_ids(doc) if i],
+                "_body": body,
+            }
+            self.l10n_jobs.append(job)
+            return httpx.Response(200, json=self._l10n_job(job))
+        if rest == ["locales-status"] and method == "GET":
+            doc = self.docs.get(request.url.params.get("context-id"))
+            if doc is None:
+                return httpx.Response(500)
+            deps = [doc] + [
+                self.docs[i] for _, i in self._dependency_ids(doc) if i and i != doc.id
+            ]
+            out = []
+            for entry in self.locales:
+                code = entry["localeName"]
+                if (doc.id, code) not in self.translations:
+                    continue
+                statuses = [self._l10n_status(d, code) for d in deps]
+
+                def share(status):
+                    return 100.0 * statuses.count(status) / len(statuses)
+
+                out.append(
+                    {
+                        "localeDto": entry,
+                        "status": self._l10n_status(doc, code),
+                        "dependencyStatusDetail": {
+                            "currentPercentage": share("CURRENT"),
+                            "outOfDatePercentage": share("OUT_OF_DATE"),
+                            "unavailablePercentage": share("UNAVAILABLE"),
+                            "invalidPercentage": 0.0,
+                        },
+                    }
+                )
+            return httpx.Response(200, json=out)
+        if len(rest) == 5 and rest[0] == "resources" and rest[2] == "locales":
+            doc = self.docs.get(rest[1])
+            if doc is None:
+                return httpx.Response(500)
+            locale = rest[3]
+            if rest[4] == "detail":
+                return httpx.Response(200, json=self._l10n_detail(doc, locale))
+            if rest[4] == "dependencies":
+                out = {}
+                for d in [doc] + [
+                    self.docs[i] for _, i in self._dependency_ids(doc) if i
+                ]:
+                    if (d.id, locale) in self.translations:
+                        out[f"{d.id}-{locale}"] = self._l10n_detail(d, locale)
+                return httpx.Response(200, json=out)
         return httpx.Response(404)
 
     def _lock(self, request, doc, user):

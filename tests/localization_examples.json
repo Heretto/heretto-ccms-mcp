@@ -1,0 +1,171 @@
+{
+ "_source": "Recorded from a live Heretto 2026.11 tenant on 2026-11-24; account and organization replaced.",
+ "system_locales": [
+  {
+   "localeDisplayName": "German",
+   "localeName": "de-de",
+   "xtmLocaleName": "de_DE",
+   "filename": "strings-de-de.xml"
+  },
+  {
+   "localeDisplayName": "English",
+   "localeName": "en",
+   "xtmLocaleName": null,
+   "filename": "strings-en-us.xml"
+  },
+  {
+   "localeDisplayName": "English (USA)",
+   "localeName": "en-us",
+   "xtmLocaleName": "en_US",
+   "filename": "strings-en-us.xml"
+  },
+  {
+   "localeDisplayName": "French",
+   "localeName": "fr-fr",
+   "xtmLocaleName": "fr_FR",
+   "filename": "strings-fr-fr.xml"
+  },
+  {
+   "localeDisplayName": "Japanese",
+   "localeName": "ja-jp",
+   "xtmLocaleName": "ja_JP",
+   "filename": "strings-ja-jp.xml"
+  },
+  {
+   "localeDisplayName": "Chinese (Simplified)",
+   "localeName": "zh-cn",
+   "xtmLocaleName": "zh_CN",
+   "filename": "strings-zh-cn.xml"
+  }
+ ],
+ "locales_status": [
+  {
+   "localeDto": {
+    "localeDisplayName": "German",
+    "localeName": "de-de",
+    "xtmLocaleName": "de_DE",
+    "filename": "strings-de-de.xml"
+   },
+   "status": "CURRENT",
+   "dependencyStatusDetail": {
+    "currentPercentage": 87.87879,
+    "outOfDatePercentage": 3.030303,
+    "unavailablePercentage": 9.090909,
+    "invalidPercentage": 0.0
+   }
+  },
+  {
+   "localeDto": {
+    "localeDisplayName": "French",
+    "localeName": "fr-fr",
+    "xtmLocaleName": "fr_FR",
+    "filename": "strings-fr-fr.xml"
+   },
+   "status": "CURRENT",
+   "dependencyStatusDetail": {
+    "currentPercentage": 87.87879,
+    "outOfDatePercentage": 3.030303,
+    "unavailablePercentage": 9.090909,
+    "invalidPercentage": 0.0
+   }
+  }
+ ],
+ "detail": {
+  "@class": "com.test-org.api.shared.localization.SourceLocaleResourceDetail",
+  "fileDto": {
+   "uri": "/db/organizations/test-org/repositories/dev/docs/documents/guide/t-zeroing-the-meter.dita",
+   "uuid": "000580fd-e859-11f1-a9ff-4323dc4c06b8",
+   "ownerUser": null,
+   "mimeType": null,
+   "contentTypeName": "Task",
+   "title": "Zeroing the meter",
+   "ditaClass": null,
+   "status": "draft",
+   "createdDate": 0,
+   "lastModifiedDate": 1795560722160,
+   "lockToken": null,
+   "lockingUsername": null,
+   "isValid": true,
+   "hasBrokenLinks": false,
+   "numOpenComments": 0
+  },
+  "status": "OUT_OF_DATE",
+  "lastUpdated": 1795560660575
+ },
+ "dependencies": {
+  "1660a600-d7a3-409e-a48e-01b4cfa30d07": {
+   "@class": "com.test-org.api.shared.localization.SourceLocaleResourceDetail",
+   "fileDto": {
+    "uri": "/db/organizations/test-org/repositories/dev/docs/documents/guide/fm-quick-start.ditamap",
+    "uuid": "fce09a1c-e858-11f1-a9ff-57934ccacd6b",
+    "ownerUser": "user@example.com",
+    "mimeType": "application/xml",
+    "contentTypeName": "Map",
+    "title": "FlowMeter quick start",
+    "ditaClass": null,
+    "status": "draft",
+    "createdDate": 1795560432253,
+    "lastModifiedDate": 1795560432377,
+    "lockToken": null,
+    "lockingUsername": null,
+    "isValid": true,
+    "hasBrokenLinks": false,
+    "numOpenComments": 0
+   },
+   "status": "CURRENT",
+   "lastUpdated": 1795560664538
+  },
+  "185086df-1996-4b00-91c8-ff2cbea04e1b": {
+   "@class": "com.test-org.api.shared.localization.SourceLocaleResourceDetail",
+   "fileDto": {
+    "uri": "/db/organizations/test-org/repositories/dev/docs/documents/guide/fm-keys.ditamap",
+    "uuid": "fcdcc988-e858-11f1-a9ff-01c690724460",
+    "ownerUser": "user@example.com",
+    "mimeType": "application/xml",
+    "contentTypeName": "Map",
+    "title": "FlowMeter keys",
+    "ditaClass": null,
+    "status": "draft",
+    "createdDate": 1795560432229,
+    "lastModifiedDate": 1795560432338,
+    "lockToken": null,
+    "lockingUsername": null,
+    "isValid": true,
+    "hasBrokenLinks": false,
+    "numOpenComments": 0
+   },
+   "status": "CURRENT",
+   "lastUpdated": 1795560663932
+  }
+ },
+ "jobs_page": {
+  "content": [
+   {
+    "id": 1449,
+    "type": "XLIFF_PACKAGE",
+    "resourceUuid": "fce09a1c-e858-11f1-a9ff-57934ccacd6b",
+    "content": "/db/organizations/test-org/repositories/dev/docs/documents/guide/fm-quick-start.ditamap",
+    "source": null,
+    "locales": [
+     "de-de",
+     "fr-fr"
+    ],
+    "createdTime": "2026-11-24T22:47:26.776044Z",
+    "completed": "2026-11-24T22:50:14.020130Z",
+    "dueTime": null,
+    "manager": "user@example.com",
+    "xtmStatus": null,
+    "projectNotes": "End-to-end localization fixture (FlowMeter quick start)",
+    "jobFilesIncluded": "all",
+    "includeMatches": "false",
+    "additionalParameters": {}
+   }
+  ],
+  "number": 0,
+  "size": 500,
+  "numberOfElements": 1,
+  "totalPages": 1,
+  "totalElements": 1,
+  "pageable": null
+ }
+}

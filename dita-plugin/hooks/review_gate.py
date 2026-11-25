@@ -34,7 +34,7 @@ DEFAULTS = {
     "reviewer": "heretto-dita:dita-reviewer",
     "require_approval": True,
     "max_rounds": 3,
-    "ignore_kinds": ["draft_comment", "metadata"],
+    "ignore_kinds": ["comment", "draft_comment", "metadata"],
 }
 VERDICT = re.compile(r"^\W*VERDICT:\s*(APPROVED|CHANGES REQUESTED)\b", re.M | re.I)
 

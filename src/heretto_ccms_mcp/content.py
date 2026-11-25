@@ -142,6 +142,91 @@ def check_well_formed(content: bytes) -> None:
         ) from None
 
 
+# DITA files Heretto types by their DOCTYPE. Without one it can't tell what
+# the file is, so it isn't validated and publishing produces nothing for it.
+DITA_EXTENSIONS = (".dita", ".ditamap")
+
+# OASIS DITA 1.3 document types: root element -> (public ID, system ID).
+DITA_DOCTYPES = {
+    "topic": ("-//OASIS//DTD DITA Topic//EN", "topic.dtd"),
+    "concept": ("-//OASIS//DTD DITA Concept//EN", "concept.dtd"),
+    "task": ("-//OASIS//DTD DITA Task//EN", "task.dtd"),
+    "reference": ("-//OASIS//DTD DITA Reference//EN", "reference.dtd"),
+    "glossentry": ("-//OASIS//DTD DITA Glossary Entry//EN", "glossentry.dtd"),
+    "glossgroup": ("-//OASIS//DTD DITA Glossary Group//EN", "glossgroup.dtd"),
+    "troubleshooting": (
+        "-//OASIS//DTD DITA Troubleshooting//EN",
+        "troubleshooting.dtd",
+    ),
+    "map": ("-//OASIS//DTD DITA Map//EN", "map.dtd"),
+    "bookmap": ("-//OASIS//DTD DITA BookMap//EN", "bookmap.dtd"),
+    "subjectScheme": ("-//OASIS//DTD DITA Subject Scheme Map//EN", "subjectScheme.dtd"),
+}
+
+
+class _Found(Exception):
+    pass
+
+
+def _doctype_and_root(content: bytes) -> tuple[Optional[str], Optional[str]]:
+    """The DOCTYPE's public ID (None if there's no DOCTYPE) and the root
+    element's name. Content must already be well-formed."""
+    found = {"doctype": False, "public": None}
+    parser = expat.ParserCreate()
+    parser.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
+
+    def doctype(name, system_id, public_id, has_internal_subset):
+        found["doctype"], found["public"] = True, public_id or ""
+
+    def start(name, attributes):
+        found["root"] = name
+        raise _Found()
+
+    parser.StartDoctypeDeclHandler = doctype
+    parser.StartElementHandler = start
+    try:
+        parser.Parse(content, True)
+    except (_Found, expat.ExpatError):
+        pass
+    return (found["public"] if found["doctype"] else None), found.get("root")
+
+
+def check_doctype(content: bytes, name: str) -> None:
+    """Refuse a DITA topic or map without a DOCTYPE, naming the one to use."""
+    if not (name or "").lower().endswith(DITA_EXTENSIONS):
+        return
+    public_id, root = _doctype_and_root(content)
+    if public_id:
+        return
+    known = DITA_DOCTYPES.get(root or "")
+    if known:
+        example = f'<!DOCTYPE {root} PUBLIC "{known[0]}" "{known[1]}">'
+        advice = f"For a <{root}>, put this after the XML declaration: {example}"
+    else:
+        advice = (
+            f"<{root}> isn't a standard DITA type, so copy the DOCTYPE from an "
+            "existing document of the same type in Heretto"
+        )
+    raise ContentError(
+        f"{name} has no DOCTYPE with a public ID. Heretto uses it to know the "
+        "document type: without it the file isn't validated and publishing "
+        f"leaves it out. {advice}; not sent"
+    )
+
+
+def check_doctype_kept(current: bytes, new: bytes, name: str) -> None:
+    """Refuse new content for a DITA file that drops the DOCTYPE it has."""
+    if not (name or "").lower().endswith(DITA_EXTENSIONS):
+        return
+    had, _ = _doctype_and_root(current)
+    if had and not _doctype_and_root(new)[0]:
+        raise ContentError(
+            f"The new content for {name} drops its DOCTYPE ({had}). Heretto "
+            "uses it to know the document type: keep the DOCTYPE line from the "
+            "current content; not sent"
+        )
+
+
 # Letters, digits, underscore (any script), then also space . ( ) [ ] -
 _NAME = re.compile(r"^\w[\w .()\[\]-]*$")
 MAX_NAME_LENGTH = 255
