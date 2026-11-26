@@ -1221,7 +1221,17 @@ class WorkManager:
                 for r in result.get("operations", [])
             ],
         )
-        return {**result, "track_changes": track_changes, "updated": updated}
+        resolved = {
+            r["suggestion_id"]: r.get("action") == "accept"
+            for r in result.get("operations", [])
+            if r.get("op") == "resolve_suggestion" and r.get("suggestion_id")
+        }
+        return {
+            **result,
+            "track_changes": track_changes,
+            "updated": updated,
+            **await self._close_cards(document_id, resolved),
+        }
 
     async def _edit_tree(
         self,
@@ -1305,7 +1315,8 @@ class WorkManager:
         reason: str,
         if_locked: Optional[str] = None,
     ) -> dict:
-        """Accept or reject one tracked change, removing only its markup."""
+        """Accept or reject one tracked change, removing only its markup, and
+        close its Review panel card if it has one."""
 
         def make(session):
             edited = session.copy()
@@ -1313,7 +1324,7 @@ class WorkManager:
             edited._assign()
             return edited, detail
 
-        return await self._edit_tree(
+        result = await self._edit_tree(
             document_id,
             reason,
             if_locked,
@@ -1322,6 +1333,55 @@ class WorkManager:
             removable=frozenset({suggestion_id}),
             action="resolve",
         )
+        if result.get("status") not in ("committed", "staged"):
+            return result
+        return {
+            **result,
+            **await self._close_cards(document_id, {suggestion_id: accept}),
+        }
+
+    async def _close_cards(self, document_id: str, decisions: dict) -> dict:
+        """Set the Review panel cards of resolved suggestions to accepted or
+        rejected, as Heretto's editor does; otherwise they stay open as "Not in
+        content". Best effort: the content change already stands, so a
+        failure is reported, never raised (except a refused sign-in)."""
+        if not decisions:
+            return {}
+        try:
+            records = await self.client.get_comments(document_id)
+        except CredentialsRefused:
+            raise
+        except Exception as e:  # noqa: BLE001 - reported to the agent
+            return {"cards_note": f"Couldn't read the Review panel to close cards: {e}"}
+        cards = {
+            r.get("id"): r
+            for r in records
+            if r.get("type") == CARD and r.get("id") in decisions
+        }
+        closed, notes = [], []
+        for change_id, accepted in decisions.items():
+            card = cards.get(change_id)
+            if card is None:
+                continue  # no card: nothing shows in the Review panel
+            status = "accepted" if accepted else "rejected"
+            if card.get("status") == status:
+                continue
+            try:
+                await self.client.set_comment_status(document_id, change_id, status)
+                closed.append({"id": change_id, "status": status})
+            except CredentialsRefused:
+                raise
+            except Exception as e:  # noqa: BLE001 - reported to the agent
+                notes.append(f"{change_id}: {e}")
+        out = {}
+        if closed:
+            out["cards_closed"] = closed
+        if notes:
+            out["cards_note"] = (
+                "The suggestions are resolved, but their Review panel cards "
+                "couldn't be closed: " + "; ".join(notes)
+            )
+        return out
 
     @_serialized
     async def add_draft_comment(

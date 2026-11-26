@@ -738,3 +738,67 @@ async def test_suggestion_threads_through_the_tools(tools, fake, folder):
     [thread] = (await tools("list_comments", document_id=doc))["comments"]
     assert (thread["kind"], thread["id"]) == ("suggestion", reply["suggestion_id"])
     assert [r["text"] for r in thread["replies"]] == ["Per the SME."]
+
+
+# Resolving a suggestion closes its card, as the editor does (otherwise the
+# card stays open in the Review panel as "Not in content").
+
+
+async def _status_of(manager, doc, change_id):
+    for record in await manager.client.get_comments(doc):
+        if record.get("id") == change_id:
+            return record["status"]
+    return None
+
+
+@pytest.mark.parametrize("accept,status", [(True, "accepted"), (False, "rejected")])
+async def test_resolving_a_suggestion_closes_its_card(
+    manager, fake, folder, accept, status
+):
+    doc = fake.add_doc(folder, "a.dita", content=suggested_by(JANE))
+    fake.comments[doc] = [card()]
+    await begin(manager)
+    result = await manager.resolve_suggestion(doc, THEIRS, accept, "Decided")
+    assert result["status"] == "committed"
+    assert result["cards_closed"] == [{"id": THEIRS, "status": status}]
+    assert await _status_of(manager, doc, THEIRS) == status
+
+
+async def test_resolving_through_edit_document_closes_the_card(manager, fake, folder):
+    doc = fake.add_doc(folder, "a.dita", content=suggested_by(JANE))
+    fake.comments[doc] = [card()]
+    await begin(manager)
+    result = await manager.edit_document(
+        doc,
+        [{"op": "resolve_suggestion", "suggestion_id": THEIRS, "action": "reject"}],
+        "Decided",
+    )
+    assert result["cards_closed"] == [{"id": THEIRS, "status": "rejected"}]
+
+
+async def test_a_suggestion_without_a_card_resolves_quietly(manager, fake, folder):
+    doc = fake.add_doc(folder, "a.dita", content=suggested_by(JANE))
+    await begin(manager)
+    result = await manager.resolve_suggestion(doc, THEIRS, True, "Decided")
+    assert result["status"] == "committed"
+    assert "cards_closed" not in result and "cards_note" not in result
+
+
+async def test_a_card_that_cannot_be_closed_is_reported_not_raised(
+    manager, fake, folder, monkeypatch
+):
+    doc = fake.add_doc(folder, "a.dita", content=suggested_by(JANE))
+    fake.comments[doc] = [card()]
+    await begin(manager)
+
+    async def broken(*args, **kwargs):
+        raise httpx.HTTPStatusError(
+            "boom",
+            request=httpx.Request("POST", "http://x"),
+            response=httpx.Response(500),
+        )
+
+    monkeypatch.setattr(manager.client, "set_comment_status", broken)
+    result = await manager.resolve_suggestion(doc, THEIRS, True, "Decided")
+    assert result["status"] == "committed"  # the content change stands
+    assert "couldn't be closed" in result["cards_note"]

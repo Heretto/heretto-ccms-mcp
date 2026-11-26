@@ -148,6 +148,18 @@ async def test_a_reply_on_our_suggestion_gives_it_a_card(tools, sandbox, live_cl
         True,
     )
     assert [r["text"] for r in thread["replies"]] == ["Per the SME."]
+
+    # Accepting it closes the card, as the editor does.
+    resolved = await tools.call(
+        "resolve_suggestion",
+        document_id=doc,
+        suggestion_id=new,
+        action="accept",
+        reason="Accepting the SME's value",
+    )
+    assert resolved["cards_closed"] == [{"id": new, "status": "accepted"}]
+    [card] = await live_client.get_comments(doc)
+    assert card["status"] == "accepted"
     await tools.call("finish_work", summary="Explained a suggestion")
 
 

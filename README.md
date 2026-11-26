@@ -32,7 +32,7 @@ This MCP server provides comprehensive access to Heretto CCMS functionality. Too
 - **get_style_rules** - The house style guide's rules for a topic type, element or rule ID (when `HERETTO_STYLE_GUIDE` is set)
 - **list_reviews** - Comments, tracked changes (insertions, deletions, moves, splits, attribute changes) and draft comments: type, author, time and the text they cover
 - **suggest_change** *(beta, off by default)* - Shortcut for a small tracked text change (a single tracked replace_text)
-- **resolve_suggestion** *(beta, off by default)* - Accept or reject one tracked change by id
+- **resolve_suggestion** *(beta, off by default)* - Accept or reject one tracked change by id; its Review panel card, if it has one, is set to accepted or rejected as the editor does (`cards_closed` in the result)
 - **add_draft_comment** / **resolve_draft_comment** *(beta, off by default)* - Leave a DITA draft comment after exact text, and set a draft comment's disposition
 
 - **list_comments** - A document's Review panel threads: comments (text, replies, status, status history and the text each is about) and suggestions with the replies people left on them
