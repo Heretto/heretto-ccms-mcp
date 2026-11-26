@@ -1,0 +1,55 @@
+# Infodev task folder
+
+A template for having an agent do one documentation ticket in Heretto, with
+its own settings, its own browser, and a record of how it went. Built from
+the first real trial (IDV-1168, November 2026).
+
+## Set up a task
+
+1. **Make the folder** and copy this template into it:
+   ```
+   mkdir -p ~/infodev-tasks/<TICKET>/{linked,source,screenshots,drafts}
+   cp start.sh CLAUDE.md friction-log.md heretto.env.example browser.env.example ~/infodev-tasks/<TICKET>/
+   ```
+2. **Branch the content** in Heretto (a working branch for this ticket).
+3. **Settings:** copy `heretto.env.example` to `heretto.env` (`chmod 600`):
+   - the agent's account and API token;
+   - the working set in the comments (branch, folder, map);
+   - `HERETTO_WRITE_PATHS`: the one folder the agent may change;
+   - `HERETTO_STATE_DIR` and `HERETTO_UPLOAD_DIRS`: this folder's `state/`
+     and `screenshots/`.
+4. **Browser sign-in:** if the browser shouldn't sign in with the account and
+   API token from `heretto.env`, copy `browser.env.example` to `browser.env`.
+5. **Inputs:**
+   - `ticket.md`: the ticket, the team's notes, and where the demo content
+     is (the agent tries features only there).
+   - `linked/`: exports of everything the ticket links to, each with its
+     source URL at the top (a Jira issue list: convert it to one entry per
+     issue; a spreadsheet: CSV per tab).
+   - `source/`: the feature's code, if it helps settle behaviour.
+6. **Fill in** the title and goal at the top of `CLAUDE.md`.
+
+## Run it
+
+```
+~/infodev-tasks/<TICKET>/start.sh
+```
+
+It prints the account and write scope the session will have, then starts
+Claude Code with exactly two tool servers (this task's heretto-ccms and a
+headless browser) and the DITA plugin. Don't start the task with plain
+`claude`: you'd also get your everyday heretto-ccms server, with your
+account and limits.
+
+Then: "Do <TICKET>. Start with CLAUDE.md and ticket.md."
+
+Don't run the test suite against the same account while a task runs: a
+refused sign-in in either one stops both, and five lock the account for 30
+minutes.
+
+## Afterwards
+
+- Read `friction-log.md` and its retrospective; add what matters to the
+  trial record.
+- Delete `.browser-secrets.env` and `browser.env` (credentials) and
+  `state/playwright` (browser data) when the task is done.
