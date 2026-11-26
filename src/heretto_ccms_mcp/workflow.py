@@ -26,7 +26,14 @@ import httpx
 
 from .backoff import NOT_SENT, Paused
 from .client import CredentialsRefused, PartialCreateError
-from .comments import CARD, card_text, open_comments, read_threads
+from .comments import (
+    ARCHIVED,
+    CARD,
+    STATUS_CHOICES,
+    card_text,
+    open_comments,
+    read_threads,
+)
 from .content import (
     DITA_EXTENSIONS,
     ContentError,
@@ -49,6 +56,7 @@ from .editing import (
     relabel_change,
     set_disposition,
     suggest,
+    unanchor_comment,
 )
 from .files import is_text, stored_type
 from .impact import MAX_DOCUMENTS, analyze_impact
@@ -1316,7 +1324,14 @@ class WorkManager:
         if_locked: Optional[str] = None,
     ) -> dict:
         """Accept or reject one tracked change, removing only its markup, and
-        close its Review panel card if it has one."""
+        close its Review panel card if it has one. A card whose suggestion
+        isn't in the content ("Not in content") is closed on its own, as
+        Heretto's editor does: there is nothing in the content to change."""
+        self._require_work()
+        if await self._card_only(document_id, suggestion_id) is not None:
+            return await self._close_card_only(
+                document_id, suggestion_id, accept, reason
+            )
 
         def make(session):
             edited = session.copy()
@@ -1340,11 +1355,64 @@ class WorkManager:
             **await self._close_cards(document_id, {suggestion_id: accept}),
         }
 
-    async def _close_cards(self, document_id: str, decisions: dict) -> dict:
-        """Set the Review panel cards of resolved suggestions to accepted or
-        rejected, as Heretto's editor does; otherwise they stay open as "Not in
-        content". Best effort: the content change already stands, so a
-        failure is reported, never raised (except a refused sign-in)."""
+    async def _card_only(self, document_id: str, change_id: str) -> Optional[dict]:
+        """The open card of a suggestion with no markers in the content, if
+        that's what ``change_id`` is; None otherwise, including when the
+        store can't be read (the content resolve then reports the problem)."""
+        content = await self.client.get_document_content(document_id)
+        if change_id.encode() in content:
+            return None  # in the content (resolve checks it's a suggestion)
+        try:
+            records = await self.client.get_comments(document_id)
+        except CredentialsRefused:
+            raise
+        except Exception:  # noqa: BLE001 - the resolve reports the missing id
+            return None
+        return next(
+            (
+                r
+                for r in records
+                if r["id"] == change_id and r["type"] == CARD and not r["archived"]
+            ),
+            None,
+        )
+
+    async def _close_card_only(
+        self, document_id: str, change_id: str, accept: bool, reason: str
+    ) -> dict:
+        self._require_work()
+        reason = _require_reason(reason)
+        await self._document(document_id, "resolve")
+        closed = await self._close_cards(document_id, {change_id: accept}, strict=True)
+        self._audit(
+            "comment",
+            action="close_card",
+            document_id=document_id,
+            comment_id=change_id,
+            to="accepted" if accept else "rejected",
+            reason=reason,
+        )
+        return {
+            "status": "done",
+            "suggestion_id": change_id,
+            "action": "accepted" if accept else "rejected",
+            "in_content": False,
+            **closed,
+            "note": (
+                f"Suggestion {change_id} has no markers in the content (the Review "
+                "panel shows it as Not in content), so only its card was closed; "
+                "the content is unchanged"
+            ),
+        }
+
+    async def _close_cards(
+        self, document_id: str, decisions: dict, strict: bool = False
+    ) -> dict:
+        """Close the Review panel cards of resolved suggestions as Heretto's
+        editor does: status accepted or rejected, then closed, which archives
+        the card. Otherwise they'd stay open as "Not in content". Best effort
+        unless ``strict``: the content change already stands, so a failure is
+        reported, never raised (except a refused sign-in)."""
         if not decisions:
             return {}
         try:
@@ -1352,6 +1420,8 @@ class WorkManager:
         except CredentialsRefused:
             raise
         except Exception as e:  # noqa: BLE001 - reported to the agent
+            if strict:
+                raise
             return {"cards_note": f"Couldn't read the Review panel to close cards: {e}"}
         cards = {
             r.get("id"): r
@@ -1361,17 +1431,19 @@ class WorkManager:
         closed, notes = [], []
         for change_id, accepted in decisions.items():
             card = cards.get(change_id)
-            if card is None:
-                continue  # no card: nothing shows in the Review panel
+            if card is None or card.get("archived"):
+                continue  # no card, or already archived: nothing to close
             status = "accepted" if accepted else "rejected"
-            if card.get("status") == status:
-                continue
             try:
-                await self.client.set_comment_status(document_id, change_id, status)
-                closed.append({"id": change_id, "status": status})
+                if card.get("status") != status:
+                    await self.client.set_comment_status(document_id, change_id, status)
+                await self.client.set_comment_status(document_id, change_id, ARCHIVED)
+                closed.append({"id": change_id, "status": status, "archived": True})
             except CredentialsRefused:
                 raise
             except Exception as e:  # noqa: BLE001 - reported to the agent
+                if strict:
+                    raise
                 notes.append(f"{change_id}: {e}")
         out = {}
         if closed:
@@ -1587,25 +1659,112 @@ class WorkManager:
 
     @_serialized
     async def set_comment_status(
-        self, document_id: str, comment_id: str, status: str, reason: str
+        self,
+        document_id: str,
+        comment_id: str,
+        status: str,
+        reason: str,
+        if_locked: Optional[str] = None,
     ) -> dict:
+        """Resolve, reopen or archive a Review panel comment, as the panel's
+        Resolve, Re-Open and Archive do. Archiving first removes the comment's
+        anchor from the content with an ordinary locked, committed write (the
+        editor's CommentArchiver), then sets the store status closed, which
+        archives the record. A comment that isn't in the content is archived
+        in the store alone. Suggestions' cards are closed by resolving the
+        suggestion, and archived comments are left as they are, as in the
+        editor."""
         self._require_work()
         reason = _require_reason(reason)
+        if status not in STATUS_CHOICES:
+            raise ContentError(
+                f"Unknown status {status!r}: use one of {', '.join(STATUS_CHOICES)}"
+            )
         await self._check_editing_rule(document_id, "comment")
-        record = await self.client.set_comment_status(document_id, comment_id, status)
+        record = await self.client.get_comment(
+            document_id, comment_id, "set_comment_status"
+        )
+        if record["type"] == CARD:
+            raise ContentError(
+                f"{comment_id} is a suggestion's Review panel card. Accept or reject "
+                "the suggestion with resolve_suggestion: that closes its card, as "
+                "Heretto's editor does"
+            )
+        if record["type"] != "comment":
+            raise ContentError(
+                f"{comment_id} is a {record['type']} record, which Heretto's Review "
+                "panel doesn't resolve or archive as a comment"
+            )
+        if record["archived"]:
+            raise ContentError(
+                f"Comment {comment_id} is archived. Heretto's Review panel doesn't "
+                "reopen or change archived comments: add a new comment instead"
+            )
+        if record["status"] == status:
+            return {
+                "status": "done",
+                "comment_id": comment_id,
+                "comment_status": status,
+                "archived": False,
+                "note": f"Comment {comment_id} was already {status}",
+            }
+        result: dict = {"status": "done"}
+        if status == "archived":
+            result = await self._unanchor(document_id, comment_id, reason, if_locked)
+            if result.get("status") in ("blocked", "needs_decision"):
+                return result
+        try:
+            record = await self.client.set_comment_status(
+                document_id, comment_id, ARCHIVED if status == "archived" else status
+            )
+        except CredentialsRefused:
+            raise
+        except Exception as e:
+            if not result.get("anchor_removed"):
+                raise
+            raise ContentError(
+                f"The anchor of comment {comment_id} was removed (committed), but "
+                f"Heretto didn't archive the comment: {e}. Call set_comment_status "
+                "archived again to finish: it's now archived in the store alone"
+            ) from e
         self._audit(
             "comment",
             action="status",
             document_id=document_id,
             comment_id=comment_id,
             to=status,
+            anchor_removed=bool(result.get("anchor_removed")),
             reason=reason,
         )
         return {
-            "status": "done",
+            **result,
+            "status": result["status"],
             "comment_id": comment_id,
             "comment_status": record["status"],
+            "archived": record["archived"],
         }
+
+    async def _unanchor(
+        self, document_id: str, comment_id: str, reason: str, if_locked: Optional[str]
+    ) -> dict:
+        """Remove an archived comment's anchor from the content, if it's there."""
+        content = await self.client.get_document_content(document_id)
+        if not any(
+            a["id"] == comment_id and a["type"] == "comment" for a in reviews(content)
+        ):
+            return {"status": "done", "anchor_removed": False}
+        return await self._edit_tree(
+            document_id,
+            reason,
+            if_locked,
+            "comment",
+            lambda session: (
+                unanchor_comment(session, comment_id),
+                {"anchor_removed": True},
+            ),
+            removable=frozenset({comment_id}),
+            action="comment",
+        )
 
     @_serialized
     async def resolve_draft_comment(

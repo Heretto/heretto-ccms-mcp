@@ -9,6 +9,14 @@ made for it (see docs/internal/heretto-suggestion-comments-2026-11.md).
 
 The store's REST API answers many failures with an empty 200, so every write
 has to be proved from what comes back, or by reading the store again.
+
+A record's lifecycle follows Heretto's editor (see
+docs/internal/heretto-comment-lifecycle-2026-11.md): a comment is resolved,
+reopened or archived; archiving removes its anchor from the content and sets
+the store status ``closed``, which the store marks ``archived``. Any other
+status clears ``archived``. A suggestion's card is closed by accepting or
+rejecting the suggestion: status ``accepted`` or ``rejected``, then
+``closed``.
 """
 
 from __future__ import annotations
@@ -19,7 +27,12 @@ from .content import ContentError
 from .documents import MAX_CONTENT_BYTES
 from .reviews import reviews
 
-STATUS_CHOICES = ("open", "resolved", "accepted", "rejected", "closed")
+# What an agent can do to a comment, as the Review panel's Resolve, Re-Open and
+# Archive buttons do.
+STATUS_CHOICES = ("open", "resolved", "archived")
+# The statuses the store takes; "closed" is archived.
+STATUSES = frozenset(("open", "resolved", "accepted", "rejected", "closed"))
+ARCHIVED = "closed"
 CARD = "tracked_change"
 # What Heretto's editor writes on a suggestion's card, by the kind of change.
 CARD_LABELS = {
@@ -32,8 +45,6 @@ CARD_LABELS = {
     "attribute removed": "Remove Attribute:",
     "attribute changed": "Change Attribute:",
 }
-STATUSES = frozenset(STATUS_CHOICES)
-CLOSED_STATUSES = STATUSES - {"open"}
 
 
 def _reply(element: ET.Element) -> dict:
@@ -89,11 +100,22 @@ def parse_reply(xml: str) -> dict:
 
 
 def open_comments(records: list[dict]) -> list[dict]:
+    """The comments still to be dealt with, as the Review panel counts them
+    for its "Resolve" action: comments not archived and not resolved."""
     return [
         r
         for r in records
-        if r["type"] == "comment" and r["status"] not in CLOSED_STATUSES
+        if r["type"] == "comment" and not r["archived"] and r["status"] != "resolved"
     ]
+
+
+def _comment(record: dict, anchored: set[str] | None) -> dict:
+    """A comment thread. Like the Review panel, an open comment whose anchor
+    isn't in the content is "Not in content" (the store always says it is)."""
+    thread = {"kind": "comment", **record}
+    if anchored is not None and record["status"] == "open" and not record["archived"]:
+        thread["in_content"] = record["id"] in anchored
+    return thread
 
 
 def _suggestions(anchors: list[dict]) -> dict[str, list[dict]]:
@@ -166,7 +188,12 @@ def threads(records: list[dict], anchors: list[dict] | None) -> list[dict]:
     or None if the content couldn't be read, when only cards are listed. A
     suggestion with no card yet (has_card false) has no replies."""
     cards = {r["id"]: r for r in records if r["type"] == CARD}
-    found = [{"kind": "comment", **r} for r in records if r["type"] != CARD]
+    anchored = (
+        None
+        if anchors is None
+        else {a["id"] for a in anchors if a["type"] == "comment"}
+    )
+    found = [_comment(r, anchored) for r in records if r["type"] != CARD]
     for change_id, parts in _suggestions(anchors or []).items():
         found.append(_thread(change_id, parts, cards.pop(change_id, None)))
     found.extend(_thread(card["id"], [], card) for card in cards.values())

@@ -760,8 +760,14 @@ async def test_resolving_a_suggestion_closes_its_card(
     await begin(manager)
     result = await manager.resolve_suggestion(doc, THEIRS, accept, "Decided")
     assert result["status"] == "committed"
-    assert result["cards_closed"] == [{"id": THEIRS, "status": status}]
-    assert await _status_of(manager, doc, THEIRS) == status
+    assert result["cards_closed"] == [
+        {"id": THEIRS, "status": status, "archived": True}
+    ]
+    # As the editor sends them: the decision, then closed, which archives it.
+    [record] = await manager.client.get_comments(doc)
+    assert [h["status"] for h in record["history"]] == ["closed", status, "open"]
+    assert [h["by"] for h in record["history"][:2]] == [ME, ME]
+    assert record["archived"] is True
 
 
 async def test_resolving_through_edit_document_closes_the_card(manager, fake, folder):
@@ -773,7 +779,9 @@ async def test_resolving_through_edit_document_closes_the_card(manager, fake, fo
         [{"op": "resolve_suggestion", "suggestion_id": THEIRS, "action": "reject"}],
         "Decided",
     )
-    assert result["cards_closed"] == [{"id": THEIRS, "status": "rejected"}]
+    assert result["cards_closed"] == [
+        {"id": THEIRS, "status": "rejected", "archived": True}
+    ]
 
 
 async def test_a_suggestion_without_a_card_resolves_quietly(manager, fake, folder):
@@ -802,3 +810,328 @@ async def test_a_card_that_cannot_be_closed_is_reported_not_raised(
     result = await manager.resolve_suggestion(doc, THEIRS, True, "Decided")
     assert result["status"] == "committed"  # the content change stands
     assert "couldn't be closed" in result["cards_note"]
+
+
+async def test_a_card_already_archived_is_left_alone(manager, fake, folder):
+    doc = fake.add_doc(folder, "a.dita", content=suggested_by(JANE))
+    fake.comments[doc] = [{**card(), "history": ["open", "accepted", "closed"]}]
+    await begin(manager)
+    before = len(store_writes(fake))
+    result = await manager.resolve_suggestion(doc, THEIRS, True, "Decided")
+    assert result["status"] == "committed" and "cards_closed" not in result
+    assert len(store_writes(fake)) == before
+
+
+async def test_a_card_not_in_content_is_closed_on_its_own(manager, fake, state, doc):
+    """The editor's "Not in content" card: accepting or rejecting it archives
+    the card and changes no content."""
+    fake.comments[doc] = [card()]
+    work = await begin(manager)
+    result = await manager.resolve_suggestion(doc, THEIRS, False, "Gone already")
+    assert result["status"] == "done" and result["in_content"] is False
+    assert result["cards_closed"] == [
+        {"id": THEIRS, "status": "rejected", "archived": True}
+    ]
+    assert fake.docs[doc].content == STEP
+    assert not [c for c in fake.commits.values()]
+    log = (state.directory / "work" / f"{work['work_id']}.jsonl").read_text()
+    assert '"action": "close_card"' in log and "Gone already" in log
+
+
+async def test_an_id_in_neither_place_is_still_refused(manager, fake, doc):
+    await begin(manager)
+    with pytest.raises(ContentError, match="No tracked change"):
+        await manager.resolve_suggestion(doc, THEIRS, True, "Decided")
+
+
+# The comment lifecycle, as the Review panel's Resolve, Re-Open and Archive
+# buttons do it (docs/internal/heretto-comment-lifecycle-2026-11.md).
+
+COMMENT = "9b1f3c2e-1d4a-4c7b-8e2f-3a5b6c7d8e9f"
+
+
+def commented_by(user: str, comment_id: str = COMMENT) -> bytes:
+    """STEP with "three seconds" anchored to a Review panel comment by ``user``."""
+    marked = (
+        f"<?ezd-review-start {comment_id}:comment:{user}:1793808077060?>"
+        f"three seconds<?ezd-review-end {comment_id}?>"
+    )
+    return STEP.replace(b"three seconds", marked.encode())
+
+
+def comment_record(user: str = JANE, history=("open",), comment_id=COMMENT) -> dict:
+    return {
+        "id": comment_id,
+        "type": "comment",
+        "user": user,
+        "text": "Is it three?",
+        "quote": "three seconds",
+        "history": list(history),
+        "replies": [],
+    }
+
+
+@pytest.fixture
+def janes(fake, folder):
+    """A document with Jane's open comment, anchored as the editor anchors it."""
+    doc = fake.add_doc(folder, "j.dita", content=commented_by(JANE))
+    fake.comments[doc] = [comment_record()]
+    return doc
+
+
+async def _record(manager, doc, comment_id=COMMENT):
+    return await manager.client.get_comment(doc, comment_id)
+
+
+@pytest.mark.parametrize("status", ["resolved", "open"])
+async def test_resolve_and_reopen_change_only_the_store(manager, fake, janes, status):
+    if status == "open":
+        fake.comments[janes][0]["history"].append("resolved")
+    await begin(manager)
+    result = await manager.set_comment_status(janes, COMMENT, status, "Handled")
+    assert result == {
+        "status": "done",
+        "comment_id": COMMENT,
+        "comment_status": status,
+        "archived": False,
+    }
+    record = await _record(manager, janes)
+    assert (record["status"], record["archived"]) == (status, False)
+    assert (record["history"][0]["status"], record["history"][0]["by"]) == (status, ME)
+    # The anchor stays: resolved comments keep their place in the content.
+    assert fake.docs[janes].content == commented_by(JANE)
+    assert not fake.commits
+
+
+@pytest.mark.parametrize("before", [("open",), ("open", "resolved")])
+async def test_archiving_removes_the_anchor_then_archives(manager, fake, janes, before):
+    """The Archive button (from resolved) and the panel's Archive all (any
+    comment not archived): the anchor goes, then status closed."""
+    fake.comments[janes][0]["history"] = list(before)
+    await begin(manager)
+    result = await manager.set_comment_status(
+        janes, COMMENT, "archived", "Settled with the SME"
+    )
+    assert result["status"] == "committed"
+    assert (result["comment_status"], result["archived"]) == ("closed", True)
+    assert result["anchor_removed"] is True
+    assert fake.docs[janes].content == STEP  # only the anchor went
+    [commit] = [c for c in fake.commits.values() if not c.open]
+    assert "Settled with the SME" in commit.final_message
+    record = await _record(manager, janes)
+    assert record["archived"] is True
+    assert [h["status"] for h in record["history"]] == ["closed", *reversed(before)]
+    # The content write comes before the store's status, as in the editor.
+    paths = [r.url.path for r in fake.writes()]
+    put = next(i for i, p in enumerate(paths) if p.endswith("/content"))
+    status = next(i for i, p in enumerate(paths) if p.endswith("/status"))
+    assert put < status
+
+
+async def test_archiving_our_own_comment(manager, fake, doc):
+    await begin(manager)
+    added = await manager.add_comment(doc, "three seconds", "Which?", "Question")
+    await manager.set_comment_status(doc, added["comment_id"], "resolved", "Done")
+    result = await manager.set_comment_status(
+        doc, added["comment_id"], "archived", "Filed"
+    )
+    assert result["archived"] is True
+    assert fake.docs[doc].content == STEP
+    assert await manager.client.get_comments(doc) != []  # archived, not deleted
+
+
+async def test_a_comment_not_in_content_is_archived_in_the_store(manager, fake, doc):
+    fake.comments[doc] = [comment_record()]
+    await begin(manager)
+    result = await manager.set_comment_status(doc, COMMENT, "archived", "Stale")
+    assert result["status"] == "done" and result["anchor_removed"] is False
+    assert result["archived"] is True
+    assert fake.docs[doc].content == STEP
+    assert not fake.commits
+
+
+async def test_archived_comments_cant_be_changed(manager, fake, janes):
+    fake.comments[janes][0]["history"] += ["resolved", "closed"]
+    await begin(manager)
+    before = len(store_writes(fake))
+    for status in ("open", "resolved", "archived"):
+        with pytest.raises(ContentError, match="archived"):
+            await manager.set_comment_status(janes, COMMENT, status, "r")
+    assert len(store_writes(fake)) == before
+    assert fake.docs[janes].content == commented_by(JANE)
+
+
+async def test_the_same_status_again_sends_nothing(manager, fake, janes):
+    await begin(manager)
+    before = len(store_writes(fake))
+    result = await manager.set_comment_status(janes, COMMENT, "open", "r")
+    assert result["comment_status"] == "open" and "already" in result["note"]
+    assert len(store_writes(fake)) == before
+
+
+async def test_a_suggestions_card_is_closed_by_resolving_it(manager, fake, folder):
+    doc = fake.add_doc(folder, "a.dita", content=suggested_by(JANE))
+    fake.comments[doc] = [card()]
+    await begin(manager)
+    for status in ("resolved", "archived"):
+        with pytest.raises(ContentError, match="resolve_suggestion"):
+            await manager.set_comment_status(doc, THEIRS, status, "r")
+    assert await _status_of(manager, doc, THEIRS) == "open"
+
+
+async def test_store_statuses_are_not_tool_statuses(manager, janes):
+    await begin(manager)
+    for status in ("closed", "accepted", "rejected"):
+        with pytest.raises(ContentError, match="Unknown status"):
+            await manager.set_comment_status(janes, COMMENT, status, "r")
+
+
+async def test_archiving_a_locked_document_leaves_the_comment(manager, fake, janes):
+    fake.docs[janes].lock = ("exclusive", JANE)
+    await begin(manager)
+    result = await manager.set_comment_status(
+        janes, COMMENT, "archived", "Filed", if_locked="skip"
+    )
+    assert result["status"] == "blocked"
+    record = await _record(manager, janes)
+    assert (record["status"], record["archived"]) == ("open", False)
+    assert fake.docs[janes].content == commented_by(JANE)
+
+
+async def test_a_failed_archive_after_the_anchor_says_how_to_finish(
+    manager, fake, janes, monkeypatch
+):
+    await begin(manager)
+    real = manager.client.set_comment_status
+
+    async def broken(*args, **kwargs):
+        raise ContentError("Heretto didn't confirm the status change")
+
+    monkeypatch.setattr(manager.client, "set_comment_status", broken)
+    with pytest.raises(ContentError, match="archived again"):
+        await manager.set_comment_status(janes, COMMENT, "archived", "Filed")
+    assert fake.docs[janes].content == STEP  # the anchor's write stands
+    monkeypatch.setattr(manager.client, "set_comment_status", real)
+    result = await manager.set_comment_status(janes, COMMENT, "archived", "Filed")
+    assert result["archived"] is True and result["anchor_removed"] is False
+
+
+async def test_archiving_needs_both_permissions_before_anything_changes(
+    make_manager, ccms, fake, janes
+):
+    """The store status is checked before the anchor is removed, and the
+    anchor's write is checked like any content write."""
+    manager = make_manager()
+    await begin(manager)
+    real = ccms._authorize
+
+    for denied in ("set_comment_status", "update_document_content"):
+
+        async def authorize(op, *args, denied=denied, **kwargs):
+            if op == denied:
+                raise PolicyDenied(f"{op} denied")
+            return await real(op, *args, **kwargs)
+
+        ccms._authorize = authorize
+        with pytest.raises(PolicyDenied, match=denied):
+            await manager.set_comment_status(janes, COMMENT, "archived", "Filed")
+        ccms._authorize = real
+        record = await _record(manager, janes)
+        assert (record["status"], record["archived"]) == ("open", False)
+        assert fake.docs[janes].content == commented_by(JANE)
+
+
+async def test_archiving_is_audited_with_its_content_side(manager, state, janes):
+    work = await begin(manager)
+    await manager.set_comment_status(janes, COMMENT, "archived", "Filed away")
+    log = (state.directory / "work" / f"{work['work_id']}.jsonl").read_text()
+    assert '"to": "archived"' in log and '"anchor_removed": true' in log
+    assert '"kind": "comment"' in log  # the anchor's write, for the review gate
+    assert "Filed away" in log
+
+
+async def test_unanchoring_keeps_everything_else(fake, folder):
+    from heretto_ccms_mcp.docmodel import DocSession
+    from heretto_ccms_mcp.editing import unanchor_comment
+    from heretto_ccms_mcp.xmltree import serialize
+
+    other = "0c8a7b6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d"
+    content = (
+        commented_by(JANE)
+        .replace(
+            b"Press", f"<?ezd-review-start {other}:comment:{JANE}:1?>Press".encode()
+        )
+        .replace(b" CAL", f"<?ezd-review-end {other}?> CAL".encode())
+    )
+    session = DocSession(content)
+    edited = unanchor_comment(session, COMMENT)
+    assert [a["id"] for a in reviews(serialize(edited.doc).encode())] == [other]
+    assert serialize(edited.doc).encode() == content.replace(
+        f"<?ezd-review-start {COMMENT}:comment:{JANE}:1793808077060?>".encode(), b""
+    ).replace(f"<?ezd-review-end {COMMENT}?>".encode(), b"")
+    with pytest.raises(ContentError, match="No comment anchor"):
+        unanchor_comment(session, THEIRS)
+
+
+# What the Review panel shows: its Open list (not archived) and its Archived
+# list, and "Not in content" for an open comment whose anchor is gone.
+
+
+async def test_list_comments_reports_archived_and_not_in_content(manager, fake, janes):
+    fake.comments[janes].append(
+        comment_record(comment_id=THEIRS, history=("open", "resolved", "closed"))
+    )
+    fake.comments[janes].append(
+        comment_record(comment_id="1a2b3c4d-1111-4222-8333-944455556666")
+    )
+    listed = {c["id"]: c for c in await manager.list_comments(janes)}
+    assert (listed[COMMENT]["archived"], listed[COMMENT]["in_content"]) == (
+        False,
+        True,
+    )
+    assert listed[THEIRS]["archived"] is True
+    assert listed[THEIRS]["status"] == "closed"
+    not_in = listed["1a2b3c4d-1111-4222-8333-944455556666"]
+    assert (not_in["archived"], not_in["in_content"]) == (False, False)
+
+
+async def test_finish_work_lists_only_unresolved_unarchived_comments(
+    manager, fake, janes
+):
+    fake.comments[janes] += [
+        comment_record(comment_id=THEIRS, history=("open", "closed")),
+        comment_record(
+            comment_id="1a2b3c4d-1111-4222-8333-944455556666",
+            history=("open", "resolved"),
+        ),
+    ]
+    await begin(manager)
+    await manager.set_comment_status(janes, COMMENT, "resolved", "Answered")
+    await manager.set_comment_status(janes, COMMENT, "open", "Not yet")
+    ours = await manager.add_comment(janes, "Press CAL", "Which key?", "Asking")
+    report = await manager.finish_work("done")
+    [entry] = report["open_reviews"]
+    assert {c["id"] for c in entry["comments"]} == {COMMENT, ours["comment_id"]}
+
+
+async def test_archive_through_the_tool(tools, fake, folder):
+    doc = fake.add_doc(folder, "j.dita", content=commented_by(JANE))
+    fake.comments[doc] = [comment_record(history=("open", "resolved"))]
+    await tools("begin_work", title="t", intent="i")
+    result = await tools(
+        "set_comment_status",
+        document_id=doc,
+        comment_id=COMMENT,
+        status="archived",
+        reason="Filed",
+    )
+    assert (result["status"], result["archived"]) == ("committed", True)
+    for status in ("closed", "accepted"):
+        refused = await tools(
+            "set_comment_status",
+            document_id=doc,
+            comment_id=COMMENT,
+            status=status,
+            reason="r",
+        )
+        assert "Invalid arguments" in refused["error"]

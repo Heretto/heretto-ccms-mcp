@@ -7,7 +7,8 @@
 * The review store keeps comment records by document. Like the real API, it
   answers a write to a comment it doesn't know with an empty 200. A record's
   type is "comment" or "tracked_change" (a suggestion's card); Heretto picks
-  every record's ID.
+  every record's ID. Setting status "closed" archives a record and any other
+  status unarchives it; each status change is in the history by its setter.
 * Localization follows the v2 API as recorded live (localization_examples.json):
   a translation is current while the source's normalized checksum matches the
   one it was translated from; the per-locale dependency list leaves out
@@ -339,13 +340,20 @@ class FakeHeretto:
                 f'{escape(r["text"])}</reply>'
                 for r in record["replies"]
             )
+            # Entries are a status, or (status, who set it); newest first.
+            steps = [
+                (h, record["user"]) if isinstance(h, str) else h
+                for h in record["history"]
+            ]
             history = "".join(
-                f'<status-set by-user="{user}" dateTime="t" to="{status}"/>'
-                for status in reversed(record["history"])
+                f'<status-set by-user="{by}" dateTime="t" to="{status}"/>'
+                for status, by in reversed(steps)
             )
+            status = steps[-1][0]
+            archived = "true" if status == "closed" else "false"
             return (
-                f'<record archived="false" created-dateTime="t" id="{record["id"]}" '
-                f'status="{record["history"][-1]}" '
+                f'<record archived="{archived}" created-dateTime="t" '
+                f'id="{record["id"]}" status="{status}" '
                 f'type="{record.get("type", "comment")}" '
                 f'user="{record["user"]}"><comment>{escape(record["text"])}</comment>'
                 f"<history>{history}</history><inContent>true</inContent>"
@@ -396,7 +404,8 @@ class FakeHeretto:
                     f'user="{user}">{escape(reply["text"])}</reply>',
                 )
             if rest[2] == "status":
-                record["history"].append(request.url.params["status"])
+                # Like the real store: "closed" archives, any other unarchives.
+                record["history"].append((request.url.params["status"], user))
                 return httpx.Response(200, text=xml(record))
             if rest[2] == "delete":
                 records.remove(record)

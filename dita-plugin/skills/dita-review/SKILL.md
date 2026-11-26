@@ -127,6 +127,13 @@ only within what your user asked for.
   panel. Use a draft comment for a note that belongs in the content.
 - Answer with `reply_to_comment`.
 - Close with `set_comment_status`, as `resolved`, and only once it's dealt with.
+  The comment stays in the Review panel, and in the content, for the person to
+  check. Reopen it with `open` if it turns out not to be fixed.
+- Archive (`archived`) only when your user asks: it files the comment away in
+  the panel's Archived list and removes its anchor from the content, and an
+  archived comment can't be reopened.
+- A suggestion's card closes when you accept or reject the suggestion with
+  `resolve_suggestion`; `set_comment_status` doesn't take suggestions.
 
 `add_comment`, `reply_to_comment` and `set_comment_status` are beta tools too. If
 they aren't in your tool list, put what you'd raise or answer in your final

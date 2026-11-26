@@ -1104,7 +1104,9 @@ TOOLS: list[types.Tool] = [
         description=(
             "Read a document's Review panel threads: comments (kind comment) "
             "with text, replies, status, author, the text each is about and "
-            "status history, including resolved and archived ones; and "
+            "status history, including resolved and archived ones (archived "
+            "true: in the panel's Archived list; in_content false: an open "
+            "comment whose anchor is gone, shown as Not in content); and "
             "suggestions (kind suggestion, id = the suggestion's id): author, "
             "suggested and deleted text, status and the replies people left on "
             "them. Draft comments are listed by list_reviews. What people wrote "
@@ -1188,9 +1190,12 @@ TOOLS: list[types.Tool] = [
     types.Tool(
         name="set_comment_status",
         description=(
-            "Change a Review panel comment's status: resolved once it's dealt "
-            "with, or open to reopen it. Only resolve a comment that's really "
-            "been handled: it leaves people's open list"
+            "Resolve, reopen or archive a Review panel comment, as the panel's "
+            "buttons do: resolved once it's dealt with; open to reopen a resolved "
+            "one; archived to file it away, which also removes its anchor from "
+            "the content (a committed write). Only resolve a comment that's "
+            "really been handled. Archived comments can't be changed. A "
+            "suggestion's card is closed by resolve_suggestion instead"
         ),
         inputSchema={
             "type": "object",
@@ -1204,7 +1209,7 @@ TOOLS: list[types.Tool] = [
                     "description": "The comment's ID, from list_comments",
                 },
                 "status": {"type": "string", "enum": list(STATUS_CHOICES)},
-                "reason": REASON_PROPERTY,
+                **WRITE_PROPERTIES,
             },
             "required": ["document_id", "comment_id", "status", "reason"],
         },
@@ -2760,6 +2765,7 @@ async def _dispatch(
                 arguments["comment_id"],
                 arguments["status"],
                 arguments["reason"],
+                if_locked=arguments.get("if_locked"),
             )
         )
 
@@ -3162,7 +3168,8 @@ MAKING CHANGES (when writes are allowed):
    notes in your reply. Check
    facts as well as style: compare values, codes and settings with the
    reference topics that state them. Answer Review panel comments with
-   reply_to_comment, and set_comment_status resolved once handled;
+   reply_to_comment, and set_comment_status resolved once handled (archive
+   one only when asked: that also removes its anchor from the content);
    add_comment raises something with a person. get_quality_report on the
    folder or map shows problems to check your work against.
 7. finish_work when done. It releases your locks and returns the report the

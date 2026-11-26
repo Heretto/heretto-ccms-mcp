@@ -18,7 +18,14 @@ import httpx
 
 from . import __version__
 from .backoff import REPEATABLE, AsyncBackoffClient
-from .comments import CARD, STATUSES, parse_record, parse_records, parse_reply
+from .comments import (
+    ARCHIVED,
+    CARD,
+    STATUSES,
+    parse_record,
+    parse_records,
+    parse_reply,
+)
 from .config import Settings
 from .content import ContentError
 from .orgconfig import (
@@ -984,11 +991,23 @@ class HerettoCCMSClient:
         """The policy decision for acting on a comment, once the comment is
         shown to belong to the document. The API takes only a comment ID, which
         the policy can't place, so the document is what it checks."""
+        decision, _ = await self._comment_record(operation, document_id, comment_id)
+        return decision
+
+    async def _comment_record(self, operation: str, document_id: str, comment_id: str):
         decision = await self._authorize(operation, document_id)
         _check_id(comment_id, "comment id")
-        if not any(c["id"] == comment_id for c in await self.get_comments(document_id)):
-            raise ContentError(f"Comment {comment_id} isn't on {document_id}")
-        return decision
+        for record in await self.get_comments(document_id):
+            if record["id"] == comment_id:
+                return decision, record
+        raise ContentError(f"Comment {comment_id} isn't on {document_id}")
+
+    async def get_comment(
+        self, document_id: str, comment_id: str, operation: str = "get_comments"
+    ) -> Dict[str, Any]:
+        """One record on the document, once ``operation`` is allowed there:
+        checking before a multi-step action that the last step will be."""
+        return (await self._comment_record(operation, document_id, comment_id))[1]
 
     async def get_comments(self, document_id: str) -> List[Dict[str, Any]]:
         """Comments and tracked-change records, with text, replies and status."""
@@ -1036,8 +1055,9 @@ class HerettoCCMSClient:
     async def set_comment_status(
         self, document_id: str, comment_id: str, status: str
     ) -> Dict[str, Any]:
-        """Change a comment's status, confirmed by the response or, if that's
-        empty, by reading the store again."""
+        """Change a record's status, confirmed by the response or, if that's
+        empty, by reading the store again. The store archives a record whose
+        status is set to "closed" and unarchives it for any other status."""
         if status not in STATUSES:
             raise ContentError(
                 f"Unknown status {status!r}: use one of {sorted(STATUSES)}"
@@ -1049,11 +1069,19 @@ class HerettoCCMSClient:
             self._store_url("comments", comment_id, "status"),
             params={"status": status},
         )
+
+        def done(record) -> bool:
+            return (
+                record is not None
+                and record["status"] == status
+                and record["archived"] == (status == ARCHIVED)
+            )
+
         try:
             record = parse_record(response.text)
         except ContentError:
             record = None
-        if record is None or record["status"] != status:
+        if not done(record):
             record = next(
                 (
                     c
@@ -1062,7 +1090,7 @@ class HerettoCCMSClient:
                 ),
                 None,
             )
-            if record is None or record["status"] != status:
+            if not done(record):
                 raise ContentError(
                     f"Heretto didn't confirm the status change of {comment_id}"
                 )

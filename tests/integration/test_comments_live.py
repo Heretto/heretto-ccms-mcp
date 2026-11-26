@@ -157,9 +157,13 @@ async def test_a_reply_on_our_suggestion_gives_it_a_card(tools, sandbox, live_cl
         action="accept",
         reason="Accepting the SME's value",
     )
-    assert resolved["cards_closed"] == [{"id": new, "status": "accepted"}]
+    assert resolved["cards_closed"] == [
+        {"id": new, "status": "accepted", "archived": True}
+    ]
     [card] = await live_client.get_comments(doc)
-    assert card["status"] == "accepted"
+    # As the editor sends them: accepted, then closed, which archives the card.
+    assert (card["status"], card["archived"]) == ("closed", True)
+    assert [h["status"] for h in card["history"]] == ["closed", "accepted", "open"]
     await tools.call("finish_work", summary="Explained a suggestion")
 
 
@@ -227,6 +231,190 @@ async def test_a_reply_on_a_persons_suggestion(
     assert record["replies"][1]["author"] == live_client.settings.heretto_account
     assert await live_client.get_document_content(doc) == stored
     await tools.call("finish_work", summary="Answered a reviewer")
+
+
+async def _anchor(live_client, doc, comment_id, author, text="three seconds"):
+    """Anchor a comment on ``text`` as Heretto's editor does."""
+    millis = int(time.time() * 1000)
+    content = (await live_client.get_document_content(doc)).replace(
+        text.encode(),
+        (
+            f"<?ezd-review-start {comment_id}:comment:{author}:{millis}?>{text}"
+            f"<?ezd-review-end {comment_id}?>"
+        ).encode(),
+    )
+    await live_client.update_document_content(doc, content)
+
+
+async def test_the_comment_lifecycle_matches_the_editor(tools, sandbox, live_client):
+    """Resolve, Re-Open and Archive as the Review panel does them: the first
+    two change only the store; archiving removes the anchor, then sets
+    closed, which the store marks archived."""
+    doc = await sandbox.create_topic("c-lifecycle.dita", "Comments", BODY)
+    original = await live_client.get_document_content(doc)
+    await tools.call("begin_work", title="Comments", intent="Test comments")
+    added = await tools.call(
+        "add_comment",
+        document_id=doc,
+        find="three seconds",
+        comment="Is this right?",
+        reason="Asking the SME",
+    )
+    cid = added["comment_id"]
+    anchored = await live_client.get_document_content(doc)
+    me = live_client.settings.heretto_account
+
+    for status in ("resolved", "open", "resolved"):
+        result = await tools.call(
+            "set_comment_status",
+            document_id=doc,
+            comment_id=cid,
+            status=status,
+            reason=f"Now {status}",
+        )
+        assert (result["comment_status"], result["archived"]) == (status, False)
+        record = await live_client.get_comment(doc, cid)
+        assert (record["status"], record["archived"]) == (status, False)
+        assert (record["history"][0]["status"], record["history"][0]["by"]) == (
+            status,
+            me,
+        )
+        assert await live_client.get_document_content(doc) == anchored
+
+    archived = await tools.call(
+        "set_comment_status",
+        document_id=doc,
+        comment_id=cid,
+        status="archived",
+        reason="Confirmed and filed",
+    )
+    assert archived["status"] == "committed" and archived["anchor_removed"] is True
+    assert (archived["comment_status"], archived["archived"]) == ("closed", True)
+    content = await live_client.get_document_content(doc)
+    assert cid.encode() not in content and reviews(content) == []
+    assert content == original
+    record = await live_client.get_comment(doc, cid)
+    assert (record["status"], record["archived"]) == ("closed", True)
+    assert [h["status"] for h in record["history"]] == [
+        "closed",
+        "resolved",
+        "open",
+        "resolved",
+        "open",
+    ]
+    [listed] = (await tools.call("list_comments", document_id=doc))["comments"]
+    assert (listed["id"], listed["archived"]) == (cid, True)
+
+    with pytest.raises(ToolError, match="archived"):
+        await tools.call(
+            "set_comment_status",
+            document_id=doc,
+            comment_id=cid,
+            status="open",
+            reason="Reopening",
+        )
+    report = await tools.call("finish_work", summary="Filed a comment")
+    assert report["open_reviews"] == []
+
+
+async def test_archiving_a_persons_open_comment(
+    tools, sandbox, live_client, reviewer_client
+):
+    """The panel's Archive all archives open comments too. The person's
+    record keeps its author; only the status is the agent's."""
+    doc = await sandbox.create_topic("c-their-comment.dita", "Comments", BODY)
+    original = await live_client.get_document_content(doc)
+    person = reviewer_client.settings.heretto_account
+    record = await reviewer_client.add_comment(doc, "Three or five?", "three seconds")
+    cid = record["id"]
+    await _anchor(live_client, doc, cid, person)
+
+    await tools.call("begin_work", title="Comments", intent="Test comments")
+    [listed] = (await tools.call("list_comments", document_id=doc))["comments"]
+    assert (listed["author"], listed["archived"], listed["in_content"]) == (
+        person,
+        False,
+        True,
+    )
+    result = await tools.call(
+        "set_comment_status",
+        document_id=doc,
+        comment_id=cid,
+        status="archived",
+        reason="Settled in the meeting",
+    )
+    assert result["archived"] is True and result["anchor_removed"] is True
+    assert await live_client.get_document_content(doc) == original
+    record = await live_client.get_comment(doc, cid)
+    assert (record["author"], record["status"], record["archived"]) == (
+        person,
+        "closed",
+        True,
+    )
+    assert record["history"][0]["by"] == live_client.settings.heretto_account
+    await tools.call("finish_work", summary="Archived a comment")
+
+
+async def test_a_comment_not_in_content_is_archived_in_the_store(
+    tools, sandbox, live_client
+):
+    """An open comment with no anchor shows as Not in content; archiving it
+    changes only the store."""
+    doc = await sandbox.create_topic("c-not-in-content.dita", "Comments", BODY)
+    record = await live_client.add_comment(doc, "Orphan", "three seconds")
+    original = await live_client.get_document_content(doc)
+    await tools.call("begin_work", title="Comments", intent="Test comments")
+    [listed] = (await tools.call("list_comments", document_id=doc))["comments"]
+    assert listed["in_content"] is False
+    result = await tools.call(
+        "set_comment_status",
+        document_id=doc,
+        comment_id=record["id"],
+        status="archived",
+        reason="Its text is gone",
+    )
+    assert (result["status"], result["anchor_removed"], result["archived"]) == (
+        "done",
+        False,
+        True,
+    )
+    assert await live_client.get_document_content(doc) == original
+    await tools.call("finish_work", summary="Archived an orphan comment")
+
+
+async def test_a_card_not_in_content_is_closed_by_rejecting_it(
+    tools, sandbox, live_client, reviewer_client
+):
+    """A suggestion's card with no markers ("Not in content"): rejecting it
+    archives the card, as the editor does, and changes no content."""
+    doc = await sandbox.create_topic("c-orphan-card.dita", "Comments", BODY)
+    card = await reviewer_client.add_comment(
+        doc, "Add:", "five", record_type="tracked_change"
+    )
+    original = await live_client.get_document_content(doc)
+    await tools.call("begin_work", title="Comments", intent="Test comments")
+    with pytest.raises(ToolError, match="resolve_suggestion"):
+        await tools.call(
+            "set_comment_status",
+            document_id=doc,
+            comment_id=card["id"],
+            status="archived",
+            reason="Stale",
+        )
+    result = await tools.call(
+        "resolve_suggestion",
+        document_id=doc,
+        suggestion_id=card["id"],
+        action="reject",
+        reason="The suggestion is gone from the content",
+    )
+    assert result["cards_closed"] == [
+        {"id": card["id"], "status": "rejected", "archived": True}
+    ]
+    record = await live_client.get_comment(doc, card["id"])
+    assert [h["status"] for h in record["history"]] == ["closed", "rejected", "open"]
+    assert await live_client.get_document_content(doc) == original
+    await tools.call("finish_work", summary="Closed a stale card")
 
 
 async def test_the_quality_report_lists_real_issues(tools, sandbox, live_config):

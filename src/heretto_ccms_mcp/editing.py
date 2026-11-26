@@ -979,6 +979,31 @@ def anchor_comment(
     return edited
 
 
+def unanchor_comment(session: DocSession, comment_id: str) -> DocSession:
+    """Remove a Review panel comment's anchor, changing nothing else, as
+    Heretto's editor does when the comment is archived (CommentArchiver): its
+    start and end markers go, untracked, and the text either side joins."""
+    edited = session.copy()
+    starts = [
+        r.start
+        for node in iter_tree(edited.doc.root)
+        if (r := as_range(node)) is not None
+        and r.id == comment_id
+        and r.kind == "comment"
+    ]
+    if not starts:
+        raise ContentError(f"No comment anchor with id {comment_id!r}")
+    for start in starts:
+        end = as_range(start).end
+        for marker in (end, start):
+            if marker is not None and marker.parent is not None:
+                parent = marker.parent
+                parent.remove(marker)
+                merge_text(parent)
+    edited._assign()
+    return edited
+
+
 def relabel_change(session: DocSession, change_id: str, new_id: str) -> DocSession:
     """Give one tracked change a new ID, changing nothing else: every start,
     end and attribute-change marker carrying it. Its Review panel card in

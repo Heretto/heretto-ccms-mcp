@@ -86,6 +86,9 @@ async def run(tool, manager, fake, doc):
     if tool == "set_comment_status":
         add_record(fake, doc)
         return await manager.set_comment_status(doc, "c1", "resolved", reason="r")
+    if tool == "archive_comment":
+        add_record(fake, doc)
+        return await manager.set_comment_status(doc, "c1", "archived", reason="r")
     if tool == "checkout":
         return await manager.checkout(doc)
     if tool == "declare_scope":
@@ -109,6 +112,7 @@ ALLOWED = {
     "add_comment": (True, True, True, False),
     "reply_to_comment": (True, True, True, False),
     "set_comment_status": (True, True, True, False),
+    "archive_comment": (True, True, True, False),
     "checkout": (True, True, True, False),
     "declare_scope": (True, True, True, False),
     # Not governed by the editing rule: allowed_metadata and protection are.
@@ -165,6 +169,32 @@ async def test_replying_on_a_suggestion_follows_the_editing_rule(
             await manager.reply_to_comment(doc, OWN, "Why", reason="r")
         assert fake.writes() == []
         assert fake.docs[doc].content == SUGGESTED
+
+
+COMMENT = "9b1f3c2e-1d4a-4c7b-8e2f-3a5b6c7d8e9f"
+ANCHORED = (
+    f"<topic><title>T</title><p><?ezd-review-start {COMMENT}:comment:jane@acme.com:1?>"
+    f"Old<?ezd-review-end {COMMENT}?> text here</p></topic>"
+).encode()
+
+
+@pytest.mark.parametrize("status", sorted(MODES))
+async def test_archiving_follows_the_editing_rule(manager, fake, doc_with, status):
+    """Archiving removes the comment's anchor: a comment-level change,
+    allowed wherever comments are."""
+    doc = doc_with(status, content=ANCHORED)
+    add_record(fake, doc)
+    fake.comments[doc][0]["id"] = COMMENT
+    await begin(manager)
+    if ALLOWED["archive_comment"][MODES[status]]:
+        result = await manager.set_comment_status(doc, COMMENT, "archived", "r")
+        assert result["archived"] is True
+        assert fake.docs[doc].content == TOPIC
+    else:
+        with pytest.raises(PolicyDenied, match=RULE):
+            await manager.set_comment_status(doc, COMMENT, "archived", "r")
+        assert fake.writes() == []
+        assert fake.docs[doc].content == ANCHORED
 
 
 @pytest.mark.parametrize("status", [None, "", "approved", "Draft", "x"])
