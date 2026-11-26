@@ -4,8 +4,9 @@ replies and status. A document's XML holds only the anchors that place them.
 A suggestion (tracked change) is a card in the same store, a record of type
 ``tracked_change`` whose ID is the suggestion's change ID, so people comment
 on a suggestion by replying to its card. Heretto's editor creates the card
-when it makes the suggestion; one written over REST has none until one is
-made for it (see docs/internal/heretto-suggestion-comments-2026-11.md).
+when it makes the suggestion, but not for one written over REST, so the
+server makes the agent's cards itself (workflow._make_cards; see
+docs/internal/heretto-suggestion-comments-2026-11.md).
 
 The store's REST API answers many failures with an empty 200, so every write
 has to be proved from what comes back, or by reading the store again.
@@ -34,17 +35,21 @@ STATUS_CHOICES = ("open", "resolved", "archived")
 STATUSES = frozenset(("open", "resolved", "accepted", "rejected", "closed"))
 ARCHIVED = "closed"
 CARD = "tracked_change"
-# What Heretto's editor writes on a suggestion's card, by the kind of change.
-CARD_LABELS = {
-    "insertion": "Add:",
-    "deletion": "Delete:",
-    "moved from": "Change Placeholder",
-    "moved to": "Change Placeholder",
-    "split": "Split",
-    "attribute added": "Add Attribute",
-    "attribute removed": "Remove Attribute:",
-    "attribute changed": "Change Attribute:",
-}
+# The kinds of tracked change (as reviews.reviews names them), each of which
+# has a card; editing.card_text gives a card's label and excerpt as Heretto's
+# editor writes them.
+SUGGESTION_TYPES = frozenset(
+    (
+        "insertion",
+        "deletion",
+        "moved from",
+        "moved to",
+        "split",
+        "attribute added",
+        "attribute removed",
+        "attribute changed",
+    )
+)
 
 
 def _reply(element: ET.Element) -> dict:
@@ -123,7 +128,7 @@ def _suggestions(anchors: list[dict]) -> dict[str, list[dict]]:
     document order. A replacement's insertion and deletion share one ID."""
     found: dict[str, list[dict]] = {}
     for anchor in anchors:
-        if anchor["type"] in CARD_LABELS:
+        if anchor["type"] in SUGGESTION_TYPES:
             found.setdefault(anchor["id"], []).append(anchor)
     return found
 
@@ -135,19 +140,6 @@ def _change(parts: list[dict]) -> str:
     if types <= {"moved from", "moved to"}:
         return "move"
     return parts[0]["type"]
-
-
-def card_text(anchors: list[dict], change_id: str) -> tuple[str, str]:
-    """The label and excerpt Heretto's editor gives a suggestion's card. A
-    replacement's card is for its insertion."""
-    parts = _suggestions(anchors).get(change_id)
-    if not parts:
-        raise ContentError(f"No suggestion with id {change_id!r}")
-    part = next((p for p in parts if p["type"] in ("insertion", "moved to")), parts[0])
-    excerpt = part["text"]
-    if part.get("attribute"):
-        excerpt = f"{part.get('element') or ''} @{part['attribute']}".strip()
-    return CARD_LABELS[part["type"]], excerpt
 
 
 def _thread(change_id: str, parts: list[dict], card: dict | None) -> dict:

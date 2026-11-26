@@ -345,9 +345,13 @@ class TrackingMutator:
         self.plain = plain or PlainMutator()
         self.id = str(uuid.uuid4())
         self.removed_ids: set[str] = set()
+        # Our own changes this transaction added to or joined, so an edit
+        # merged into an existing change can say which one it went into.
+        self.touched: set[str] = set()
 
     def new_transaction(self) -> str:
         self.id = str(uuid.uuid4())
+        self.touched = set()
         return self.id
 
     # Helpers
@@ -369,6 +373,7 @@ class TrackingMutator:
 
     def _touch(self, rng: Range) -> None:
         """Refresh the timestamp on one of our own changes."""
+        self.touched.add(rng.id)
         self.plain.update_value(
             rng.start, f"{rng.id}:{rng.kind}:{rng.user}:{self.clock()}"
         )
@@ -419,17 +424,20 @@ class TrackingMutator:
                 if isinstance(node, Text) and isinstance(before, Text):
                     self.plain.insert_text(node, 0, before.value)
                     self.plain.remove_node(before)
+                self.touched.add(rng.id)
                 return rng.id
         elif following is not None and is_start(following):
             rng = as_range(following)
             if rng and self._joinable(rng, kind):
                 self.plain.move_node(following, node.parent, node)
+                self.touched.add(rng.id)
                 return rng.id
         parent = node.parent
         self.plain.insert_node(
             parent, _start_pi(self.id, self.user, kind, self.clock()), node
         )
         self.plain.insert_node(parent, _end_pi(self.id), node.next)
+        self.touched.add(self.id)
         return self.id
 
     def _joinable(self, rng: Range, kind: str) -> bool:
@@ -511,6 +519,7 @@ class TrackingMutator:
             rng = as_range(following) if following is not None else None
             if rng and rng.kind == "ct-del" and self._mine(rng.user):
                 self.plain.move_node(node, following.parent, following.next)
+                self.touched.add(rng.id)
                 return
         self._wrap(node, "ct-del")
 
@@ -591,6 +600,7 @@ class TrackingMutator:
             and joined.kind == "ct-del"
             and self._mine(joined.user)
         ):
+            self.touched.add(joined.id)
             removed = following.next
             if isinstance(removed, Text):
                 self.plain.insert_text(removed, 0, node.value[offset:])

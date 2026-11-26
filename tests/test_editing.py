@@ -7,7 +7,15 @@ import pytest
 
 from heretto_ccms_mcp.content import ContentError
 from heretto_ccms_mcp.docmodel import DocSession, StaleHandle
-from heretto_ccms_mcp.editing import Scope, ScopeError, Target, apply_operations
+from heretto_ccms_mcp.editing import (
+    Scope,
+    ScopeError,
+    Target,
+    apply_operations,
+    card_text,
+    own_changes,
+    relabel_changes,
+)
 from heretto_ccms_mcp.xmltree import serialize
 
 ME = "agent@example.com"
@@ -912,3 +920,158 @@ def test_edits_cant_nest_the_document_too_deeply():
     }
     with pytest.raises(ContentError, match="nested too deeply"):
         run([insert], "e1", doc=doc)
+
+
+# Merged suggestions and Review panel card text
+
+
+def test_an_edit_merged_into_a_suggestion_reports_its_id():
+    out, results, _ = run(
+        [
+            {"op": "insert_text", "target": "e7", "text": "about ", "after": "for "},
+            {
+                "op": "insert_text",
+                "target": "e7",
+                "text": "roughly ",
+                "after": "about ",
+            },
+        ],
+        "e7",
+        track=True,
+    )
+    assert "for <?ins?>about roughly <?end?>three" in short(out)
+    [first], [second] = (r["suggestion_ids"] for r in results)
+    assert first == second
+
+
+def test_a_deletion_joined_to_ours_reports_its_id():
+    out, results, _ = run(
+        [
+            {"op": "remove_text", "target": "e12", "text": "again"},
+            {"op": "remove_text", "target": "e12", "text": "CAL "},
+        ],
+        "e12",
+        track=True,
+    )
+    assert "Press <?del?>CAL again<?end?>." in short(out)
+    assert results[0]["suggestion_ids"] == results[1]["suggestion_ids"] != []
+
+
+def _card(out: str, change_id: str) -> tuple[str, str]:
+    return card_text(DocSession(out.encode()).doc.root, change_id)
+
+
+def test_card_text_is_what_the_editor_writes():
+    out, results, _ = run(
+        [
+            {
+                "op": "replace_text",
+                "target": "e7",
+                "find": "three",
+                "replace_with": "five",
+            },
+            {"op": "remove_element", "target": "e11"},
+            {
+                "op": "insert_element",
+                "target": "e9",
+                "position": "after",
+                "xml": "<step><cmd>Press <uicontrol>OK</uicontrol><b/></cmd></step>",
+            },
+            {
+                "op": "set_attribute",
+                "target": "e9",
+                "name": "importance",
+                "value": "required",
+            },
+        ],
+        "e1",
+        track=True,
+    )
+    replaced, removed, inserted, attribute = (r["suggestion_ids"][0] for r in results)
+    # A replacement's card is for its insertion.
+    assert _card(out, replaced) == ("Add:", "five")
+    assert _card(out, removed) == (
+        "Delete:",
+        "<step><cmd>Press CAL again.</cmd></step>",
+    )
+    # Elements entered and left are shown as tags; an empty one as <name>.
+    assert _card(out, inserted) == (
+        "Add:",
+        "<step><cmd>Press <uicontrol>OK</uicontrol><b></cmd></step>",
+    )
+    assert _card(out, attribute) == (
+        "Change Attribute:",
+        "[att-name='importance',prev-value='optional']",
+    )
+    out, results, _ = run(
+        [{"op": "move_element", "target": "e6", "to": "e5", "position": "last_child"}],
+        "e1",
+        track=True,
+    )
+    assert _card(out, results[0]["suggestion_ids"][0]) == (
+        "Change Placeholder",
+        "<step><cmd>Press <uicontrol>CAL</uicontrol> for three seconds.</cmd></step>",
+    )
+    with pytest.raises(ContentError, match="No suggestion"):
+        _card(out, OTHER)
+
+
+def test_a_split_card_names_the_element_split():
+    split = (
+        f"<p>One<?ezd-review-start {OTHER}:ct-split:{PAT}:1?></p>"
+        f"<p><?ezd-review-end {OTHER}?>two</p>"
+    )
+    doc = f"<body>{split}</body>"
+    assert _card(doc, OTHER) == ("Split p", "</p><p>")
+
+
+def test_own_changes_tell_new_and_changed_suggestions():
+    session = DocSession(TASK)
+    edited, results = apply_operations(
+        session,
+        scope("e7"),
+        [
+            {
+                "op": "replace_text",
+                "target": "e7",
+                "find": "three",
+                "replace_with": "five",
+            }
+        ],
+        track=True,
+        account=ME,
+    )
+    [change_id] = results[0]["suggestion_ids"]
+    assert own_changes(session.doc.root, ME) == {}
+    found = own_changes(edited.doc.root, ME)
+    assert list(found) == [change_id]
+    assert own_changes(edited.doc.root, PAT) == {}
+    again, _ = apply_operations(
+        edited,
+        scope("e7"),
+        [{"op": "insert_text", "target": "e7", "text": " or six", "after": "five"}],
+        track=True,
+        account=ME,
+    )
+    assert own_changes(again.doc.root, ME)[change_id] != found[change_id]
+
+
+def test_relabel_changes_renames_each():
+    out, results, edited = run(
+        [
+            {
+                "op": "replace_text",
+                "target": "e7",
+                "find": "three",
+                "replace_with": "five",
+            },
+            {"op": "remove_element", "target": "e11"},
+        ],
+        "e1",
+        track=True,
+    )
+    a, b = (r["suggestion_ids"][0] for r in results)
+    new_a, new_b = "11111111-1111-4111-8111-111111111111", OTHER
+    renamed = serialize(relabel_changes(edited, {a: new_a, b: new_b}).doc)
+    assert a not in renamed and b not in renamed
+    assert renamed == out.replace(a, new_a).replace(b, new_b)

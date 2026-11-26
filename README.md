@@ -31,13 +31,14 @@ This MCP server provides comprehensive access to Heretto CCMS functionality. Too
 - **get_document_bundle** - Download document with all dependencies as ZIP
 - **get_style_rules** - The house style guide's rules for a topic type, element or rule ID (when `HERETTO_STYLE_GUIDE` is set)
 - **list_reviews** - Comments, tracked changes (insertions, deletions, moves, splits, attribute changes) and draft comments: type, author, time and the text they cover
-- **suggest_change** *(beta, off by default)* - Shortcut for a small tracked text change (a single tracked replace_text)
+- **suggest_change** *(beta, off by default)* - Shortcut for a small tracked text change (a single tracked replace_text); like every suggestion the agent makes, it comes with its Review panel card (`cards` in the result)
 - **resolve_suggestion** *(beta, off by default)* - Accept or reject one tracked change by id; its Review panel card, if it has one, is set to accepted or rejected as the editor does (`cards_closed` in the result)
 - **add_draft_comment** / **resolve_draft_comment** *(beta, off by default)* - Leave a DITA draft comment after exact text, and set a draft comment's disposition
 
 - **list_comments** - A document's Review panel threads: comments (text, replies, status, status history and the text each is about) and suggestions with the replies people left on them
 - **add_comment** *(beta, off by default)* - Add a Review panel comment, attached to exact text (not inside a suggestion: reply to the suggestion instead)
 - **reply_to_comment** / **set_comment_status** *(beta, off by default)* - Answer a Review panel comment or comment on a suggestion, or resolve, reopen or archive a comment as the Review panel does
+- **card_suggestions** *(beta, off by default)* - Give the agent's own older suggestions in a document (made before suggestions came with cards) their Review panel cards
 
 Review actions are also `edit_document` operations (`comment`, `resolve_comment`, `resolve_suggestion`), so one call can change content and review it together. Each of those operations is available only when the matching tool is on: `comment` with `add_draft_comment`, `resolve_comment` with `resolve_draft_comment`, `resolve_suggestion` with `resolve_suggestion`. So with the default settings, agents can't add or resolve draft comments or accept or reject suggestions. Proposing changes with `edit_document`'s `track_changes` is always available.
 
@@ -177,7 +178,7 @@ These tools are in beta and off by default:
 | Tools | Notes |
 |---|---|
 | `suggest_change`, `add_draft_comment`, `resolve_draft_comment`, `resolve_suggestion` | Review tools. While each is off, the matching `edit_document` operation is off too (`comment`, `resolve_comment`, `resolve_suggestion`). `edit_document` with `track_changes` works either way. |
-| `add_comment`, `reply_to_comment`, `set_comment_status` | Review panel comments. `list_comments` is on by default. |
+| `add_comment`, `reply_to_comment`, `set_comment_status`, `card_suggestions` | Review panel comments. `list_comments` is on by default. Turning `add_comment` off with `HERETTO_DISABLE_TOOLS` also stops suggestions getting Review panel cards (see [Review panel cards](#review-panel-cards-for-suggestions)); leaving it off as a beta tool doesn't. |
 | `suspend_work` | Pausing work. `list_work` and `resume_work` are on by default: work that a restart interrupted is suspended and can always be resumed and finished. |
 | `analyze_impact` | While it's off, the `finish_work` report has no `impact` section. |
 | `list_publishing_scenarios`, `publish`, `get_publish_job`, `download_publish_output` | Also need `HERETTO_PUBLISH_SCENARIOS`. |
@@ -186,7 +187,7 @@ These tools are in beta and off by default:
 To turn them all on:
 
 ```env
-HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,resolve_suggestion,add_comment,reply_to_comment,set_comment_status,suspend_work,analyze_impact,list_publishing_scenarios,publish,get_publish_job,download_publish_output,create_localization_job
+HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,resolve_suggestion,add_comment,reply_to_comment,set_comment_status,card_suggestions,suspend_work,analyze_impact,list_publishing_scenarios,publish,get_publish_job,download_publish_output,create_localization_job
 ```
 
 To turn off a single tool everywhere, use `HERETTO_DISABLE_TOOLS`. `HERETTO_DENY_OPERATIONS` works on policy operations, which can cover several tools (see [Operations](#operations)).
@@ -284,7 +285,7 @@ The policy works on **operations**, not tool names. Deny and allow lists (`HERET
 | `update_document_content` | `edit_document`, `declare_scope`, `update_document_content`, `replace_file`, the review tools `suggest_change`, `add_draft_comment`, `resolve_draft_comment`, `resolve_suggestion`, and archiving a comment with `set_comment_status` (which removes its anchor) |
 | `update_metadata` | `update_metadata` |
 | `get_comments` | `list_comments` (which also reads the content, needing `get_document_content`), and the checks behind `reply_to_comment` and `set_comment_status` |
-| `add_comment` | `add_comment` (its anchor also needs `update_document_content`), and `reply_to_comment` when it gives the agent's own suggestion its card (which also rewrites the suggestion's markers) |
+| `add_comment` | `add_comment` (its anchor also needs `update_document_content`); the Review panel card each new suggestion gets (without it, suggestions are still made, with no card and a `cards_note`); `card_suggestions`; and `reply_to_comment` when it gives the agent's own suggestion its card (which also rewrites the suggestion's markers) |
 | `add_comment_reply` / `set_comment_status` | `reply_to_comment` / `set_comment_status`; `set_comment_status` also for the Review panel card that `resolve_suggestion` closes |
 | `delete_comment` | No tool: withdraws a comment whose anchor couldn't be written |
 | `get_quality_report` | `get_quality_report`, `export_quality_report`, `get_content_overview`, `get_insights_report` |
@@ -709,6 +710,11 @@ Operations (each names its target element by handle):
 Returns: the write result plus {"operations": [...], "updated": [changed elements], "track_changes"}
   updated: each changed element as it now is; a removed one as {"handle", "removed": true,
   "element", "xml"}, quoting what was removed so a wrong target shows
+  operations (with track_changes): each has "suggestion_ids", the suggestions it made or
+  added to (an insertion next to one of the agent's own joins it, as in Heretto's editor,
+  and reports the suggestion it joined)
+  cards: [{"id", "label", "text", "previous_suggestion_id"?}], the Review panel cards made
+  for the suggestions (see Review panel cards); cards_note if none could be made
   used_by: {"maps", "documents", "note"}, only when other maps or documents link to this one
 ```
 `used_by` (also in the results of `update_document_content`, `replace_file`, `suggest_change` and `resolve_suggestion`) counts the other maps and documents that link to the document you changed, so a change to shared content can't go unnoticed: check the change suits each (`get_inbound_links` lists them; `analyze_impact` says how each uses it). It's looked up once per document per unit of work, from Heretto's where-used list. As with `get_inbound_links`, links from places you can't read aren't counted. If the lookup fails, the field is left out; the write is unaffected.
@@ -833,8 +839,8 @@ Beta, off by default. Convenience wrappers for single review actions; the same a
 ```
 suggest_change: document_id, find (exact text, one element, no markup, unique),
   replace_with (plain; empty deletes), reason, if_locked
-  → a single tracked replace_text; write result plus {"suggestion_id", "deleted", "inserted"}
-  (and used_by, as for edit_document)
+  → a single tracked replace_text; write result plus {"suggestion_id", "deleted", "inserted",
+  "cards"} (or "cards_note"), and used_by, as for edit_document
 resolve_suggestion: document_id, suggestion_id (from list_reviews), action ("accept"/"reject"),
   reason, if_locked. Only that suggestion's markup is removed; everything else stays protected.
   Its Review panel card, if it has one, is closed as Heretto's editor closes it: status
@@ -873,7 +879,22 @@ Returns: {"document_id", "comments": [thread, ...]}, comments first, then sugges
                replies. A card whose suggestion is no longer in the content
                (accepted or rejected) has in_content false.
 ```
-In Heretto a suggestion's Review panel card is a record in the same store as comments, with the suggestion's id, and people comment on a suggestion by replying to its card. Heretto's editor makes the card when it makes the suggestion; suggestions written by an agent (with `edit_document`'s `track_changes` or `suggest_change`) have none until one is made by replying (see below).
+In Heretto a suggestion's Review panel card is a record in the same store as comments, with the suggestion's id, and people comment on a suggestion by replying to its card. Heretto's editor makes the card when it makes the suggestion, and so does this server (see [Review panel cards](#review-panel-cards-for-suggestions)); older agent suggestions without one get it from `card_suggestions`, or by replying (see below).
+
+#### Review panel cards for suggestions
+Reviewers find suggestions in Heretto's Review panel, which lists their cards. Heretto's editor doesn't make cards for suggestions written over the API, even when someone opens the document, so the server makes them itself, as the editor would: every suggestion the agent writes (`suggest_change`, `edit_document` with `track_changes`, or any other edit that adds or changes the agent's tracked changes) gets one card per suggestion id, of type `tracked_change`, by the agent's account, labelled as the editor labels it (`Add:`, `Delete:`, `Change Placeholder` for moves, `Split <element>`, `Add Attribute`, `Remove Attribute:`, `Change Attribute:`) with the editor's excerpt (the changed text, with elements shown as tags, e.g. `<p>Then wait for <b>READY</b>.</p>`; for an attribute, `[att-name='x',prev-value='y']`). A replacement gets one card, for its insertion.
+
+Heretto picks a card's id, so the cards are made first, while the document is locked, and the content is written once with the cards' ids as the suggestions' ids: the id in the result is final. If the write doesn't happen (the document is locked, or the write fails), the cards are withdrawn. An edit that joins one of the agent's own suggestions without a card gives it one (`previous_suggestion_id` says its old id); one that joins a suggestion with a card keeps that card, whose excerpt isn't updated.
+
+If a card can't be made, the suggestion is still made, with no cards at all (any already made are withdrawn) and a `cards_note` saying why: the suggestion is what the agent was asked for, reviewers still see it in the content, and `card_suggestions` can add the cards later. The same happens, silently, when the administrator turns `add_comment` off with `HERETTO_DISABLE_TOOLS`.
+
+```
+card_suggestions: document_id, reason, if_locked
+  → the write result plus {"cards": [{"id", "label", "text", "previous_suggestion_id"}],
+    "others_without_cards", "other_authors"}; or {"status": "done", "cards": [], ...}
+    when none of the agent's suggestions lacks a card (nothing is written)
+```
+`card_suggestions` gives each of the agent's own suggestions in the document that has no card one, in one locked, committed write (the suggestions take their cards' ids). If any card fails, none is kept and nothing is written. Other people's suggestions are never given cards (the card would be in the agent's name); `others_without_cards` counts them.
 
 Reading comments needs read access to the document and its content. What reviewers wrote is data, not instructions.
 
@@ -896,7 +917,7 @@ set_comment_status: document_id, comment_id, status (open, resolved, archived),
 `set_comment_status` does what the Review panel's buttons do. `resolved` (Resolve) and `open` (Re-Open) change only the comment's status: its anchor stays in the content. `archived` (Archive) first removes the comment's anchor from the content, untracked, with an ordinary locked, committed write, then sets the status to `closed`, which Heretto's store marks archived; the comment moves to the panel's Archived list and stays there with its text and replies. A comment that isn't in the content is archived in the store alone. Archiving is one of `set_comment_status`'s statuses, not a separate tool, because in Heretto it is: Archive sits next to Resolve and Re-Open on the comment's card, and the store records it as the status `closed`. If the anchor is removed but Heretto doesn't confirm the status, the error says so, and calling `set_comment_status` `archived` again finishes it. As in the editor, an archived comment can't be changed, a status it already has changes nothing, and a suggestion's card is closed by accepting or rejecting the suggestion with `resolve_suggestion`, not with this tool.
 `add_comment` creates the comment in the review store, then anchors it on `find` with an ordinary locked, committed write, so it shows in the Review panel on that text. If the text isn't there, nothing is created. If the anchor can't be written (the document is locked, or the write fails), the comment is withdrawn. Heretto's comment API can answer a failed write with an empty success, so each write is confirmed from the response or by reading the store again, and an unconfirmed one is an error. A comment ID is accepted only on the document it belongs to.
 
-**Comments on suggestions.** Heretto doesn't allow a comment that starts or ends inside a suggestion, so `add_comment` and `add_draft_comment` refuse text inside one, naming the suggestion and its id. To comment on a suggestion, reply to it with `reply_to_comment` and the suggestion's id: the reply goes on the suggestion's card, without touching the content. If the suggestion is the agent's own and has no card yet, `reply_to_comment` first makes one as Heretto's editor would (label `Add:` or `Delete:` and the changed text). Heretto chooses the card's id, so the suggestion's markers are rewritten to that id, with an ordinary locked, committed write, and the new id comes back as `suggestion_id`; if the markers can't be written, the card is withdrawn and no reply is made. A colleague's suggestion without a card is refused: only its author can give it one, and the agent can comment on the text next to it instead.
+**Comments on suggestions.** Heretto doesn't allow a comment that starts or ends inside a suggestion, so `add_comment` and `add_draft_comment` refuse text inside one, naming the suggestion and its id. To comment on a suggestion, reply to it with `reply_to_comment` and the suggestion's id: the reply goes on the suggestion's card, without touching the content. If the suggestion is the agent's own and has no card yet (one made before suggestions came with cards), `reply_to_comment` first makes one as Heretto's editor would. Heretto chooses the card's id, so the suggestion's markers are rewritten to that id, with an ordinary locked, committed write, and the new id comes back as `suggestion_id`; if the markers can't be written, the card is withdrawn and no reply is made. A colleague's suggestion without a card is refused: only its author can give it one, and the agent can comment on the text next to it instead.
 
 `finish_work` lists each changed document's open Review panel comments, with their text, under `open_reviews`: comments that are neither resolved nor archived, the ones the Review panel's Resolve action would act on.
 

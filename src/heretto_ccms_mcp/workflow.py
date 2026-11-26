@@ -30,7 +30,6 @@ from .comments import (
     ARCHIVED,
     CARD,
     STATUS_CHOICES,
-    card_text,
     open_comments,
     read_threads,
 )
@@ -53,7 +52,10 @@ from .editing import (
     add_draft_comment,
     anchor_comment,
     apply_operations,
+    card_text,
+    own_changes,
     relabel_change,
+    relabel_changes,
     set_disposition,
     suggest,
     unanchor_comment,
@@ -301,6 +303,22 @@ def _baseline(work: dict) -> dict:
     return {d: known.get(d) for d in work.get("documents_changed") or []}
 
 
+def _renamed(detail: Any, cards: list[dict]) -> Any:
+    """``detail`` with each suggestion ID that took a card's ID replaced by it."""
+    ids = {c["change_id"]: c["id"] for c in cards}
+
+    def rename(value):
+        if isinstance(value, str):
+            return ids.get(value, value)
+        if isinstance(value, list):
+            return [rename(v) for v in value]
+        if isinstance(value, dict):
+            return {k: rename(v) for k, v in value.items()}
+        return value
+
+    return rename(detail)
+
+
 def _flat_metadata(info: dict) -> dict[str, str]:
     metas = (info.get("metadata") or {}).get("meta") or []
     if isinstance(metas, dict):
@@ -354,6 +372,10 @@ class WorkManager:
         # active unit of work: looked up once per document (None: no others,
         # or the lookup failed).
         self._used_by: dict[str, Optional[dict]] = {}
+        # Whether suggestions get Review panel cards as they're made, as
+        # Heretto's editor gives them. The server turns this off when the
+        # administrator turns add_comment off (HERETTO_DISABLE_TOOLS).
+        self.suggestion_cards = True
 
     @property
     def account(self) -> str:
@@ -1250,9 +1272,19 @@ class WorkManager:
         make: Callable[[DocSession], tuple[DocSession, dict]],
         removable: frozenset = frozenset(),
         action: str = "edit",
+        cards: Optional[str] = "new",
     ) -> dict:
         """Edit the document as it is once locked, write it, and keep its
-        session (and handles) in step with what Heretto stored."""
+        session (and handles) in step with what Heretto stored.
+
+        ``cards``: which of this agent's suggestions get a Review panel card
+        before the write, as Heretto's editor gives one when it makes a
+        suggestion. "new": those this edit makes or changes (the default, so
+        every path that writes tracked changes gives them cards); "all": every
+        one of ours without a card (card_suggestions); None: none. The store
+        picks a card's ID, so the cards are made first and the content is
+        written with their IDs as the suggestions' IDs: one write, and the IDs
+        never change afterwards. Cards are withdrawn if the write fails."""
         self._require_work()
         edited: dict = {}
 
@@ -1266,11 +1298,29 @@ class WorkManager:
             # make hook reports which IDs, so the anchor check allows them.
             allowed = removable | frozenset(detail.pop("removable", ()))
             new = serialize(changed.doc).encode("utf-8")
+            if new != session.stored:
+                check_well_formed(new)
+                check_anchors(session.stored, new, self.account, allowed)
+                check_draft_comments(session.stored, new, self.account)
+            if cards:
+                made, note = await self._make_cards(
+                    document_id, session, changed, every=cards == "all"
+                )
+                if made:
+                    edited["cards"] = [c["id"] for c in made]
+                    changed = relabel_changes(
+                        changed, {c["change_id"]: c["id"] for c in made}
+                    )
+                    new = serialize(changed.doc).encode("utf-8")
+                    check_anchors(session.stored, new, self.account, allowed)
+                    detail = _renamed(detail, made)
+                    for card in made:
+                        del card["change_id"]
+                    detail["cards"] = made
+                if note:
+                    detail["cards_note"] = note
             if new == session.stored:
                 raise ContentError("These changes leave the document as it was")
-            check_well_formed(new)
-            check_anchors(session.stored, new, self.account, allowed)
-            check_draft_comments(session.stored, new, self.account)
             changed.stored = new
             edited.update(content=new, session=changed, detail=detail)
 
@@ -1290,10 +1340,172 @@ class WorkManager:
                 logger.warning(f"Could not re-read {document_id} after writing")
                 self.sessions.drop(document_id)
 
-        result = await self._write(
-            document_id, reason, if_locked, write, kind, verify=prepare, action=action
-        )
+        try:
+            result = await self._write(
+                document_id,
+                reason,
+                if_locked,
+                write,
+                kind,
+                verify=prepare,
+                action=action,
+            )
+        except BaseException:
+            for card_id in edited.get("cards", ()):
+                await self._withdraw_comment(document_id, card_id, unless_anchored=True)
+            raise
+        if result.get("status") not in ("committed", "staged"):
+            for card_id in edited.get("cards", ()):
+                await self._withdraw_comment(document_id, card_id)
+            return result
+        if edited.get("cards"):
+            self._audit(
+                "comment",
+                action="cards",
+                document_id=document_id,
+                cards=edited["cards"],
+                reason=reason,
+            )
         return {**result, **edited.get("detail", {})}
+
+    async def _make_cards(
+        self, document_id: str, stored: DocSession, changed: DocSession, every: bool
+    ) -> tuple[list[dict], Optional[str]]:
+        """Make a Review panel card, as Heretto's editor makes one, for each of
+        this agent's suggestions in ``changed`` that needs one: new or changed
+        since ``stored`` (or, with ``every``, any) and with no record in the
+        store. Returns the cards (``change_id`` is the suggestion's ID before
+        it takes the card's) and a note if none could be made.
+
+        All or nothing: if one card fails, those already made are withdrawn.
+        Unless ``every`` (where cards are the point), a failure only leaves
+        the suggestion without cards, with a note: the suggestion is what the
+        agent was asked for, card_suggestions can give it a card later, and
+        Heretto's editor still shows it in the content."""
+        if not self.suggestion_cards and not every:
+            return [], None
+        before = own_changes(stored.doc.root, self.account)
+        after = own_changes(changed.doc.root, self.account)
+        wanted = [i for i, text in after.items() if every or before.get(i) != text]
+        if not wanted:
+            return [], None
+        made: list[dict] = []
+        try:
+            have = {r["id"] for r in await self.client.get_comments(document_id)}
+            for change_id in (i for i in wanted if i not in have):
+                label, excerpt = card_text(changed.doc.root, change_id)
+                record = await self.client.add_comment(
+                    document_id, label, excerpt, record_type=CARD
+                )
+                made.append(
+                    {
+                        "id": record["id"],
+                        "change_id": change_id,
+                        "label": label,
+                        "text": excerpt,
+                        **(
+                            {"previous_suggestion_id": change_id}
+                            if change_id in before
+                            else {}
+                        ),
+                    }
+                )
+                if record["type"] != CARD:
+                    raise ContentError(
+                        "Heretto didn't record the card as a suggestion's"
+                    )
+        except CredentialsRefused:
+            raise
+        except Exception as e:  # noqa: BLE001 - all or nothing, then decided below
+            left = []
+            for card in made:
+                try:
+                    await self.client.delete_comment(document_id, card["id"])
+                except CredentialsRefused:
+                    raise
+                except Exception:  # noqa: BLE001 - reported
+                    logger.exception(f"Couldn't withdraw card {card['id']}")
+                    left.append(card["id"])
+            if every:
+                raise
+            note = (
+                "No Review panel card was made for the suggestions here, so "
+                "reviewers see them in the content but not in the Review panel"
+            )
+            if isinstance(e, PolicyDenied):
+                note += f": making cards isn't allowed here ({e})"
+            else:
+                note += f" ({e}). card_suggestions can add them later"
+            if left:
+                note += (
+                    "; these cards couldn't be withdrawn and show as Not in "
+                    f"content: {', '.join(left)}"
+                )
+            return [], note
+        return made, None
+
+    @_serialized
+    async def card_suggestions(
+        self, document_id: str, reason: str, if_locked: Optional[str] = None
+    ) -> dict:
+        """Give each of this agent's suggestions in a document that has no
+        Review panel card one, as Heretto's editor makes it, in one committed
+        write (the suggestions take their cards' IDs). Other people's
+        suggestions are never given cards: a card is its suggestion's thread,
+        and the store would show it as ours."""
+        self._require_work()
+        reason = _require_reason(reason)
+        content = await self.client.get_document_content(document_id)
+        records = await self.client.get_comments(document_id)
+        have = {r["id"] for r in records}
+        anchors = [
+            a
+            for a in reviews(content)
+            if a["type"] != "comment" and a["id"] not in have
+        ]
+        mine = list(dict.fromkeys(a["id"] for a in anchors if self._by_me(a)))
+        others = sorted(
+            {a["author"] or "unknown" for a in anchors if not self._by_me(a)}
+        )
+        skipped = {
+            "others_without_cards": len(
+                {a["id"] for a in anchors if not self._by_me(a)}
+            ),
+            **({"other_authors": others} if others else {}),
+        }
+        if not mine:
+            return {
+                "status": "done",
+                "document_id": document_id,
+                "cards": [],
+                **skipped,
+                "note": "None of this agent's suggestions here is without a card",
+            }
+        await self._document(document_id, "comment")
+        result = await self._edit_tree(
+            document_id,
+            reason,
+            if_locked,
+            "comment",
+            lambda session: (session.copy(), {}),
+            action="comment",
+            cards="all",
+        )
+        if result.get("status") in ("committed", "staged"):
+            self._audit(
+                "comment",
+                action="card_suggestions",
+                document_id=document_id,
+                cards=[
+                    {"id": c["id"], "previous": c.get("previous_suggestion_id")}
+                    for c in result.get("cards", [])
+                ],
+                reason=reason,
+            )
+        return {**result, **skipped}
+
+    def _by_me(self, anchor: dict) -> bool:
+        return (anchor.get("author") or "").casefold() == self.account.casefold()
 
     @_serialized
     async def suggest_change(
@@ -1615,7 +1827,9 @@ class WorkManager:
                 "to reply to, and only its author can give it one. Comment on "
                 "text next to it with add_comment, saying which suggestion you mean"
             )
-        label, excerpt = card_text(anchors, change_id)
+        label, excerpt = card_text(
+            (await self.documents.session(document_id)).doc.root, change_id
+        )
         await self._document(document_id, "comment")
         record = await self.client.add_comment(
             document_id, label, excerpt, record_type=CARD
@@ -1634,6 +1848,7 @@ class WorkManager:
                     {"suggestion_id": card_id, "previous_suggestion_id": change_id},
                 ),
                 action="comment",
+                cards=None,
             )
         except BaseException:
             await self._withdraw_comment(document_id, card_id, unless_anchored=True)

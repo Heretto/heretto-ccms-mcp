@@ -820,8 +820,13 @@ def apply_operations(
             result["handle"] = new_element.handle
         result.update(detail)
         if track and op["op"] not in REVIEW_OPS:
+            # New changes, and our own existing ones the edit joined (adjacent
+            # changes of a kind merge, as in the editor).
+            touched = editor.mutator.touched
             result["suggestion_ids"] = [
-                i for i in change_ids(edited.doc.root) if i not in before
+                i
+                for i in change_ids(edited.doc.root)
+                if i not in before or i in touched
             ]
             points = {p.id for p in points_inside(edited.doc.root)}
             if points & set(result["suggestion_ids"]):
@@ -925,7 +930,8 @@ def suggest(
         if isinstance(element, Element):
             merge_text(element)
     edited._assign()
-    ids = [i for i in change_ids(edited.doc.root) if i not in before]
+    touched = editor.mutator.touched
+    ids = [i for i in change_ids(edited.doc.root) if i not in before or i in touched]
     return edited, {
         "suggestion_id": ids[0] if ids else None,
         "deleted": removed,
@@ -1021,6 +1027,143 @@ def relabel_change(session: DocSession, change_id: str, new_id: str) -> DocSessi
         raise ContentError(f"No suggestion with id {change_id!r}")
     edited._assign()
     return edited
+
+
+def relabel_changes(session: DocSession, new_ids: dict[str, str]) -> DocSession:
+    """relabel_change for several changes at once (old ID -> new ID)."""
+    edited = session
+    for change_id, new_id in new_ids.items():
+        edited = relabel_change(edited, change_id, new_id)
+    return edited
+
+
+# A suggestion's Review panel card, as Heretto's editor writes it
+# (SurroundingReviewMarkup / PointReviewMarkup.getTrackedChangeLabel and
+# getChangeAsFriendlyText; TrackedChangeMutationEvent's default label).
+CARD_LABELS = {
+    "ct-ins": "Add:",
+    "ct-del": "Delete:",
+    "ct-move-from": "Change Placeholder",
+    "ct-move-to": "Change Placeholder",
+    "ct-att-ins": "Add Attribute",
+    "ct-att-del": "Remove Attribute:",
+    "ct-att-update": "Change Attribute:",
+}
+# ReviewParam's order, by which the editor lists an attribute change's values.
+_PARAM_ORDER = ("att-name", "att-value", "prev-value")
+
+
+def _node_name(node: Node) -> str:
+    if isinstance(node, Element):
+        return node.name
+    if isinstance(node, PI):
+        return node.target
+    return "#comment"
+
+
+def _friendly_text(start: PI, change_id: str) -> str:
+    """The editor's excerpt of a range: its text, with each element it enters
+    shown as <name> and each it leaves as </name> (an empty element is just
+    <name>), walking forward from the start marker to the end marker."""
+    out: list[str] = []
+    last: list[Optional[Node]] = [None]
+
+    def enter(node: Node) -> None:
+        if isinstance(node, (Text, CData)):
+            out.append(node.value)
+        else:
+            out.append(f"<{_node_name(node)}>")
+        last[0] = node
+
+    def leave(node: Node) -> None:
+        if not isinstance(node, (Text, CData)) and last[0] is not node:
+            out.append(f"</{_node_name(node)}>")
+
+    def visit(node: Node) -> bool:
+        if is_end(node) and node.data.strip() == change_id:
+            return True
+        enter(node)
+        if isinstance(node, Element):
+            for child in list(node.children):
+                if visit(child):
+                    return True
+        leave(node)
+        return False
+
+    current: Node = start
+    while True:
+        following = current.next
+        while following is None:
+            current = current.parent
+            if current is None:
+                return "".join(out)
+            leave(current)
+            following = current.next
+        if visit(following):
+            return "".join(out)
+        current = following
+
+
+def _ancestors(node: Node) -> list[Node]:
+    found = []
+    parent = node.parent
+    while parent is not None:
+        found.append(parent)
+        parent = parent.parent
+    return found[::-1]
+
+
+def own_changes(root: Element, account: str) -> dict[str, tuple]:
+    """``account``'s tracked changes under ``root``, by ID, each with what it
+    covers, so an edit's new and changed suggestions can be told apart."""
+    found: dict[str, list] = {}
+    for node in iter_tree(root):
+        rng, point = as_range(node), as_point(node)
+        change = rng or point
+        if change is None or change.kind == "comment":
+            continue
+        if change.user.casefold() != account.casefold():
+            continue
+        what = (
+            _friendly_text(rng.start, rng.id)
+            if rng is not None
+            else tuple(sorted(point.params.items()))
+        )
+        found.setdefault(change.id, []).append((change.kind, what))
+    return {i: tuple(parts) for i, parts in found.items()}
+
+
+def card_text(root: Element, change_id: str) -> tuple[str, str]:
+    """The label and excerpt Heretto's editor gives a suggestion's Review
+    panel card. A replacement's card is for its insertion."""
+    ranges, point = [], None
+    for node in iter_tree(root):
+        rng = as_range(node)
+        if rng is not None and rng.id == change_id and rng.kind != "comment":
+            ranges.append(rng)
+        found = as_point(node)
+        if found is not None and found.id == change_id:
+            point = found
+    if point is not None:
+        order = {name: n for n, name in enumerate(_PARAM_ORDER)}
+        params = sorted(
+            point.params.items(), key=lambda kv: order.get(kv[0], len(order))
+        )
+        values = ",".join(f"{k}='{v}'" for k, v in params)
+        return CARD_LABELS.get(point.kind, "Change Placeholder"), f"[{values}]"
+    if not ranges:
+        raise ContentError(f"No suggestion with id {change_id!r}")
+    rng = next((r for r in ranges if r.kind in ("ct-ins", "ct-move-to")), ranges[0])
+    label = CARD_LABELS.get(rng.kind, "Change Placeholder")
+    if rng.kind == "ct-split":
+        label = f"Split {_node_name(rng.start.parent)}"
+        end = rng.end
+        if end is not None:
+            for mine, theirs in zip(_ancestors(rng.start), _ancestors(end)):
+                if mine is not theirs:
+                    label = f"Split {_node_name(mine)}"
+                    break
+    return label, _friendly_text(rng.start, change_id)
 
 
 def set_disposition(

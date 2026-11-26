@@ -116,6 +116,7 @@ TOOL_OPERATIONS = {
     "resolve_suggestion": "update_document_content",
     "list_comments": "get_comments",
     "reply_to_comment": "add_comment_reply",
+    "card_suggestions": "add_comment",
     "export_quality_report": "get_quality_report",
     "get_content_overview": "get_quality_report",
     "get_insights_report": "get_quality_report",
@@ -200,6 +201,7 @@ BETA_TOOLS: set[str] = {
     "add_comment",
     "reply_to_comment",
     "set_comment_status",
+    "card_suggestions",
     "create_localization_job",
     *PUBLISH_TOOLS,
 }
@@ -289,6 +291,9 @@ async def initialize():
     settings, client, manager = loaded, ccms, work
     if work:
         work.identity = _identity
+        # Suggestions' Review panel cards are review-store records: none when
+        # the administrator turns add_comment off.
+        work.suggestion_cards = "add_comment" not in check_tool_switches(loaded)[1]
     ceiling, access_picks = top, picks
     picks_seen = _picks_signature()
     documents = work.documents if work else Documents(ccms)
@@ -852,7 +857,10 @@ TOOLS: list[types.Tool] = [
             "together, or none do, as one commit; everything not targeted stays "
             "exactly as it was. With track_changes, each operation becomes a "
             "suggestion reviewers accept or reject in Heretto (listed by "
-            "list_reviews); without it, the change is made directly. Heretto's "
+            "list_reviews; each operation's suggestion_ids, including one an "
+            "edit merged into), with a Review panel card as Heretto's editor "
+            "makes (cards; cards_note if none could be made); without it, the "
+            "change is made directly. Heretto's "
             "editor can't resolve tracked attribute changes, so make those "
             "untracked unless a reviewer will resolve them with the "
             "resolve_suggestion operation or tool. "
@@ -987,9 +995,10 @@ TOOLS: list[types.Tool] = [
         description=(
             "Propose a small text change, found by its exact text, as a tracked "
             "change (suggestion) that reviewers accept or reject in Heretto. Only "
-            "the words that differ are marked. For anything else (elements, "
-            "attributes, several changes at once) use edit_document with "
-            "track_changes"
+            "the words that differ are marked, and the suggestion gets a Review "
+            "panel card as Heretto's editor makes one (cards; cards_note says "
+            "if none could be made). For anything else (elements, attributes, "
+            "several changes at once) use edit_document with track_changes"
         ),
         inputSchema={
             "type": "object",
@@ -1185,6 +1194,28 @@ TOOLS: list[types.Tool] = [
                 **WRITE_PROPERTIES,
             },
             "required": ["document_id", "comment_id", "text", "reason"],
+        },
+    ),
+    types.Tool(
+        name="card_suggestions",
+        description=(
+            "Give your own suggestions in a document that have no Review panel "
+            "card one, as Heretto's editor makes it, so reviewers see them in "
+            "the Review panel (one committed write: each suggestion takes its "
+            "card's id; cards lists them with previous_suggestion_id). New "
+            "suggestions get cards when they're made; use this for older ones. "
+            "Other people's suggestions are never given cards"
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The UUID of the document",
+                },
+                **WRITE_PROPERTIES,
+            },
+            "required": ["document_id", "reason"],
         },
     ),
     types.Tool(
@@ -2747,6 +2778,15 @@ async def _dispatch(
             )
         )
 
+    elif name == "card_suggestions":
+        return _json(
+            await _require_manager().card_suggestions(
+                arguments["document_id"],
+                arguments["reason"],
+                if_locked=arguments.get("if_locked"),
+            )
+        )
+
     elif name == "reply_to_comment":
         return _json(
             await _require_manager().reply_to_comment(
@@ -3160,7 +3200,9 @@ MAKING CHANGES (when writes are allowed):
    comments (add_comment): one issue per comment, on the exact text, so they
    show in the reviewer's Review panel. To comment on a suggestion, reply
    to it: list_comments lists suggestions as threads, and reply_to_comment
-   takes a suggestion's id. add_draft_comment writes a
+   takes a suggestion's id. Your suggestions get Review panel cards as
+   they're made; card_suggestions gives older ones of yours cards.
+   add_draft_comment writes a
    <draft-comment> into the content itself; use it only when the team asks
    for notes in the content, and resolve_draft_comment marks one completed or
    rejected once handled. Only if these review tools aren't in your tool

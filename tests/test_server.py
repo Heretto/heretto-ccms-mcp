@@ -339,6 +339,19 @@ async def test_initialize_checks_version_first(fresh_server, api, monkeypatch):
     await fresh_server.client.aclose()
 
 
+@pytest.mark.parametrize("disabled, cards", [(None, True), ("add_comment", False)])
+async def test_suggestion_cards_follow_the_add_comment_switch(
+    fresh_server, monkeypatch, disabled, cards
+):
+    monkeypatch.setenv("HERETTO_ACCESS", "write")
+    monkeypatch.setenv("HERETTO_WRITE_BRANCHES", "dev")
+    if disabled:
+        monkeypatch.setenv("HERETTO_DISABLE_TOOLS", disabled)
+    await fresh_server.initialize()
+    assert fresh_server.manager.suggestion_cards is cards
+    await fresh_server.client.aclose()
+
+
 async def test_read_only_server_has_no_work_manager(fresh_server, tmp_path):
     await fresh_server.initialize()
     assert fresh_server.manager is None

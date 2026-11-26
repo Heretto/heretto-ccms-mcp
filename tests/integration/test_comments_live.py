@@ -101,11 +101,15 @@ async def test_a_withdrawn_comment_is_gone(live_client, sandbox):
     assert await live_client.get_comments(doc) == []
 
 
-async def test_a_reply_on_our_suggestion_gives_it_a_card(tools, sandbox, live_client):
-    """A suggestion written over REST has no Review panel card; replying on it
-    makes one, as Heretto's editor does, and moves the markers to its ID."""
+async def test_a_reply_on_our_suggestion_gives_it_a_card(
+    tools, sandbox, live_client, work_manager
+):
+    """A suggestion of ours with no Review panel card (made before cards came
+    with suggestions); replying on it makes one, as Heretto's editor does,
+    and moves the markers to its ID."""
     doc = await sandbox.create_topic("c-own-suggestion.dita", "Comments", BODY)
     await tools.call("begin_work", title="Comments", intent="Test comments")
+    work_manager.suggestion_cards = False
     made = await tools.call(
         "suggest_change",
         document_id=doc,
@@ -113,6 +117,7 @@ async def test_a_reply_on_our_suggestion_gives_it_a_card(tools, sandbox, live_cl
         replace_with="five seconds",
         reason="The SME says five",
     )
+    work_manager.suggestion_cards = True
     old = made["suggestion_id"]
     assert await live_client.get_comments(doc) == []
 
@@ -165,6 +170,163 @@ async def test_a_reply_on_our_suggestion_gives_it_a_card(tools, sandbox, live_cl
     assert (card["status"], card["archived"]) == ("closed", True)
     assert [h["status"] for h in card["history"]] == ["closed", "accepted", "open"]
     await tools.call("finish_work", summary="Explained a suggestion")
+
+
+def _marker_ids(content: bytes) -> list[str]:
+    return list(dict.fromkeys(a["id"] for a in reviews(content)))
+
+
+async def test_a_suggestion_comes_with_its_card(tools, sandbox, live_client):
+    """suggest_change makes the suggestion's card first, as Heretto's editor
+    does, and writes the markers with the card's ID: the reviewer sees it in
+    the Review panel at once, and the ID never changes."""
+    doc = await sandbox.create_topic("c-carded.dita", "Comments", BODY)
+    await tools.call("begin_work", title="Comments", intent="Test comments")
+    made = await tools.call(
+        "suggest_change",
+        document_id=doc,
+        find="three seconds",
+        replace_with="five seconds",
+        reason="The SME says five",
+    )
+    sid = made["suggestion_id"]
+    assert made["cards"] == [{"id": sid, "label": "Add:", "text": "five"}]
+    assert made["validation"]["regressed"] is False
+    [card] = await live_client.get_comments(doc)
+    me = live_client.settings.heretto_account
+    assert (card["id"], card["type"], card["author"]) == (sid, "tracked_change", me)
+    assert (card["text"], card["quote"], card["status"]) == ("Add:", "five", "open")
+    content = await live_client.get_document_content(doc)
+    assert [(a["id"], a["type"], a["text"]) for a in reviews(content)] == [
+        (sid, "insertion", "five"),
+        (sid, "deletion", "three"),
+    ]
+    [thread] = (await tools.call("list_comments", document_id=doc))["comments"]
+    assert (thread["id"], thread["has_card"], thread["in_content"]) == (
+        sid,
+        True,
+        True,
+    )
+    # Replying goes straight on the card: no content write.
+    reply = await tools.call(
+        "reply_to_comment",
+        document_id=doc,
+        comment_id=sid,
+        text="Per the SME.",
+        reason="Explaining",
+    )
+    assert reply["comment_id"] == sid and "suggestion_id" not in reply
+    assert await live_client.get_document_content(doc) == content
+    await tools.call("finish_work", summary="Suggested a value")
+
+
+async def test_tracked_edits_come_with_their_cards(tools, sandbox, live_client):
+    """edit_document with track_changes: one card per resulting suggestion,
+    labelled as the editor labels them; insertions an edit merges report the
+    suggestion they merged into."""
+    doc = await sandbox.create_topic("c-carded-edit.dita", "Comments", BODY)
+    await tools.call("begin_work", title="Comments", intent="Test comments")
+    found = await tools.call("find_in_document", document_id=doc, xpath="//body/p")
+    (p,) = (m["handle"] for m in found["matches"])
+    result = await tools.call(
+        "edit_document",
+        document_id=doc,
+        operations=[
+            {
+                "op": "replace_text",
+                "target": p,
+                "find": "three",
+                "replace_with": "five",
+            },
+            {"op": "insert_text", "target": p, "text": "and hold ", "after": "Press "},
+            {"op": "insert_text", "target": p, "text": "down ", "after": "and hold "},
+            {
+                "op": "insert_element",
+                "target": p,
+                "position": "after",
+                "xml": "<p>Then wait for <b>READY</b>.</p>",
+            },
+        ],
+        reason="Firmware 2 timings",
+        track_changes=True,
+    )
+    replaced, about, roughly, added = (
+        r["suggestion_ids"] for r in result["operations"]
+    )
+    assert about == roughly and len(about) == 1
+    ids = [replaced[0], about[0], added[0]]
+    assert len(set(ids)) == 3
+    cards = {
+        c["id"]: (c["type"], c["text"], c["quote"])
+        for c in await live_client.get_comments(doc)
+    }
+    assert cards == {
+        replaced[0]: ("tracked_change", "Add:", "five"),
+        about[0]: ("tracked_change", "Add:", "and hold down "),
+        added[0]: ("tracked_change", "Add:", "<p>Then wait for <b>READY</b>.</p>"),
+    }
+    content = await live_client.get_document_content(doc)
+    assert sorted(_marker_ids(content)) == sorted(ids)
+    assert sorted(c["id"] for c in result["cards"]) == sorted(ids)
+    await tools.call("finish_work", summary="Suggested timings")
+
+
+async def test_card_suggestions_backfills_only_ours(
+    tools, sandbox, live_client, reviewer_client, work_manager
+):
+    """Our older suggestion without a card gets one (its markers take the
+    card's ID); a person's card-less suggestion is left alone."""
+    doc = await sandbox.create_topic("c-backfill.dita", "Comments", BODY)
+    person = reviewer_client.settings.heretto_account
+    theirs = "0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5"
+    millis = int(time.time() * 1000)
+    content = (await live_client.get_document_content(doc)).replace(
+        b"Press ",
+        (
+            f"<?ezd-review-start {theirs}:ct-del:{person}:{millis}?>Press "
+            f"<?ezd-review-end {theirs}?>"
+        ).encode(),
+    )
+    await live_client.update_document_content(doc, content)
+
+    await tools.call("begin_work", title="Comments", intent="Test comments")
+    work_manager.suggestion_cards = False
+    made = await tools.call(
+        "suggest_change",
+        document_id=doc,
+        find="three seconds",
+        replace_with="five seconds",
+        reason="The SME says five",
+    )
+    work_manager.suggestion_cards = True
+    old = made["suggestion_id"]
+    before = await live_client.get_document_content(doc)
+    assert await live_client.get_comments(doc) == []
+
+    result = await tools.call(
+        "card_suggestions", document_id=doc, reason="Give our suggestions cards"
+    )
+    assert result["status"] == "committed"
+    [made_card] = result["cards"]
+    new = made_card["id"]
+    assert made_card == {
+        "id": new,
+        "label": "Add:",
+        "text": "five",
+        "previous_suggestion_id": old,
+    }
+    assert (result["others_without_cards"], result["other_authors"]) == (1, [person])
+    [card] = await live_client.get_comments(doc)
+    me = live_client.settings.heretto_account
+    assert (card["id"], card["type"], card["author"]) == (new, "tracked_change", me)
+    assert (card["text"], card["quote"]) == ("Add:", "five")
+    after = await live_client.get_document_content(doc)
+    assert after == before.replace(old.encode(), new.encode())
+    assert _marker_ids(after) == [theirs, new]
+
+    again = await tools.call("card_suggestions", document_id=doc, reason="Again")
+    assert (again["status"], again["cards"]) == ("done", [])
+    await tools.call("finish_work", summary="Backfilled cards")
 
 
 async def test_a_reply_on_a_persons_suggestion(
