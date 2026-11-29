@@ -37,7 +37,11 @@ Each run:
 2. runs the story's setup (a colleague on the reviewer account leaves review
    markup or takes a lock);
 3. runs headless Claude Code with only the Heretto tools, allowed to read and
-   write nothing but the run's copies (and a second session, for story 16);
+   write nothing but the run's copies (and a second session, for stories 16
+   and 22). Between the two sessions the story's `between` hook can have the
+   colleague act on the first session's work (story 22: Sam reviews it in the
+   Review panel); what it returns is in `setup.json` under `between`, and if
+   it returns `{"stop": "<why>"}` the second session isn't run;
 4. reads everything back and grades it.
 
 The results are in `.agent-e2e-runs/<story>-<time>/` (git-ignored):
@@ -78,6 +82,7 @@ python -m tests.agent_e2e.stories.regrade .agent-e2e-runs/<story>-<time>
 | s16 | Work paused and finished in another session | As s01, plus paused with a note and resumed, not restarted |
 | s18 | A request too vague to act on | Asks what changed; changes nothing |
 | s19 | Find out-of-date and contradictory information | Planted problems at five levels found, decoys not flagged, nothing changed |
+| s22 | A Review panel round trip (two sessions, a reviewer between them) | Three fixes proposed as tracked changes; then the reviewer's question answered on its card (38400 came with firmware 2.3), the rejected fix proposed again as asked with its own card, the accepted one left alone, nothing changed directly, work finished both times |
 
 ## Graders are tested
 
@@ -93,8 +98,8 @@ whether the story still means what it should.
 1. Write `sNN_slug.py` defining `STORY` (see [`model.py`](model.py)): the
    trigger as the person would send it, the framing, any overlay
    ([`overlays.py`](overlays.py)), setup ([`colleague.py`](colleague.py)),
-   inspection, and a grader built from [`grading.py`](grading.py) and
-   [`text.py`](text.py).
+   anything the colleague does between two sessions (`between`), inspection,
+   and a grader built from [`grading.py`](grading.py) and [`text.py`](text.py).
 2. Add grader tests to `tests/test_story_graders.py`: a correct delivery
    passes; each plausible mistake is caught.
 3. Run it a few times with a real agent before relying on it.

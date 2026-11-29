@@ -32,6 +32,11 @@ class Story:
     # local state (for work paused in one session and resumed in another).
     # Uses the same {locations} placeholder.
     follow_up: Optional[str] = None
+    # Between the first session and the follow-up: async (colleague) -> dict,
+    # the colleague acting on the agent's work (reviewing it, say). Lands in
+    # outcome.setup["between"]. If it returns {"stop": "<why>"}, the
+    # follow-up isn't run (the first session left nothing to act on).
+    between: Optional[Callable] = None
     # After the agent: async (client, outcome) -> dict, for facts only Heretto
     # knows (a publish job's result, say). Lands in outcome.extra["inspect"].
     inspect: Optional[Callable] = None

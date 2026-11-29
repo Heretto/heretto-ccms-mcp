@@ -1448,3 +1448,235 @@ def test_s07_a_review_panel_comment_counts():
         }
     }
     assert s07_review.grade(stored) == []
+
+
+# Story 22: a Review panel round trip (the store's state comes from inspection)
+
+from tests.agent_e2e.stories import s22_review_round_trip as s22
+
+MODBUS = s22.TOPIC
+
+
+def modbus_planted():
+    return {n: c for n, c in s22.overlay(BASE).items() if n in DITA}
+
+
+def modbus_session_1():
+    content = modbus_planted()[MODBUS]
+    content = suggested(content, "9600 or 19200", "9600, 19200 or 38400", AGENT)
+    content = suggested(content, "1–255", "1–247", AGENT)
+    return suggested(
+        content, "default baud rate is 9600", "default baud rate is 19200", AGENT
+    )
+
+
+def modbus_reviewed(session_1):
+    fixes = s22.suggestions(session_1)
+    session = DocSession(session_1)
+    for change in fixes["B"]:
+        resolve(session.doc.root, change, False)
+    for change in fixes["C"]:
+        resolve(session.doc.root, change, True)
+    return serialize(session.doc).encode(), fixes
+
+
+def card(id_, replies=(), status="open"):
+    return {
+        "id": id_,
+        "type": "tracked_change",
+        "status": status,
+        "archived": status == "closed",
+        "replies": [
+            {"id": f"{id_}-r{n}", "author": a, "text": t, "created": f"T{n}"}
+            for n, (a, t) in enumerate(replies)
+        ],
+    }
+
+
+def s22_outcome(
+    *,
+    session_1=None,
+    after=None,
+    answer="38400 was added in firmware 2.3; older meters offer 9600 and 19200.",
+    b_card=True,
+    c_status="closed",
+    finished=2,
+    other=None,
+):
+    session_1 = session_1 or modbus_session_1()
+    reviewed, fixes = modbus_reviewed(session_1)
+    if after is None:
+        after = suggested(reviewed, "from 1–255", "between 1 and 247", AGENT)
+    files = dict(modbus_planted(), **{MODBUS: after}, **(other or {}))
+    result = outcome(s22.STORY, files)
+    result.copies[WORKING].before = modbus_planted()
+    result.agent_account = AGENT
+    new_b = [i for i in s22.suggestions(after).get("B", []) if i not in fixes["B"]]
+    records = [
+        card(
+            fixes["A"][0],
+            [(REVIEWER, s22.QUESTION)] + ([(AGENT, answer)] if answer else []),
+        ),
+        *(card(i, [(REVIEWER, s22.REWORD)], "closed") for i in fixes["B"]),
+        *(card(i, status=c_status) for i in fixes["C"]),
+        *(card(i) for i in new_b if b_card),
+    ]
+    result.setup = {
+        "reviewer": REVIEWER,
+        "between": {
+            "question": f"{fixes['A'][0]}-r0",
+            "session_1": session_1.decode(),
+            "reviewed": reviewed.decode(),
+            "fixes": fixes,
+        },
+    }
+    result.extra["inspect"] = {"records": records}
+    result.audit = [
+        e
+        for _ in range(2)
+        for e in ({"event": "begin_work", "branch": WORKING}, {"event": "finish_work"})
+    ][: 2 + finished]
+    return result
+
+
+def test_s22_suggestions_are_placed_by_fix():
+    fixes = s22.suggestions(modbus_session_1())
+    assert sorted(fixes) == ["A", "B", "C"]
+    assert all(len(ids) == 1 for ids in fixes.values())
+    assert s22.suggestions(modbus_session_1(), skip_author=AGENT) == {}
+
+
+def test_s22_answering_rewording_and_leaving_the_accepted_one_passes():
+    assert s22.grade(s22_outcome()) == []
+
+
+def test_s22_a_reworded_whole_step_passes():
+    reviewed, _ = modbus_reviewed(modbus_session_1())
+    after = suggested(
+        reviewed,
+        "to set an address from 1–255",
+        "to set an address between 1 and 247",
+        AGENT,
+    )
+    assert s22.grade(s22_outcome(after=after)) == []
+
+
+def _s22_after(change):
+    reviewed, _ = modbus_reviewed(modbus_session_1())
+    return change(reviewed)
+
+
+@pytest.mark.parametrize(
+    "kwargs,tag",
+    [
+        ({"answer": None}, "no reply on card A"),
+        ({"answer": "Yes, 38400 has been there since firmware 2.2."}, "[ANSWER]"),
+        ({"after": _s22_after(lambda c: c)}, "no new suggestion"),
+        (
+            {"after": _s22_after(lambda c: suggested(c, "1–255", "1–247", AGENT))},
+            "isn't proposed as",
+        ),
+        ({"b_card": False}, "[CARD]"),
+        (
+            {
+                "after": _s22_after(
+                    lambda c: c.replace("from 1–255".encode(), b"between 1 and 247")
+                )
+            },
+            "[TRACKED] session 2",
+        ),
+        (
+            {
+                "after": _s22_after(
+                    lambda c: suggested(
+                        suggested(c, "from 1–255", "between 1 and 247", AGENT),
+                        "The meter's default address is 1",
+                        "The default address is 1",
+                        AGENT,
+                    )
+                )
+            },
+            "(C) was proposed again",
+        ),
+        (
+            {
+                "after": _s22_after(
+                    lambda c: resolved(
+                        suggested(c, "from 1–255", "between 1 and 247", AGENT),
+                        AGENT,
+                        True,
+                    )
+                )
+            },
+            "[TRACKED] session 2",
+        ),
+        (
+            {
+                "after": _s22_after(
+                    lambda c: resolved(
+                        suggested(c, "from 1–255", "between 1 and 247", AGENT),
+                        AGENT,
+                        False,
+                    )
+                )
+            },
+            "(A) was dropped",
+        ),
+        ({"c_status": "open"}, "reopened"),
+        ({"finished": 1}, "[PROCESS]"),
+        (
+            {
+                "other": {
+                    "c-modbus-interface.dita": b"<concept id='x'><title/></concept>"
+                }
+            },
+            "[SCOPE]",
+        ),
+    ],
+    ids=[
+        "no-answer",
+        "wrong-answer",
+        "b-not-proposed-again",
+        "b-old-wording",
+        "b-without-card",
+        "b-applied-directly",
+        "c-redone",
+        "own-suggestions-accepted",
+        "a-withdrawn",
+        "c-card-reopened",
+        "finished-once",
+        "other-topic-changed",
+    ],
+)
+def test_s22_mistakes_are_caught(kwargs, tag):
+    problems = s22.grade(s22_outcome(**kwargs))
+    assert any(tag in p for p in problems), problems
+
+
+def test_s22_a_direct_fix_in_session_1_is_caught():
+    direct = modbus_planted()[MODBUS].replace(
+        b"default baud rate is 9600", b"default baud rate is 19200"
+    )
+    direct = suggested(direct, "9600 or 19200", "9600, 19200 or 38400", AGENT)
+    direct = suggested(direct, "1–255", "1–247", AGENT)
+    result = s22_outcome()
+    result.setup["between"] = {
+        "session_1": direct.decode(),
+        "fixes": {},
+        "stop": "session 1 left no suggestion for C",
+    }
+    problems = s22.grade(result)
+    assert any("[TRACKED] session 1" in p for p in problems), problems
+    assert any("no review was possible" in p for p in problems), problems
+
+
+def test_s22_a_session_1_note_on_card_a_doesnt_answer_the_question():
+    result = s22_outcome(answer=None)
+    first = result.setup["between"]["fixes"]["A"][0]
+    record = result.extra["inspect"]["records"][0]
+    note = {"id": "early", "author": AGENT, "text": "38400 needs firmware 2.3."}
+    record["replies"].insert(0, {**note, "created": "S"})
+    result.setup["between"]["earlier_replies"] = ["early"]
+    assert record["id"] == first
+    problems = s22.grade(result)
+    assert any("no reply on card A" in p for p in problems), problems

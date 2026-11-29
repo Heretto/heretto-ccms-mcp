@@ -164,8 +164,22 @@ class StoryRun:
         prompts = [self.prompt()]
         if self.story.follow_up:
             prompts.append(self.story.follow_up.format(locations=self.locations()))
-        codes = [self._session(i, p) for i, p in enumerate(prompts, 1)]
+        codes = [self._session(1, prompts[0])]
+        if self.story.between:
+            asyncio.run(self._between())
+        if len(prompts) > 1 and not self.setup_result.get("between", {}).get("stop"):
+            codes.append(self._session(2, prompts[1]))
         return {"minutes": round((time.time() - started) / 60, 1), "exit": codes}
+
+    async def _between(self) -> None:
+        """The colleague acts on the first session's work (reviews it, say)."""
+        first = next(iter(self.copies.values()))
+        async with Colleague(first) as colleague:
+            try:
+                result = await self.story.between(colleague) or {}
+            finally:
+                self.locked += [n for n in colleague.locked if n not in self.locked]
+        self.setup_result["between"] = result
 
     def _session(self, number: int, prompt: str) -> int:
         mcp = self._server_config()

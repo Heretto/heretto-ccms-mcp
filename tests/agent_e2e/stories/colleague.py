@@ -1,9 +1,10 @@
-"""A colleague on the second (reviewer) account, for stories' setup.
+"""A colleague on the second (reviewer) account, for stories' setup and for
+acting between two agent sessions.
 
-Leaves suggestions and draft comments in their own name, takes locks and sets
-statuses, the way a person working alongside the agent would. Uses the
-server's own client and review-markup code, with writes allowed only under
-the branch's seed folder.
+Leaves suggestions and draft comments in their own name, takes locks, sets
+statuses and works the Review panel (replies, accepts and rejects), the way a
+person working alongside the agent would. Uses the server's own client and
+review-markup code, with writes allowed only under the branch's seed folder.
 """
 
 from __future__ import annotations
@@ -14,11 +15,13 @@ import uuid
 from pathlib import Path
 
 from heretto_ccms_mcp.client import HerettoCCMSClient
+from heretto_ccms_mcp.comments import read_threads
 from heretto_ccms_mcp.config import Settings
 from heretto_ccms_mcp.docmodel import DocSession
 from heretto_ccms_mcp.editing import add_draft_comment, anchor_comment, suggest
 from heretto_ccms_mcp.policy import PolicyConfig, build_policy
 from heretto_ccms_mcp.state import now
+from heretto_ccms_mcp.tracking import resolve
 from heretto_ccms_mcp.workflow import _flat_metadata
 from heretto_ccms_mcp.xmltree import serialize
 from tests.e2e_corpus.loader import SEED_FOLDERS
@@ -112,6 +115,38 @@ class Colleague:
             lambda s: anchor_comment(s, find, record["id"], self.account, millis),
         )
         return record["id"]
+
+    async def content(self, name: str) -> bytes:
+        return await self.client.get_document_content(self._id(name))
+
+    async def threads(self, name: str) -> list[dict]:
+        """The document's Review panel threads, as list_comments shows them."""
+        return await read_threads(self.client, self._id(name))
+
+    async def reply(self, name: str, record_id: str, text: str) -> str:
+        """A reply on a Review panel card (a comment's or a suggestion's)."""
+        return (await self.client.add_comment_reply(self._id(name), record_id, text))[
+            "id"
+        ]
+
+    async def decide(self, name: str, change_ids: list[str], accept: bool) -> None:
+        """Accept or reject suggestions as the Review panel's card buttons do:
+        the content change (committed), then each card's status accepted or
+        rejected, then closed, which archives it."""
+        content = await self.client.get_document_content(self._id(name))
+        session = DocSession(content)
+        for change_id in change_ids:
+            resolve(session.doc.root, change_id, accept)
+        message = f"{'Accept' if accept else 'Reject'} suggestion"
+        commit = await self.client.open_commit(message)
+        await self.client.update_document_content(
+            self._id(name), serialize(session.doc).encode("utf-8"), commit_id=commit
+        )
+        await self.client.finalize_commit(commit, message)
+        status = "accepted" if accept else "rejected"
+        for change_id in change_ids:
+            await self.client.set_comment_status(self._id(name), change_id, status)
+            await self.client.set_comment_status(self._id(name), change_id, "closed")
 
     async def lock(self, name: str) -> None:
         """Hold an exclusive lock, as a colleague editing the document would."""
