@@ -11,7 +11,7 @@ The Heretto CCMS MCP server connects an AI assistant (Claude) to Heretto. With i
 - **find and read** topics, maps and folders;
 - **trace reuse**: what links to a topic, what it pulls in, and what a change would affect;
 - **change content** where you allow it: edit topics element by element, create topics, set metadata;
-- **review**: propose tracked changes and leave draft comments that you accept or reject in Heretto's editor.
+- **review**: propose tracked changes and leave comments, which you see as cards in Heretto's Review panel; accept, reject or reply there, and Claude can pick up your replies.
 
 What it can't do:
 
@@ -317,17 +317,30 @@ Also try asking Claude to change a topic **outside** the sandbox. It should be r
 
 ### Task 3: a review pass with tracked changes
 
-> Review the sandbox topic *t-calibrating.dita* for clarity and DITA structure. Propose wording fixes as tracked changes, not direct edits, and add draft comments for anything that needs my judgment. Finish the work and show me the report.
+> Review the sandbox topic *t-calibrating.dita* for clarity and DITA structure. Propose wording fixes as tracked changes, not direct edits, and comment on anything that needs my judgment. Finish the work and show me the report.
 
-**What to expect:** Claude uses `suggest_change` or `edit_document` with `track_changes`, and `add_draft_comment`. Open the topic in Heretto's editor: the suggestions and comments are there for you to accept, reject or resolve. The report's `open_reviews` lists them too.
+**What to expect:** Claude uses `suggest_change` or `edit_document` with `track_changes` for fixes, and `add_comment` for questions, one issue per comment. Open the topic in Heretto's editor and open the **Review panel**:
+
+- each of Claude's suggestions has its own card ("Add:", "Delete:"), the same as a person's, so you can accept, reject or reply on it there;
+- each question is a comment card on the text it's about.
+
+The report's `open_reviews` lists them too.
 
 Close the topic in Heretto's editor when you're done: while it's open there, Claude skips it.
+
+### Task 4: answer review feedback
+
+In the Review panel, reply to one of Claude's suggestion cards with a question, reject another with a reply saying why, and accept a third. Close the topic, then ask:
+
+> I reviewed your changes to *t-calibrating.dita* in the Review panel. Address my feedback.
+
+**What to expect:** Claude reads the cards with `list_comments` (suggestions show up with your replies), answers your question by replying on the card (`reply_to_comment`), proposes a new tracked change where you rejected one, and leaves the accepted change alone. Comments it has dealt with, it resolves; it archives a comment only when asked, as you would with **Archive** in the panel (archiving also removes the comment's highlight from the text, as the editor does).
 
 ## Rules of thumb
 
 - **Let Claude finish its work.** Ask it to call `finish_work` before you close Claude. It releases the agent's locks and gives you the report. If you have to stop mid-task, ask it to pause the work with `suspend_work`, and pick it up later (see [Interrupted work](#claude-was-closed-in-the-middle-of-a-task)).
 - **Close the topic in Heretto's editor** before asking Claude to change it. While a topic is open in the editor, Claude skips it and reports it as `being_edited`.
-- **One Claude session at a time.** With writing on, only one server can run for the agent account on your computer. A second Claude Code session, or Claude Code and Claude Desktop together, won't connect to Heretto.
+- **One task at a time per account.** Several Claude sessions (for example Claude Code and Claude Desktop) can share the agent account, but only one can be in the middle of a unit of work: the others are told the account is busy until it finishes.
 - **The audit log** of each unit of work is at `~/.heretto-ccms-mcp/work/<work-id>.jsonl` (Windows: `C:\Users\<you>\.heretto-ccms-mcp\work\`). It records each write, each skipped document and each read during the work. The `work_id` is in the `finish_work` report.
 - **Clean up yourself.** Claude can't delete anything. Delete test topics and folders in Heretto.
 
