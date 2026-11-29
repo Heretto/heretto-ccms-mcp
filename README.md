@@ -285,8 +285,8 @@ The policy works on **operations**, not tool names. Deny and allow lists (`HERET
 | `update_document_content` | `edit_document`, `declare_scope`, `update_document_content`, `replace_file`, the review tools `suggest_change`, `add_draft_comment`, `resolve_draft_comment`, `resolve_suggestion`, and archiving a comment with `set_comment_status` (which removes its anchor) |
 | `update_metadata` | `update_metadata` |
 | `get_comments` | `list_comments` (which also reads the content, needing `get_document_content`), and the checks behind `reply_to_comment` and `set_comment_status` |
-| `add_comment` | `add_comment` (its anchor also needs `update_document_content`); the Review panel card each new suggestion gets (without it, suggestions are still made, with no card and a `cards_note`); `card_suggestions`; and `reply_to_comment` when it gives the agent's own suggestion its card (which also rewrites the suggestion's markers) |
-| `add_comment_reply` / `set_comment_status` | `reply_to_comment` / `set_comment_status`; `set_comment_status` also for the Review panel card that `resolve_suggestion` closes |
+| `add_comment` | `add_comment` (its anchor also needs `update_document_content`); the Review panel card each new suggestion gets (without it, suggestions are still made, with no card and a `cards_note`); updating the text of the agent's own cards; `card_suggestions`; and `reply_to_comment` when it gives the agent's own suggestion its card (which also rewrites the suggestion's markers) |
+| `add_comment_reply` / `set_comment_status` | `reply_to_comment` / `set_comment_status`; `set_comment_status` also for the Review panel card that `resolve_suggestion` closes, and for archiving the agent's own card when an edit removes its suggestion |
 | `delete_comment` | No tool: withdraws a comment whose anchor couldn't be written |
 | `get_quality_report` | `get_quality_report`, `export_quality_report`, `get_content_overview`, `get_insights_report` |
 | `add_lock` / `remove_lock` | `checkout_document` / `release_document`, and every write to an existing document |
@@ -693,10 +693,13 @@ Arguments:
 - targets: optional [{"handle", "attribute"?}] to confine the edit
 - scope_id: optional, from declare_scope (instead of targets)
 - track_changes: make the operations suggestions for review (default false)
+- track_attributes_as: with track_changes, how attribute changes are recorded:
+  "attribute" (default, Heretto's attribute-change markup) or "element_replacement"
 - if_locked: "wait" or "skip", only after a needs_decision result
 
 Operations (each names its target element by handle):
 - insert_element {target, position: before|after|first_child|last_child, xml}
+  (several at the same target and position land in the order given)
 - replace_element {target, xml}; replace_content {target, xml}
 - remove_element {target}; move_element {target, to, position}; rename_element {target, name}
 - insert_text {target, text, at: start|end | after|before: exact text}
@@ -715,11 +718,16 @@ Returns: the write result plus {"operations": [...], "updated": [changed element
   and reports the suggestion it joined)
   cards: [{"id", "label", "text", "previous_suggestion_id"?}], the Review panel cards made
   for the suggestions (see Review panel cards); cards_note if none could be made
+  cards_archived: [{"id", "archived"}], cards_updated: [{"id", "label", "text"}]: the
+  agent's own existing cards this edit archived or updated; cards_note if that failed,
+  cards_warning (pass it on to the user) if Heretto changed more of a card than its text
   used_by: {"maps", "documents", "note"}, only when other maps or documents link to this one
 ```
 `used_by` (also in the results of `update_document_content`, `replace_file`, `suggest_change` and `resolve_suggestion`) counts the other maps and documents that link to the document you changed, so a change to shared content can't go unnoticed: check the change suits each (`get_inbound_links` lists them; `analyze_impact` says how each uses it). It's looked up once per document per unit of work, from Heretto's where-used list. As with `get_inbound_links`, links from places you can't read aren't counted. If the lookup fails, the field is left out; the write is unaffected.
 At most 50 operations per call. The review operations are refused while their matching beta tool is off (the default); the other operations, tracked or not, are always available.
-Heretto's editor can't accept or reject tracked *attribute* changes (only `resolve_suggestion` can), so prefer making attribute changes directly unless a reviewer will resolve them.
+Heretto's editor can't accept or reject tracked *attribute* changes (only `resolve_suggestion` can). With `track_attributes_as` `"element_replacement"`, a tracked attribute change is recorded instead the way the editor records an element replacement it can resolve: the element is marked deleted and its changed copy inserted right after it, as one suggestion with one Review panel card (`Add:`, with the element as its excerpt). This applies to `set_attribute`, `remove_attribute`, and `replace_element` or `replace_content` when they change an element's attributes (a change to content alone is still tracked in place). Several attribute changes to one element in a call make one replacement: operations that name the old handle act on the copy, whose handle the result gives. An element holding comments or suggestions, and the root element, can't be replaced this way. Without the option, prefer making attribute changes directly unless a reviewer will resolve them.
+
+Several `insert_element` operations at the same target and position land in the order given: each goes right after the one before it (as Heretto's editor places a batch of insertions), so three inserts `after` one step come out in that order after it. With `track_changes` they join into one suggestion.
 
 #### declare_scope
 Optional. Reserve a change scope spanning several `edit_document` calls that share one intent, and see the current content of each target. For a single call, pass `targets` to `edit_document` instead.
@@ -884,7 +892,9 @@ In Heretto a suggestion's Review panel card is a record in the same store as com
 #### Review panel cards for suggestions
 Reviewers find suggestions in Heretto's Review panel, which lists their cards. Heretto's editor doesn't make cards for suggestions written over the API, even when someone opens the document, so the server makes them itself, as the editor would: every suggestion the agent writes (`suggest_change`, `edit_document` with `track_changes`, or any other edit that adds or changes the agent's tracked changes) gets one card per suggestion id, of type `tracked_change`, by the agent's account, labelled as the editor labels it (`Add:`, `Delete:`, `Change Placeholder` for moves, `Split <element>`, `Add Attribute`, `Remove Attribute:`, `Change Attribute:`) with the editor's excerpt (the changed text, with elements shown as tags, e.g. `<p>Then wait for <b>READY</b>.</p>`; for an attribute, `[att-name='x',prev-value='y']`). A replacement gets one card, for its insertion.
 
-Heretto picks a card's id, so the cards are made first, while the document is locked, and the content is written once with the cards' ids as the suggestions' ids: the id in the result is final. If the write doesn't happen (the document is locked, or the write fails), the cards are withdrawn. An edit that joins one of the agent's own suggestions without a card gives it one (`previous_suggestion_id` says its old id); one that joins a suggestion with a card keeps that card, whose excerpt isn't updated.
+Heretto picks a card's id, so the cards are made first, while the document is locked, and the content is written once with the cards' ids as the suggestions' ids: the id in the result is final. If the write doesn't happen (the document is locked, or the write fails), the cards are withdrawn. An edit that joins one of the agent's own suggestions without a card gives it one (`previous_suggestion_id` says its old id); one that joins a suggestion with a card keeps that card.
+
+The agent's own cards then follow its later edits, as the editor keeps them. When an edit grows or shrinks one of its carded suggestions (an insertion next to it joins it, say), the card's label and excerpt are updated to match (`cards_updated`). When an edit removes one of its carded suggestions entirely from the content (removing the element that held it, or deleting its own insertion again), the card is archived, status `closed`, as the editor archives it (`cards_archived`); a suggestion resolved with `resolve_suggestion` is closed with its decision instead. Only cards by the agent's account are ever changed. Updating a card's text uses Heretto's `PUT /comments/update`, which could rewrite any record and its author, so it is used narrowly (see [SECURITY.md](docs/SECURITY.md)): only on a `tracked_change` card by the agent's account, sending back its id, type, author and archived flag as stored, then reading it back; if anything else changed, the result has `cards_warning`, which the agent must pass on to the user. These steps are best effort: the content change stands, and a failure is a `cards_note`.
 
 If a card can't be made, the suggestion is still made, with no cards at all (any already made are withdrawn) and a `cards_note` saying why: the suggestion is what the agent was asked for, reviewers still see it in the content, and `card_suggestions` can add the cards later. The same happens, silently, when the administrator turns `add_comment` off with `HERETTO_DISABLE_TOOLS`.
 

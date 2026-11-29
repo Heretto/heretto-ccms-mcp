@@ -140,6 +140,7 @@ class FakeHeretto:
         # change, as the real API does when a write fails; or "quiet", an empty
         # 200 for a write that did land.
         self.comment_writes = "normal"
+        self.comment_updates: list[bytes] = []  # PUT /comments/update bodies
         # Quality report issues, as Heretto's rows, for every folder or map.
         self.quality_issues: list[dict] = []
         # document id -> relative URIs of what it depends on
@@ -350,7 +351,13 @@ class FakeHeretto:
                 for status, by in reversed(steps)
             )
             status = steps[-1][0]
-            archived = "true" if status == "closed" else "false"
+            archived = record.get("archived", status == "closed")
+            archived = "true" if archived else "false"
+            suggestion = (
+                f'<suggestion>{escape(record["suggestion"])}</suggestion>'
+                if record.get("suggestion") is not None
+                else ""
+            )
             return (
                 f'<record archived="{archived}" created-dateTime="t" '
                 f'id="{record["id"]}" status="{status}" '
@@ -358,7 +365,7 @@ class FakeHeretto:
                 f'user="{record["user"]}"><comment>{escape(record["text"])}</comment>'
                 f"<history>{history}</history><inContent>true</inContent>"
                 f'<original_text>{escape(record["quote"])}</original_text>'
-                f"<replies>{replies}</replies></record>"
+                f"<replies>{replies}</replies>{suggestion}</record>"
             )
 
         def find(comment_id):
@@ -387,6 +394,23 @@ class FakeHeretto:
             }
             records.append(record)
             return httpx.Response(200, text=xml(record))
+        if rest == ["comments", "update"] and request.method == "PUT":
+            # Like the real route: the record named by the body's id gets the
+            # body's text, original text, suggestion, archived flag, type and
+            # user (the caller if none); an unknown id is swallowed. No answer.
+            self.comment_updates.append(request.content)
+            root = ET.fromstring(request.content)
+            _, record = find(root.get("id"))
+            if record is not None:
+                record.update(
+                    type=root.get("type"),
+                    user=root.get("user") or user,
+                    text=root.findtext("comment"),
+                    quote=root.findtext("original_text"),
+                    suggestion=root.findtext("suggestion"),
+                    archived=root.get("archived") == "true",
+                )
+            return httpx.Response(204)
         if rest[0] == "comments" and len(rest) >= 3:
             records, record = find(rest[1])
             if record is None:
@@ -405,7 +429,9 @@ class FakeHeretto:
                 )
             if rest[2] == "status":
                 # Like the real store: "closed" archives, any other unarchives.
-                record["history"].append((request.url.params["status"], user))
+                status = request.url.params["status"]
+                record["history"].append((status, user))
+                record["archived"] = status == "closed"
                 return httpx.Response(200, text=xml(record))
             if rest[2] == "delete":
                 records.remove(record)

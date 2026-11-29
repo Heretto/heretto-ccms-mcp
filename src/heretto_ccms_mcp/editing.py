@@ -42,6 +42,7 @@ from .xmltree import (
     Element,
     Node,
     Text,
+    clone,
     iter_tree,
     merge_text,
     parse_fragment,
@@ -50,6 +51,11 @@ from .xmltree import (
 )
 
 POSITIONS = ("before", "after", "first_child", "last_child")
+# How a tracked change to an element's attributes is recorded: as Heretto's
+# attribute-change markup ("attribute"), which its editor shows but can't
+# accept or reject, or as a replacement of the whole element
+# ("element_replacement"), which it can.
+ATTRIBUTE_MODES = ("attribute", "element_replacement")
 # An XML name, possibly prefixed (no colon at either end).
 _NAME = re.compile(r"^[A-Za-z_][\w.-]*(:[A-Za-z_][\w.-]*)?$")
 _TOKENS = re.compile(r"\s+|\S+")
@@ -199,11 +205,21 @@ class _Editor:
         track: bool,
         account: str,
         when: Optional[Callable[[], str]] = None,
+        attributes: str = "attribute",
     ):
         self.session = session
         self.scope = scope
         self.track = track
         self.account = account
+        self.attributes = attributes
+        # Elements this call replaced whole (element_replacement), old -> new
+        # and new -> old by id(), so later operations naming the old handle
+        # act on the new element and scope checks follow it.
+        self._replaced: dict[int, tuple[Element, Element]] = {}
+        self._origin: dict[int, tuple[Element, Element]] = {}
+        # The element last inserted at (target, position), so that several
+        # insertions after (or as first child of) one target keep their order.
+        self._inserted: dict[tuple[int, str], tuple[Element, Element]] = {}
         self.when = when or (
             lambda: datetime.now(timezone.utc).isoformat(timespec="seconds")
         )
@@ -231,18 +247,28 @@ class _Editor:
             )
         return resolved
 
+    def _lineage(self, element: Element) -> list[Element]:
+        """``element`` and the elements it replaced in this call."""
+        found = [element]
+        entry = self._origin.get(id(element))
+        while entry is not None and entry[0] is found[-1]:
+            found.append(entry[1])
+            entry = self._origin.get(id(entry[1]))
+        return found
+
     def _covers(self, element: Element, attribute: Optional[str] = None) -> bool:
         if self.scope.targets is None:  # open scope: nothing is out of bounds
             return True
         for scoped, scoped_attribute in self._scope_elements():
-            if scoped_attribute is None:
-                node: Optional[Node] = element
-                while node is not None:
-                    if node is scoped:
-                        return True
-                    node = node.parent
-            elif scoped is element and scoped_attribute == attribute:
-                return True
+            for candidate in self._lineage(element):
+                if scoped_attribute is None:
+                    node: Optional[Node] = candidate
+                    while node is not None:
+                        if node is scoped:
+                            return True
+                        node = node.parent
+                elif scoped is candidate and scoped_attribute == attribute:
+                    return True
         return False
 
     def _require(
@@ -323,7 +349,13 @@ class _Editor:
         handle = op[key]
         if not isinstance(handle, str):
             raise ContentError(f"{key} must be an element handle such as e12")
-        return self.session.element(handle)
+        element = self.session.element(handle)
+        # An element this call replaced whole: act on its replacement.
+        entry = self._replaced.get(id(element))
+        while entry is not None and entry[0] is element:
+            element = entry[1]
+            entry = self._replaced.get(id(element))
+        return element
 
     def _place(self, target: Element, position: Any) -> tuple[Element, Optional[Node]]:
         if position not in POSITIONS:
@@ -377,11 +409,26 @@ class _Editor:
     def insert_element(self, op: dict) -> dict:
         target = self._element(op)
         self._require(target, what="Inserting")
-        parent, before = self._place(target, op["position"])
+        position = op["position"]
+        parent, before = self._place(target, position)
+        # Several insertions after one target (or as its first child) land in
+        # the order given: each goes right after the one before it, as
+        # Heretto's editor places a batch of insertions (EttoActionTxnBuilder.
+        # doInsert), inside our own tracked insertion if it's one.
+        key = (id(target), position)
+        last = self._inserted.get(key)
+        if (
+            position in ("after", "first_child")
+            and last is not None
+            and last[0] is target
+            and last[1].parent is parent
+        ):
+            before = last[1].next
         new = _one_element(op["xml"])
         self.mutator.insert_node(parent, new, before)
         if not self.track:
             self._not_inside_others(new)
+        self._inserted[key] = (target, new)
         return {"element": new}
 
     def replace_element(self, op: dict) -> dict:
@@ -404,9 +451,9 @@ class _Editor:
         elif new.name == target.name:
             # Tracked in place, as the editor would: attribute and content
             # changes. A second copy of the element could make the document
-            # invalid (two titles, say) until the change is resolved.
-            self._replace_element_tracked(target, new)
-            return {"element": target}
+            # invalid (two titles, say) until the change is resolved. With
+            # element_replacement, a change to its attributes replaces it whole.
+            return {"element": self._replace_element_tracked(target, new)}
         parent, before = self._place(target, "before")
         self.mutator.insert_node(parent, new, before)
         self.mutator.remove_node(target)
@@ -431,8 +478,10 @@ class _Editor:
         self._replace_children_tracked(target, nodes)
         return {}
 
-    def _replace_element_tracked(self, target: Element, new: Element) -> None:
-        """Mark ``target`` changed to look like ``new`` (same name)."""
+    def _replace_element_tracked(self, target: Element, new: Element) -> Element:
+        """Mark ``target`` changed to look like ``new`` (same name). Returns
+        the element that now stands for it: ``target``, or with
+        element_replacement and changed attributes, ``new`` replacing it."""
         for attr in [*new.attrs, *target.attrs]:
             if attr.name.startswith("xmlns") and new.get(attr.name) != target.get(
                 attr.name
@@ -441,6 +490,8 @@ class _Editor:
                     f"<{target.name}> {target.handle}: namespace declarations "
                     f"(@{attr.name}) can't be changed"
                 )
+        if self._replaces_whole(target) and _attributes(target) != _attributes(new):
+            return self._replace_whole(target, new)
         for attr in new.attrs:
             if attr.name != "class" and target.get(attr.name) != attr.value:
                 self.mutator.set_attribute(target, attr.name, attr.value)
@@ -452,6 +503,51 @@ class _Editor:
         for child in children:
             new.remove(child)
         self._replace_children_tracked(target, children)
+        return target
+
+    def _replaces_whole(self, element: Element) -> bool:
+        """Whether an attribute change to ``element`` is recorded by replacing
+        it whole: element_replacement, unless it's our own new content (which
+        is simply changed)."""
+        if not (self.track and self.attributes == "element_replacement"):
+            return False
+        rng = wrapping_change(element)
+        return not (rng is not None and rng.is_insert and self._mine(rng.user))
+
+    def _replace_whole(self, target: Element, new: Element) -> Element:
+        """Record ``target`` replaced by ``new`` as Heretto's editor records a
+        replacement it can accept or reject: the old element marked deleted
+        and the new one inserted right after it, as one change with one ID
+        (EttoActionTxnBuilder.doRemoveInsertReplace). Accepting it keeps the
+        new element; rejecting it, the old one."""
+        if target.parent is None:
+            raise ContentError(
+                "The root element can't be replaced as a tracked change; make "
+                "changes to its attributes with track_changes off"
+            )
+        markup = [
+            n
+            for n in iter_tree(target)
+            if (isinstance(n, PI) and n.target.startswith("ezd-review-"))
+            or (isinstance(n, Element) and n.name == "draft-comment")
+        ]
+        if markup or attached_points(target):
+            raise ContentError(
+                f"<{target.name}> {target.handle} holds comments or suggestions, "
+                "which a tracked replacement would duplicate. Resolve them first, "
+                "or record this change with track_attributes_as 'attribute'"
+            )
+        self.mutator.remove_node(target)
+        rng = wrapping_change(target)
+        end = rng.end if rng is not None else None
+        if end is not None:
+            parent, before = end.parent, end.next
+        else:
+            parent, before = target.parent, target.next
+        self.mutator.insert_node(parent, new, before)
+        self._replaced[id(target)] = (target, new)
+        self._origin[id(new)] = (new, target)
+        return new
 
     def _replace_children_tracked(self, target: Element, nodes: list[Node]) -> None:
         """Mark the element's content replaced by ``nodes``, as precisely as
@@ -646,8 +742,14 @@ class _Editor:
         if not self.track:
             self._not_inside_others(target)
             self._no_pending_change(target, name)
+        elif self._replaces_whole(target):
+            if target.get(name) == value:
+                return {}
+            new = clone(target)
+            new.set(name, value)
+            return {"element": self._replace_whole(target, new)}
         self.mutator.set_attribute(target, name, value)
-        return {}
+        return self._in_own_insertion(target)
 
     def _no_pending_change(self, element: Element, name: str) -> None:
         for point in attached_points(element):
@@ -666,8 +768,24 @@ class _Editor:
         if not self.track:
             self._not_inside_others(target)
             self._no_pending_change(target, name)
+        elif self._replaces_whole(target):
+            if target.get(name) is None:
+                return {}
+            new = clone(target)
+            new.remove_attr(name)
+            return {"element": self._replace_whole(target, new)}
         self.mutator.remove_attribute(target, name)
-        return {}
+        return self._in_own_insertion(target)
+
+    def _in_own_insertion(self, element: Element) -> dict:
+        """After a tracked attribute change to our own new content (made
+        directly): report that suggestion as the one the change went into,
+        and the element's handle (it may be the replacement of the one named)."""
+        rng = wrapping_change(element) if self.track else None
+        if rng is None or not (rng.is_insert and self._mine(rng.user)):
+            return {}
+        self.mutator.touched.add(rng.id)
+        return {"element": element}
 
     # Review actions — always applied directly (a comment or a resolution is
     # not itself a tracked change), independent of track_changes.
@@ -770,9 +888,17 @@ def _validate(op: Any, number: int) -> dict:
 MAX_OPERATIONS = 50
 ATTRIBUTE_NOTE = (
     "Heretto's editor shows tracked attribute changes but can't accept or reject "
-    "them: reviewers resolve them with resolve_suggestion. Prefer making "
-    "attribute changes without track_changes, and explain them in the reason."
+    "them: reviewers would have to resolve them with resolve_suggestion. For a "
+    "change reviewers can accept or reject in the editor, set track_attributes_as "
+    "to element_replacement (the element is marked deleted and its changed copy "
+    "inserted); otherwise make attribute changes without track_changes and "
+    "explain them in the reason."
 )
+
+
+def _attributes(element: Element) -> dict[str, str]:
+    """An element's attributes, without @class (which Heretto manages)."""
+    return {a.name: a.value for a in element.attrs if a.name != "class"}
 
 
 def apply_operations(
@@ -783,16 +909,28 @@ def apply_operations(
     account: str,
     clock: Optional[Callable[[], int]] = None,
     when: Optional[Callable[[], str]] = None,
+    attributes: str = "attribute",
 ) -> tuple[DocSession, list[dict]]:
     """Apply ``operations`` to a copy of ``session``; returns the edited copy
-    and a result per operation. Raises (applying nothing) on any problem."""
+    and a result per operation. Raises (applying nothing) on any problem.
+    ``attributes`` (ATTRIBUTE_MODES) is how tracked attribute changes are
+    recorded."""
     if not isinstance(operations, list) or not operations:
         raise ContentError("operations must be a non-empty list")
     if len(operations) > MAX_OPERATIONS:
         raise ContentError(f"At most {MAX_OPERATIONS} operations per call")
+    if attributes not in ATTRIBUTE_MODES:
+        raise ContentError(
+            f"track_attributes_as must be one of {', '.join(ATTRIBUTE_MODES)}"
+        )
+    if attributes != "attribute" and not track:
+        raise ContentError(
+            "track_attributes_as applies only with track_changes; untracked "
+            "attribute changes are made directly"
+        )
     ops = [_validate(op, n) for n, op in enumerate(operations, 1)]
     edited = session.copy()
-    editor = _Editor(edited, scope, track, account, when=when)
+    editor = _Editor(edited, scope, track, account, when=when, attributes=attributes)
     if clock is not None and track:
         editor.mutator.clock = clock
     results = []

@@ -91,9 +91,9 @@ tool list, use them as above. Only if they aren't:
   and what you'd do with each.
 
 Suggest only what you're sure of. A wrong suggestion costs more than a comment.
-Don't suggest changes to attributes in a document people will resolve in
-Heretto's editor, because the editor can't resolve tracked attribute changes.
-Use a comment for those.
+Heretto's editor can't accept or reject a tracked attribute change. To suggest
+one, also set `track_attributes_as` to `element_replacement`: the element is
+marked deleted and its changed copy inserted, which reviewers can resolve.
 
 The `dita-reviewer` subagent can't write: its findings go in its reply, and the
 writer acts on them.

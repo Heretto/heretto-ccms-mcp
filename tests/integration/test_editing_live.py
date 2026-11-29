@@ -364,3 +364,95 @@ async def test_edits_to_shared_topics_say_who_uses_them(sandbox, tools):
     )
     assert alone["status"] == "committed" and "used_by" not in alone
     await tools.call("finish_work", summary="Done")
+
+
+async def test_insertions_after_one_step_land_in_order(sandbox, tools):
+    """Several insert_element "after" the same step, untracked then tracked,
+    come out in the order given once Heretto has stored them."""
+    doc_id = await sandbox.client.create_document(
+        sandbox.folder_id, "insert-order.dita", TASK
+    )
+    await tools.call("begin_work", title="Insert order", intent="test")
+    for track, names in ((False, "ABC"), (True, "XYZ")):
+        step = await handle(tools, doc_id, "//step[2]")
+        result = await edit(
+            tools,
+            doc_id,
+            None,
+            [
+                {
+                    "op": "insert_element",
+                    "target": step,
+                    "position": "after",
+                    "xml": f"<step><cmd>Step {n}.</cmd></step>",
+                }
+                for n in names
+            ],
+            track=track,
+            reason="Add steps",
+        )
+        assert result["validation"]["is_valid"] is True, result["validation"]
+        content = (await sandbox.client.get_document_content(doc_id)).decode()
+        at = [content.index(f"Step {n}.") for n in names]
+        assert content.index("Wait for the display.") < at[0] < at[1] < at[2]
+        assert at[2] < content.index("again.")
+        if track:
+            assert (
+                len({i for r in result["operations"] for i in r["suggestion_ids"]}) == 1
+            )
+    await tools.call("finish_work", summary="done")
+
+
+async def test_an_attribute_change_reviewers_can_resolve(sandbox, tools, live_client):
+    """track_attributes_as element_replacement: the step is marked deleted and
+    its changed copy inserted after it, one suggestion with one Add: card, the
+    markup Heretto's editor writes for a replacement; accepting it leaves the
+    new attribute and no review markup."""
+    doc_id = await sandbox.client.create_document(
+        sandbox.folder_id, "attr-replace.dita", TASK
+    )
+    await tools.call("begin_work", title="Attribute replacement", intent="test")
+    step = await handle(tools, doc_id, "//step[2]")
+    result = await tools.call(
+        "edit_document",
+        document_id=doc_id,
+        operations=[
+            {
+                "op": "set_attribute",
+                "target": step,
+                "name": "importance",
+                "value": "required",
+            }
+        ],
+        reason="This step is required",
+        track_changes=True,
+        track_attributes_as="element_replacement",
+    )
+    assert result["validation"]["is_valid"] is True, result["validation"]
+    [sid] = result["operations"][0]["suggestion_ids"]
+    content = (await sandbox.client.get_document_content(doc_id)).decode()
+    assert "ezd-review-change" not in content
+    deleted = content.index(f"<?ezd-review-start {sid}:ct-del:")
+    inserted = content.index(f"<?ezd-review-start {sid}:ct-ins:")
+    assert deleted < content.index('importance="optional"') < inserted
+    assert inserted < content.index('importance="required"')
+    assert content.count("Wait for the display.") == 2
+    [card] = [c for c in await live_client.get_comments(doc_id) if c["id"] == sid]
+    assert (card["type"], card["text"], card["quote"]) == (
+        "tracked_change",
+        "Add:",
+        "<step><cmd>Wait for the display.</cmd></step>",
+    )
+    resolved = await tools.call(
+        "resolve_suggestion",
+        document_id=doc_id,
+        suggestion_id=sid,
+        action="accept",
+        reason="Agreed",
+    )
+    assert resolved["validation"]["is_valid"] is True
+    final = (await sandbox.client.get_document_content(doc_id)).decode()
+    assert "ezd-review" not in final
+    assert final.count("Wait for the display.") == 1
+    assert 'importance="required"' in final and 'importance="optional"' not in final
+    await tools.call("finish_work", summary="done")

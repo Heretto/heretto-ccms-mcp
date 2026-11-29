@@ -3,6 +3,7 @@
 # ruff: noqa: F811  (pytest fixtures shared by import)
 
 import re
+from xml.etree import ElementTree as ET
 
 import httpx
 import pytest
@@ -1280,6 +1281,8 @@ async def test_an_edit_joining_a_carded_suggestion_makes_no_new_card(
     assert [r["id"] for r in _cards(fake, doc)] == [made["suggestion_id"]]
     assert result["operations"][0]["suggestion_ids"] == [made["suggestion_id"]]
     assert "cards" not in result and "cards_note" not in result
+    # Its card's excerpt follows it (see test_growing_our_carded_suggestion_...).
+    assert [c["text"] for c in result["cards_updated"]] == ["five or six"]
 
 
 async def test_untracked_edits_and_comments_make_no_cards(manager, fake, doc):
@@ -1503,3 +1506,427 @@ async def test_card_suggestions_through_the_tool(tools, fake, folder):
     [made] = result["cards"]
     assert made["previous_suggestion_id"] == THEIRS
     assert _ids_in_content(fake, doc) == [made["id"]]
+
+
+# Our cards follow our suggestions, as the editor keeps them: a carded
+# suggestion an edit removes entirely is archived (status closed alone), and
+# one an edit grows or shrinks has its card's label and excerpt updated
+# (PUT /comments/update, only on this account's own cards).
+
+
+def _cmd(session):
+    return next(e for e in elements(session.doc.root) if e.name == "cmd").handle
+
+
+async def _carded_insert(manager, doc):
+    """Our tracked insertion of a new step, with its card."""
+    session = await manager.documents.session(doc)
+    step = next(e for e in elements(session.doc.root) if e.name == "step").handle
+    made = await manager.edit_document(
+        doc,
+        [
+            {
+                "op": "insert_element",
+                "target": step,
+                "position": "after",
+                "xml": "<step><cmd>Wait.</cmd></step>",
+            }
+        ],
+        "Add a step",
+        track_changes=True,
+    )
+    [change_id] = made["operations"][0]["suggestion_ids"]
+    return change_id, made["operations"][0]["handle"]
+
+
+def _record_of(fake, doc, record_id):
+    return next(r for r in fake.comments[doc] if r["id"] == record_id)
+
+
+async def test_removing_our_carded_insertion_archives_its_card(
+    manager, fake, state, doc
+):
+    work = await begin(manager)
+    change_id, handle = await _carded_insert(manager, doc)
+    result = await manager.edit_document(
+        doc,
+        [{"op": "remove_element", "target": handle}],
+        "Not needed after all",
+        track_changes=True,
+    )
+    assert change_id.encode() not in fake.docs[doc].content
+    assert result["cards_archived"] == [{"id": change_id, "archived": True}]
+    record = _record_of(fake, doc, change_id)
+    # As the editor: closed alone, by us, after open.
+    assert [h if isinstance(h, str) else h[0] for h in record["history"]] == [
+        "open",
+        "closed",
+    ]
+    [thread] = [t for t in await manager.list_comments(doc) if t["id"] == change_id]
+    assert thread["archived"] is True
+    log = (state.directory / "work" / f"{work['work_id']}.jsonl").read_text()
+    assert '"action": "sync_cards"' in log
+
+
+async def test_an_untracked_edit_dropping_our_suggestion_archives_its_card(
+    manager, fake, doc
+):
+    await begin(manager)
+    made = await manager.suggest_change(doc, "three seconds", "five seconds", "Fix")
+    session = await manager.documents.session(doc)
+    result = await manager.edit_document(
+        doc,
+        [
+            {
+                "op": "replace_element",
+                "target": _cmd(session),
+                "xml": "<cmd>Press CAL for five seconds.</cmd>",
+            }
+        ],
+        "Settle it",
+    )
+    assert result["cards_archived"] == [{"id": made["suggestion_id"], "archived": True}]
+    assert _record_of(fake, doc, made["suggestion_id"])["history"][-1][0] == "closed"
+
+
+async def test_resolving_closes_the_card_with_its_decision_not_twice(
+    manager, fake, doc
+):
+    await begin(manager)
+    made = await manager.suggest_change(doc, "three seconds", "five seconds", "Fix")
+    result = await manager.edit_document(
+        doc,
+        [
+            {
+                "op": "resolve_suggestion",
+                "suggestion_id": made["suggestion_id"],
+                "action": "reject",
+            }
+        ],
+        "Keep three",
+    )
+    assert "cards_archived" not in result
+    history = _record_of(fake, doc, made["suggestion_id"])["history"]
+    assert [h if isinstance(h, str) else h[0] for h in history] == [
+        "open",
+        "rejected",
+        "closed",
+    ]
+
+
+async def test_another_persons_card_on_our_suggestion_is_left_alone(
+    manager, fake, folder
+):
+    # Jane made the card (in her name) for our card-less suggestion.
+    mine = "0f0e0d0c-0b0a-4909-8807-060504030201"
+    doc = fake.add_doc(folder, "a.dita", content=suggested_by(ME, mine))
+    fake.comments[doc] = [card(mine, user=JANE)]
+    await begin(manager)
+    session = await manager.documents.session(doc)
+    result = await manager.edit_document(
+        doc,
+        [
+            {
+                "op": "insert_text",
+                "target": _cmd(session),
+                "text": "ish",
+                "after": "five",
+            },
+        ],
+        "Hedge",
+        track_changes=True,
+    )
+    assert "cards_updated" not in result and "cards_archived" not in result
+    assert fake.comment_updates == []
+    result = await manager.edit_document(
+        doc,
+        [
+            {
+                "op": "replace_element",
+                "target": _cmd(session),
+                "xml": "<cmd>Press CAL.</cmd>",
+            }
+        ],
+        "Drop it",
+    )
+    assert "cards_archived" not in result
+    assert _record_of(fake, doc, mine)["history"] == ["open"]
+
+
+async def test_a_card_already_resolved_or_archived_is_not_archived_again(
+    manager, fake, doc
+):
+    await begin(manager)
+    change_id, handle = await _carded_insert(manager, doc)
+    _record_of(fake, doc, change_id)["history"].append(("closed", ME))
+    result = await manager.edit_document(
+        doc, [{"op": "remove_element", "target": handle}], "Drop", track_changes=True
+    )
+    assert "cards_archived" not in result
+    assert len(_record_of(fake, doc, change_id)["history"]) == 2
+
+
+async def test_a_card_that_cannot_be_archived_is_a_note(
+    manager, fake, doc, monkeypatch
+):
+    await begin(manager)
+    change_id, handle = await _carded_insert(manager, doc)
+
+    async def fails(*args, **kwargs):
+        raise ContentError("store unavailable")
+
+    monkeypatch.setattr(manager.client, "set_comment_status", fails)
+    result = await manager.edit_document(
+        doc, [{"op": "remove_element", "target": handle}], "Drop", track_changes=True
+    )
+    assert result["status"] == "committed"
+    assert change_id in result["cards_note"]
+    assert "store unavailable" in result["cards_note"]
+
+
+async def test_growing_our_carded_suggestion_updates_its_card(manager, fake, doc):
+    await begin(manager)
+    made = await manager.suggest_change(doc, "three seconds", "five seconds", "Fix")
+    change_id = made["suggestion_id"]
+    history = list(_record_of(fake, doc, change_id)["history"])
+    session = await manager.documents.session(doc)
+    result = await manager.edit_document(
+        doc,
+        [
+            {
+                "op": "insert_text",
+                "target": _cmd(session),
+                "text": " or six",
+                "after": "five",
+            }
+        ],
+        "Range",
+        track_changes=True,
+    )
+    assert result["cards_updated"] == [
+        {"id": change_id, "label": "Add:", "text": "five or six"}
+    ]
+    record = _record_of(fake, doc, change_id)
+    assert (record["text"], record["quote"]) == ("Add:", "five or six")
+    assert (record["type"], record["user"]) == ("tracked_change", ME)
+    assert record["history"] == history  # no status change
+    # Only the fields the editor's update sends, with id, type, user and
+    # archived as the store had them.
+    [body] = fake.comment_updates
+    sent = ET.fromstring(body)
+    assert dict(sent.attrib) == {
+        "id": change_id,
+        "type": "tracked_change",
+        "user": ME,
+        "archived": "false",
+    }
+    assert [c.tag for c in sent] == ["comment", "original_text"]
+
+
+async def test_shrinking_our_carded_insertion_updates_its_card(manager, fake, doc):
+    await begin(manager)
+    session = await manager.documents.session(doc)
+    made = await manager.edit_document(
+        doc,
+        [
+            {
+                "op": "insert_text",
+                "target": _cmd(session),
+                "text": " Then wait.",
+                "at": "end",
+            }
+        ],
+        "Wait",
+        track_changes=True,
+    )
+    [change_id] = made["operations"][0]["suggestion_ids"]
+    result = await manager.edit_document(
+        doc,
+        [{"op": "remove_text", "target": _cmd(session), "text": " Then"}],
+        "Shorter",
+        track_changes=True,
+    )
+    assert result["cards_updated"] == [
+        {"id": change_id, "label": "Add:", "text": " wait."}
+    ]
+
+
+async def test_an_unchanged_card_text_is_not_sent(manager, fake, doc):
+    await begin(manager)
+    change_id, handle = await _carded_insert(manager, doc)
+    # An attribute on our own new step changes the suggestion's coverage but
+    # not its card text (the excerpt shows no attributes).
+    await manager.edit_document(
+        doc,
+        [
+            {
+                "op": "set_attribute",
+                "target": handle,
+                "name": "importance",
+                "value": "optional",
+            }
+        ],
+        "Optional",
+        track_changes=True,
+    )
+    assert fake.comment_updates == []
+
+
+async def test_cards_turned_off_are_not_updated(manager, fake, doc):
+    await begin(manager)
+    await manager.suggest_change(doc, "three seconds", "five seconds", "Fix")
+    manager.suggestion_cards = False
+    session = await manager.documents.session(doc)
+    await manager.edit_document(
+        doc,
+        [
+            {
+                "op": "insert_text",
+                "target": _cmd(session),
+                "text": " or six",
+                "after": "five",
+            }
+        ],
+        "Range",
+        track_changes=True,
+    )
+    assert fake.comment_updates == []
+
+
+async def test_a_card_update_that_changes_more_is_reported_loudly(
+    manager, fake, state, doc, monkeypatch
+):
+    work = await begin(manager)
+    made = await manager.suggest_change(doc, "three seconds", "five seconds", "Fix")
+    handle = fake._comments
+
+    def rewrites_the_author(request, rest, user):
+        response = handle(request, rest, user)
+        if rest == ["comments", "update"]:
+            fake.comments[doc][0]["user"] = "someone@else.com"
+        return response
+
+    monkeypatch.setattr(fake, "_comments", rewrites_the_author)
+    session = await manager.documents.session(doc)
+    result = await manager.edit_document(
+        doc,
+        [
+            {
+                "op": "insert_text",
+                "target": _cmd(session),
+                "text": " or six",
+                "after": "five",
+            }
+        ],
+        "Range",
+        track_changes=True,
+    )
+    assert result["status"] == "committed"
+    assert "cards_updated" not in result
+    assert "Tell the user" in result["cards_warning"]
+    assert "author" in result["cards_warning"]
+    assert made["suggestion_id"] in result["cards_warning"]
+    log = (state.directory / "work" / f"{work['work_id']}.jsonl").read_text()
+    assert '"warnings"' in log
+
+
+async def test_a_swallowed_card_update_is_a_note(manager, fake, doc):
+    await begin(manager)
+    await manager.suggest_change(doc, "three seconds", "five seconds", "Fix")
+    fake.comment_writes = "swallowed"
+    session = await manager.documents.session(doc)
+    result = await manager.edit_document(
+        doc,
+        [
+            {
+                "op": "insert_text",
+                "target": _cmd(session),
+                "text": " or six",
+                "after": "five",
+            }
+        ],
+        "Range",
+        track_changes=True,
+    )
+    assert result["status"] == "committed"
+    assert "didn't confirm" in result["cards_note"]
+
+
+async def test_update_card_touches_only_our_own_cards(ccms, fake, folder):
+    doc = fake.add_doc(folder, "a.dita", content=suggested_by(JANE))
+    fake.comments[doc] = [
+        card(THEIRS, user=JANE),
+        {**card(OTHER_CARD, user=ME), "type": "comment"},
+    ]
+    for record_id in (THEIRS, OTHER_CARD):
+        with pytest.raises(ContentError, match="only this account's own cards"):
+            await ccms.update_card(doc, record_id, "Add:", "x", ME)
+    with pytest.raises(ContentError, match="isn't on"):
+        await ccms.update_card(doc, MISSING_CARD, "Add:", "x", ME)
+    assert fake.comment_updates == []
+
+
+async def test_update_card_needs_add_comment(ccms, fake, folder, monkeypatch):
+    doc = fake.add_doc(folder, "a.dita", content=suggested_by(ME, OTHER_CARD))
+    fake.comments[doc] = [card(OTHER_CARD, user=ME)]
+    asked = []
+    authorize = ccms._authorize
+
+    async def recording(operation, *args, **kwargs):
+        asked.append(operation)
+        return await authorize(operation, *args, **kwargs)
+
+    monkeypatch.setattr(ccms, "_authorize", recording)
+    await ccms.update_card(doc, OTHER_CARD, "Add:", "fives", ME)
+    assert asked[0] == "add_comment"
+    ccms.policy = Policy(Access.READ, Access.READ)
+    with pytest.raises(PolicyDenied):
+        await ccms.update_card(doc, OTHER_CARD, "Add:", "six", ME)
+    assert len(fake.comment_updates) == 1
+
+
+async def test_update_card_sends_back_the_stored_suggestion_text(ccms, fake, folder):
+    doc = fake.add_doc(folder, "a.dita", content=suggested_by(ME, OTHER_CARD))
+    fake.comments[doc] = [{**card(OTHER_CARD, user=ME), "suggestion": "kept"}]
+    record = await ccms.update_card(doc, OTHER_CARD, "Add:", "fives", ME)
+    assert record["quote"] == "fives"
+    assert ET.fromstring(fake.comment_updates[0]).findtext("suggestion") == "kept"
+    assert fake.comments[doc][0]["suggestion"] == "kept"
+
+
+OTHER_CARD = "7a7b7c7d-1111-4222-8333-944455556666"
+MISSING_CARD = "00000000-1111-4222-8333-944455556666"
+
+
+async def test_an_attribute_change_as_a_replacement_gets_one_card(tools, fake, folder):
+    doc = fake.add_doc(folder, "a.dita", content=STEP)
+    await tools("begin_work", title="t", intent="i")
+    session = await tools("read_document", document_id=doc)
+    step = re.search(r'<step mcp:h="(e\d+)"', session["content"]).group(1)
+    result = await tools(
+        "edit_document",
+        document_id=doc,
+        operations=[
+            {
+                "op": "set_attribute",
+                "target": step,
+                "name": "importance",
+                "value": "optional",
+            }
+        ],
+        reason="Optional step",
+        track_changes=True,
+        track_attributes_as="element_replacement",
+    )
+    assert result["track_attributes_as"] == "element_replacement"
+    [change_id] = result["operations"][0]["suggestion_ids"]
+    [record] = _cards(fake, doc)
+    assert record["id"] == change_id
+    assert (record["text"], record["quote"]) == (
+        "Add:",
+        "<step><cmd>Press CAL for three seconds.</cmd></step>",
+    )
+    content = fake.docs[doc].content.decode()
+    assert f"{change_id}:ct-del:" in content and f"{change_id}:ct-ins:" in content
+    assert content.index(":ct-del:") < content.index(":ct-ins:")
+    assert "ezd-review-change" not in content

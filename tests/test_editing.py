@@ -1075,3 +1075,381 @@ def test_relabel_changes_renames_each():
     renamed = serialize(relabel_changes(edited, {a: new_a, b: new_b}).doc)
     assert a not in renamed and b not in renamed
     assert renamed == out.replace(a, new_a).replace(b, new_b)
+
+
+# Several insertions at one place keep their order (as Heretto's editor
+# places a batch: EttoActionTxnBuilder.doInsert).
+
+
+def _insert(target, position, name):
+    return {
+        "op": "insert_element",
+        "target": target,
+        "position": position,
+        "xml": f"<step><cmd>{name}</cmd></step>",
+    }
+
+
+@pytest.mark.parametrize("track", [False, True])
+@pytest.mark.parametrize("position", ["before", "after", "first_child", "last_child"])
+def test_insertions_at_one_place_land_in_the_order_given(track, position):
+    target = "e9" if position in ("before", "after") else "e5"
+    out, results, _ = run(
+        [_insert(target, position, n) for n in ("A", "B", "C")], "e5", track=track
+    )
+    text = short(out)
+    assert text.index(">A<") < text.index(">B<") < text.index(">C<")
+    if position == "after":
+        assert "Wait for the display.</cmd></step><?ins?>" in text or not track
+        assert text.index("display.") < text.index(">A<")
+        assert text.index(">C<") < text.index("again.")
+    if track:
+        # One suggestion, as before: adjacent insertions by one person merge.
+        assert len({i for r in results for i in r["suggestion_ids"]}) == 1
+
+
+def test_insertions_after_different_targets_are_independent():
+    out, _, _ = run(
+        [
+            _insert("e6", "after", "A"),
+            _insert("e9", "after", "B"),
+            _insert("e6", "after", "C"),
+        ],
+        "e5",
+    )
+    text = short(out)
+    order = [text.index(s) for s in (">A<", ">C<", "display.", ">B<", "again.")]
+    assert order == sorted(order)
+
+
+def test_inserting_after_an_inserted_element_still_goes_right_after_it():
+    out, results, _ = run(
+        [_insert("e9", "after", "A"), _insert("e9", "after", "B")], "e5"
+    )
+    a = results[0]["handle"]
+    out, _, _ = run(
+        [
+            _insert("e9", "after", "A"),
+            _insert("e13", "after", "A2"),  # e13 is A
+            _insert("e9", "after", "B"),
+        ],
+        "e5",
+    )
+    assert a == "e13"
+    text = short(out)
+    order = [text.index(s) for s in (">A<", ">B<", ">A2<")]
+    assert order == sorted(order)
+
+
+# Attribute changes reviewers can resolve in Heretto's editor:
+# track_attributes_as="element_replacement" marks the element deleted and its
+# changed copy inserted right after it, one change with one ID, as the editor
+# records a replacement (EttoActionTxnBuilder.doRemoveInsertReplace).
+
+
+def run_replacing(ops, *targets, doc=TASK):
+    session = DocSession(doc)
+    edited, results = apply_operations(
+        session,
+        scope(*targets),
+        ops,
+        track=True,
+        account=ME,
+        attributes="element_replacement",
+    )
+    return serialize(edited.doc), results, edited
+
+
+def _ids(xml):
+    return re.findall(r"<\?ezd-review-(?:start|end) ([0-9a-f-]{36})", xml)
+
+
+def test_an_attribute_change_as_an_element_replacement():
+    out, results, edited = run_replacing(
+        [
+            {
+                "op": "set_attribute",
+                "target": "e9",
+                "name": "importance",
+                "value": "required",
+            }
+        ],
+        "e9",
+    )
+    assert (
+        '<?del?><step importance="optional"><cmd>Wait for the display.</cmd></step>'
+        '<?end?><?ins?><step importance="required"><cmd>Wait for the display.</cmd>'
+        "</step><?end?>"
+    ) in short(out)
+    assert "ezd-review-change" not in out
+    [change_id] = results[0]["suggestion_ids"]
+    assert set(_ids(out)) == {change_id}
+    assert results[0]["handle"] == "e13" and "note" not in results[0]
+    # One card, for the insertion, as the editor gives a replacement.
+    assert card_text(edited.doc.root, change_id) == (
+        "Add:",
+        "<step><cmd>Wait for the display.</cmd></step>",
+    )
+
+
+@pytest.mark.parametrize(
+    "accept, kept", [(True, 'importance="required"'), (False, 'importance="optional"')]
+)
+def test_the_editor_can_accept_or_reject_the_replacement(accept, kept):
+    from heretto_ccms_mcp.tracking import resolve
+
+    out, results, edited = run_replacing(
+        [
+            {
+                "op": "set_attribute",
+                "target": "e9",
+                "name": "importance",
+                "value": "required",
+            }
+        ],
+        "e9",
+    )
+    resolve(edited.doc.root, results[0]["suggestion_ids"][0], accept)
+    out = serialize(edited.doc)
+    assert "ezd-review" not in out
+    assert out.count("Wait for the display.") == 1
+    assert f"<step {kept}><cmd>Wait for the display." in out
+
+
+def test_several_attribute_changes_to_one_element_make_one_replacement():
+    out, results, _ = run_replacing(
+        [
+            {
+                "op": "set_attribute",
+                "target": "e9",
+                "name": "importance",
+                "value": "required",
+            },
+            {
+                "op": "set_attribute",
+                "target": "e9",
+                "name": "audience",
+                "value": "admin",
+            },
+            {"op": "remove_attribute", "target": "e9", "name": "importance"},
+        ],
+        "e9@importance",
+        "e9@audience",
+    )
+    assert out.count("Wait for the display.") == 2
+    assert '<?ins?><step audience="admin"><cmd>' in short(out)
+    assert len({i for r in results for i in r["suggestion_ids"]}) == 1
+    assert {r["handle"] for r in results} == {"e13"}
+
+
+def test_remove_attribute_as_an_element_replacement():
+    out, _, _ = run_replacing(
+        [{"op": "remove_attribute", "target": "e9", "name": "importance"}], "e9"
+    )
+    assert '<?del?><step importance="optional">' in short(out)
+    assert "<?end?><?ins?><step><cmd>Wait" in short(out)
+
+
+def test_a_no_op_attribute_change_changes_nothing():
+    out, results, _ = run_replacing(
+        [
+            {
+                "op": "set_attribute",
+                "target": "e9",
+                "name": "importance",
+                "value": "optional",
+            }
+        ],
+        "e9",
+    )
+    assert out == TASK.decode()
+    assert results[0]["suggestion_ids"] == []
+
+
+def test_replace_element_changing_attributes_replaces_it_whole():
+    out, results, _ = run_replacing(
+        [
+            {
+                "op": "replace_element",
+                "target": "e9",
+                "xml": '<step audience="admin"><cmd>Wait for the beep.</cmd></step>',
+            }
+        ],
+        "e5",
+    )
+    assert (
+        '<?del?><step importance="optional"><cmd>Wait for the display.</cmd></step>'
+        '<?end?><?ins?><step audience="admin"><cmd>Wait for the beep.</cmd></step>'
+        "<?end?>"
+    ) in short(out)
+    assert results[0]["handle"] != "e9"
+
+
+def test_replace_element_changing_only_content_stays_in_place():
+    out, _, _ = run_replacing(
+        [
+            {
+                "op": "replace_element",
+                "target": "e9",
+                "xml": '<step importance="optional"><cmd>Wait for the beep.</cmd></step>',
+            }
+        ],
+        "e5",
+    )
+    assert out.count("<step importance") == 1
+    assert "<?ins?>beep.<?end?><?del?>display.<?end?>" in short(out)
+
+
+def test_replace_content_replaces_a_child_whose_attributes_change():
+    out, _, _ = run_replacing(
+        [
+            {
+                "op": "replace_content",
+                "target": "e5",
+                "xml": (
+                    "<step><cmd>Press <uicontrol>CAL</uicontrol> for three seconds."
+                    "</cmd></step>"
+                    '<step importance="required"><cmd>Wait for the display.</cmd></step>'
+                    "<step><cmd>Press CAL again.</cmd></step>"
+                ),
+            }
+        ],
+        "e5",
+    )
+    assert "ezd-review-change" not in out
+    assert '<?end?><?ins?><step importance="required">' in short(out)
+    assert out.count("Press CAL again.") == 1
+
+
+def test_attribute_changes_to_our_own_new_element_are_made_on_it():
+    out, results, _ = run_replacing(
+        [
+            _insert("e9", "after", "New"),
+            {
+                "op": "set_attribute",
+                "target": "e13",
+                "name": "importance",
+                "value": "optional",
+            },
+        ],
+        "e5",
+    )
+    assert out.count(">New<") == 1
+    assert '<?ins?><step importance="optional"><cmd>New</cmd></step><?end?>' in short(
+        out
+    )
+    assert results[1]["suggestion_ids"] == results[0]["suggestion_ids"]
+
+
+def test_removing_the_replaced_element_later_in_the_call_leaves_a_deletion():
+    out, results, _ = run_replacing(
+        [
+            {
+                "op": "set_attribute",
+                "target": "e9",
+                "name": "importance",
+                "value": "required",
+            },
+            {"op": "remove_element", "target": "e9"},
+        ],
+        "e5",
+    )
+    assert '<?del?><step importance="optional">' in short(out)
+    assert "<?ins?>" not in short(out)
+    assert out.count("Wait for the display.") == 1
+
+
+def test_element_replacement_is_refused_where_it_would_duplicate_markup():
+    commented = TASK.replace(
+        b"Wait for",
+        b"<?ezd-review-start c0ffee00-0000-4000-8000-000000000001:comment:"
+        b"pat@example.com:1?>Wait<?ezd-review-end c0ffee00-0000-4000-8000-"
+        b"000000000001?> for",
+    )
+    with pytest.raises(ContentError, match="holds comments or suggestions"):
+        run_replacing(
+            [
+                {
+                    "op": "set_attribute",
+                    "target": "e9",
+                    "name": "importance",
+                    "value": "required",
+                }
+            ],
+            "e9",
+            doc=commented,
+        )
+
+
+def test_element_replacement_of_the_root_is_refused():
+    with pytest.raises(ContentError, match="root element"):
+        run_replacing(
+            [{"op": "set_attribute", "target": "e1", "name": "audience", "value": "x"}],
+            "e1",
+        )
+
+
+def test_element_replacement_needs_track_changes_and_a_known_mode():
+    session = DocSession(TASK)
+    op = [{"op": "set_attribute", "target": "e9", "name": "importance", "value": "x"}]
+    with pytest.raises(ContentError, match="only with track_changes"):
+        apply_operations(
+            session, scope("e9"), op, False, ME, attributes="element_replacement"
+        )
+    with pytest.raises(ContentError, match="track_attributes_as must be one of"):
+        apply_operations(session, scope("e9"), op, True, ME, attributes="element")
+
+
+def test_an_attribute_scope_covers_its_element_replacement():
+    out, _, _ = run_replacing(
+        [
+            {
+                "op": "set_attribute",
+                "target": "e9",
+                "name": "importance",
+                "value": "required",
+            },
+            {
+                "op": "set_attribute",
+                "target": "e9",
+                "name": "importance",
+                "value": "high",
+            },
+        ],
+        "e9@importance",
+    )
+    assert '<?ins?><step importance="high">' in short(out)
+    with pytest.raises(ScopeError):
+        run_replacing(
+            [
+                {
+                    "op": "set_attribute",
+                    "target": "e9",
+                    "name": "importance",
+                    "value": "x",
+                },
+                {
+                    "op": "set_attribute",
+                    "target": "e9",
+                    "name": "audience",
+                    "value": "y",
+                },
+            ],
+            "e9@importance",
+        )
+
+
+def test_the_attribute_note_points_to_element_replacement():
+    _, results, _ = run(
+        [
+            {
+                "op": "set_attribute",
+                "target": "e9",
+                "name": "importance",
+                "value": "required",
+            }
+        ],
+        "e9",
+        track=True,
+    )
+    assert "element_replacement" in results[0]["note"]

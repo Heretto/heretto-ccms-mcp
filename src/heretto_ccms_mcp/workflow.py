@@ -30,6 +30,7 @@ from .comments import (
     ARCHIVED,
     CARD,
     STATUS_CHOICES,
+    CardChanged,
     open_comments,
     read_threads,
 )
@@ -317,6 +318,15 @@ def _renamed(detail: Any, cards: list[dict]) -> Any:
         return value
 
     return rename(detail)
+
+
+def _with_notes(result: dict, extra: dict) -> dict:
+    """``result`` updated with ``extra``, keeping both cards_note texts."""
+    merged = {**result, **extra}
+    notes = [d["cards_note"] for d in (result, extra) if d.get("cards_note")]
+    if notes:
+        merged["cards_note"] = "; ".join(notes)
+    return merged
 
 
 def _flat_metadata(info: dict) -> dict[str, str]:
@@ -1123,10 +1133,14 @@ class WorkManager:
         targets: Optional[list] = None,
         track_changes: bool = False,
         if_locked: Optional[str] = None,
+        track_attributes_as: str = "attribute",
     ) -> dict:
         """Apply atomic operations as one commit. Optionally confined to a
         scope, given inline as ``targets`` or by ``scope_id`` from
-        declare_scope; without either, the operations aren't confined."""
+        declare_scope; without either, the operations aren't confined.
+        ``track_attributes_as`` "element_replacement" records tracked
+        attribute changes as a replacement of the element, which Heretto's
+        editor can accept or reject (editing.ATTRIBUTE_MODES)."""
         self._require_work()
         reason = _require_reason(reason)
         message = reason
@@ -1179,7 +1193,12 @@ class WorkManager:
                 for op in operations
             )
             edited, results = apply_operations(
-                session, scope, operations, track_changes, self.account
+                session,
+                scope,
+                operations,
+                track_changes,
+                self.account,
+                attributes=track_attributes_as,
             )
             removable = {
                 r["suggestion_id"]
@@ -1241,6 +1260,7 @@ class WorkManager:
             scope_id=scope_id,
             confined=scope.targets is not None,
             track_changes=track_changes,
+            track_attributes_as=track_attributes_as,
             rewrites_document=rewrites.get("root", False),
             operations=[
                 {
@@ -1256,12 +1276,19 @@ class WorkManager:
             for r in result.get("operations", [])
             if r.get("op") == "resolve_suggestion" and r.get("suggestion_id")
         }
-        return {
-            **result,
-            "track_changes": track_changes,
-            "updated": updated,
-            **await self._close_cards(document_id, resolved),
-        }
+        return _with_notes(
+            {
+                **result,
+                "track_changes": track_changes,
+                **(
+                    {"track_attributes_as": track_attributes_as}
+                    if track_attributes_as != "attribute"
+                    else {}
+                ),
+                "updated": updated,
+            },
+            await self._close_cards(document_id, resolved),
+        )
 
     async def _edit_tree(
         self,
@@ -1284,7 +1311,12 @@ class WorkManager:
         one of ours without a card (card_suggestions); None: none. The store
         picks a card's ID, so the cards are made first and the content is
         written with their IDs as the suggestions' IDs: one write, and the IDs
-        never change afterwards. Cards are withdrawn if the write fails."""
+        never change afterwards. Cards are withdrawn if the write fails.
+
+        After the write, this agent's existing cards follow the content as
+        the editor keeps them (_sync_cards): a carded suggestion the edit
+        removed entirely is archived, and one it grew or shrank has its card's
+        label and excerpt updated."""
         self._require_work()
         edited: dict = {}
 
@@ -1297,6 +1329,8 @@ class WorkManager:
             # Review ops (resolve_suggestion) may remove their own markup; the
             # make hook reports which IDs, so the anchor check allows them.
             allowed = removable | frozenset(detail.pop("removable", ()))
+            edited["own_before"] = own_changes(session.doc.root, self.account)
+            edited["resolved"] = allowed
             new = serialize(changed.doc).encode("utf-8")
             if new != session.stored:
                 check_well_formed(new)
@@ -1366,7 +1400,121 @@ class WorkManager:
                 cards=edited["cards"],
                 reason=reason,
             )
-        return {**result, **edited.get("detail", {})}
+        return _with_notes(
+            {**result, **edited.get("detail", {})},
+            await self._sync_cards(document_id, edited, reason),
+        )
+
+    async def _sync_cards(self, document_id: str, edited: dict, reason: str) -> dict:
+        """Keep this agent's existing Review panel cards in step with a write,
+        as Heretto's editor does after an edit of its own (CommentPlugin's
+        TCListener):
+
+        - A carded suggestion the edit removed entirely from the content (its
+          element replaced or removed, our own insertion deleted again) has
+          its open card archived: status ``closed`` alone, as
+          ``removeRecordedPiRemovals`` -> ``removeComment`` -> ``removeRecord``
+          -> ``sendArchiveRequest`` sends it.
+        - A carded suggestion the edit grew or shrank (a merged insertion) has
+          its card's label and excerpt updated to editing.card_text, as
+          ``MyTrackedChangeMutationEventHandler`` -> ``updateReviewRecord``
+          does (client.update_card, narrowly).
+
+        Only cards by this agent's account, never anyone else's; suggestions
+        resolved by this write are left to _close_cards, and cards made by
+        it are already current. Best effort: the content change stands, so
+        problems are reported in cards_note, or, if Heretto changed more of a
+        card than its text, in cards_warning."""
+        before = edited.get("own_before") or {}
+        session = edited.get("session")
+        if not before or session is None:
+            return {}
+        root = session.doc.root
+        after = own_changes(root, self.account)
+        skip = set(edited.get("resolved", ())) | set(edited.get("cards", ()))
+        gone = [i for i in before if i not in after and i not in skip]
+        grown = [
+            i for i in before if i in after and before[i] != after[i] and i not in skip
+        ]
+        if not self.suggestion_cards:
+            grown = []
+        if not gone and not grown:
+            return {}
+        try:
+            records = {r["id"]: r for r in await self.client.get_comments(document_id)}
+        except CredentialsRefused:
+            raise
+        except Exception as e:  # noqa: BLE001 - reported to the agent
+            return {
+                "cards_note": "Couldn't read the Review panel to bring this "
+                f"agent's cards up to date: {e}"
+            }
+
+        def ours(record: Optional[dict]) -> bool:
+            return (
+                record is not None
+                and record["type"] == CARD
+                and (record["author"] or "").casefold() == self.account.casefold()
+                and not record["archived"]
+            )
+
+        archived, updated, notes, warnings = [], [], [], []
+        for change_id in gone:
+            record = records.get(change_id)
+            if not ours(record) or record["status"] != "open":
+                continue
+            try:
+                await self.client.set_comment_status(document_id, change_id, ARCHIVED)
+                archived.append({"id": change_id, "archived": True})
+            except CredentialsRefused:
+                raise
+            except Exception as e:  # noqa: BLE001 - reported to the agent
+                notes.append(f"card {change_id} couldn't be archived ({e})")
+        for change_id in grown:
+            record = records.get(change_id)
+            if not ours(record):
+                continue
+            label, excerpt = card_text(root, change_id)
+            if (record["text"], record["quote"]) == (label, excerpt):
+                continue
+            try:
+                await self.client.update_card(
+                    document_id, change_id, label, excerpt, self.account
+                )
+                updated.append({"id": change_id, "label": label, "text": excerpt})
+            except CredentialsRefused:
+                raise
+            except CardChanged as e:
+                logger.error(f"Card update changed more than its text: {e}")
+                warnings.append(str(e))
+            except Exception as e:  # noqa: BLE001 - reported to the agent
+                notes.append(f"card {change_id}'s text couldn't be updated ({e})")
+        out: dict = {}
+        if archived:
+            out["cards_archived"] = archived
+        if updated:
+            out["cards_updated"] = updated
+        if notes:
+            out["cards_note"] = (
+                "The content change stands, but the Review panel wasn't brought "
+                "up to date: " + "; ".join(notes)
+            )
+        if warnings:
+            out["cards_warning"] = (
+                "Tell the user: Heretto's review store changed more than this "
+                "agent's card text. " + " ".join(warnings)
+            )
+        if archived or updated or warnings:
+            self._audit(
+                "comment",
+                action="sync_cards",
+                document_id=document_id,
+                archived=[c["id"] for c in archived],
+                updated=[c["id"] for c in updated],
+                **({"warnings": warnings} if warnings else {}),
+                reason=reason,
+            )
+        return out
 
     async def _make_cards(
         self, document_id: str, stored: DocSession, changed: DocSession, every: bool
@@ -1562,10 +1710,9 @@ class WorkManager:
         )
         if result.get("status") not in ("committed", "staged"):
             return result
-        return {
-            **result,
-            **await self._close_cards(document_id, {suggestion_id: accept}),
-        }
+        return _with_notes(
+            result, await self._close_cards(document_id, {suggestion_id: accept})
+        )
 
     async def _card_only(self, document_id: str, change_id: str) -> Optional[dict]:
         """The open card of a suggestion with no markers in the content, if

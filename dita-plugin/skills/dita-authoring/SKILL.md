@@ -162,8 +162,10 @@ Practices:
   `scope_id`.
 - Replacing inline text with an element takes `replace_content` on the element
   that holds it, because `replace_text` works only on plain text.
-- Set `track_changes` to make edits into suggestions for review. Tracked changes
-  to attributes can't be resolved in Heretto's editor, so make those direct.
+- Set `track_changes` to make edits into suggestions for review. Heretto's
+  editor can't resolve a tracked attribute change, so for one also set
+  `track_attributes_as` to `element_replacement` (the element is marked deleted
+  and its changed copy inserted).
 - Group edits with `begin_change` and `commit_change` only if they must land
   together, like a new topic and the map that references it. Commit promptly.
 - Other text files use `update_document_content`, metadata uses `update_metadata`,

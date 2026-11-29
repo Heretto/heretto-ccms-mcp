@@ -22,9 +22,13 @@ from .comments import (
     ARCHIVED,
     CARD,
     STATUSES,
+    CardChanged,
+    card_update,
     parse_record,
     parse_records,
     parse_reply,
+    raw_record,
+    record_of,
 )
 from .config import Settings
 from .content import ContentError
@@ -1038,6 +1042,71 @@ class HerettoCCMSClient:
             data=body.encode("utf-8"),
         )
         return parse_record(response.text)
+
+    async def update_card(
+        self, document_id: str, card_id: str, label: str, excerpt: str, owner: str
+    ) -> Dict[str, Any]:
+        """Change the label and excerpt of one of ``owner``'s suggestion cards,
+        as Heretto's editor does when a suggestion grows or shrinks
+        (ReviewModelContainer.updateReviewRecord, GWT UpdateReviewRecord).
+
+        Over REST that's PUT /comments/update, which rewrites whatever the body
+        says (type, author, archived) on any record, with no ownership check.
+        So it is used only here, narrowly: the record must be on the document,
+        a ``tracked_change`` card by ``owner``; the body sends back its id,
+        type, user and archived flag exactly as stored; and the record is read
+        again. CardChanged if anything but the label and excerpt changed;
+        ContentError if they didn't change."""
+        decision = await self._authorize("add_comment", document_id)
+        _check_id(card_id, "comment id")
+        read = await self._authorize("get_comments", document_id)
+        url = self._store_url("file", _check_id(document_id), "comments")
+
+        async def stored() -> Optional[ET.Element]:
+            return raw_record((await self._request(read, "GET", url)).text, card_id)
+
+        element = await stored()
+        if element is None:
+            raise ContentError(f"Comment {card_id} isn't on {document_id}")
+        before = record_of(element)
+        if before["type"] != CARD or (before["author"] or "").casefold() != (
+            owner.casefold()
+        ):
+            raise ContentError(
+                f"Record {card_id} isn't a suggestion card by {owner}; only this "
+                "account's own cards are updated"
+            )
+        await self._request(
+            decision,
+            "PUT",
+            self._store_url("comments", "update"),
+            headers={"Content-Type": "application/xml"},
+            data=card_update(element, label, excerpt),
+        )
+        element = await stored()
+        if element is None:
+            raise CardChanged(
+                f"Card {card_id} is no longer in Heretto's review store after "
+                "updating its text"
+            )
+        after = record_of(element)
+        changed = sorted(
+            k
+            for k in before
+            if k not in ("text", "quote", "in_content") and after[k] != before[k]
+        )
+        if changed:
+            raise CardChanged(
+                f"Updating card {card_id}'s text also changed its "
+                f"{', '.join(changed)} in Heretto's review store (before: "
+                + ", ".join(f"{k}={before[k]!r}" for k in changed)
+                + "; after: "
+                + ", ".join(f"{k}={after[k]!r}" for k in changed)
+                + ")"
+            )
+        if (after["text"], after["quote"]) != (label, excerpt):
+            raise ContentError(f"Heretto didn't confirm the update of card {card_id}")
+        return after
 
     async def add_comment_reply(
         self, document_id: str, comment_id: str, text: str

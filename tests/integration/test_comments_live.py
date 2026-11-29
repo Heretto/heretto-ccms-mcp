@@ -616,3 +616,73 @@ async def test_reports_stay_inside_what_can_be_read(
     assert isinstance(overview, dict)
     with pytest.raises(PolicyDenied):
         await scoped_client.quality_report(live_config.sandbox_folder, "FOLDER")
+
+
+async def test_our_cards_follow_later_edits(tools, sandbox, live_client):
+    """As Heretto's editor keeps them: an edit that grows our carded
+    suggestion updates its card's excerpt (PUT /comments/update, author, type,
+    archived and history unchanged), and one that removes our suggestion
+    entirely archives its card (closed alone)."""
+    doc = await sandbox.create_topic("c-cards-follow.dita", "Comments", BODY)
+    await tools.call("begin_work", title="Comments", intent="Test comments")
+    made = await tools.call(
+        "suggest_change",
+        document_id=doc,
+        find="three seconds",
+        replace_with="five seconds",
+        reason="The SME says five",
+    )
+    sid = made["suggestion_id"]
+    [before] = await live_client.get_comments(doc)
+    found = await tools.call("find_in_document", document_id=doc, xpath="//body/p")
+    (p,) = (m["handle"] for m in found["matches"])
+    grown = await tools.call(
+        "edit_document",
+        document_id=doc,
+        operations=[
+            {"op": "insert_text", "target": p, "text": " or six", "after": "five"}
+        ],
+        reason="A range",
+        track_changes=True,
+    )
+    assert grown["operations"][0]["suggestion_ids"] == [sid]
+    assert grown["cards_updated"] == [
+        {"id": sid, "label": "Add:", "text": "five or six"}
+    ]
+    assert "cards_warning" not in grown and "cards_note" not in grown
+    [after] = await live_client.get_comments(doc)
+    assert after["quote"] == "five or six" and after["text"] == "Add:"
+    for key in ("id", "type", "author", "archived", "status", "history", "created"):
+        assert after[key] == before[key], key
+
+    added = await tools.call(
+        "edit_document",
+        document_id=doc,
+        operations=[
+            {
+                "op": "insert_element",
+                "target": p,
+                "position": "after",
+                "xml": "<p>Extra.</p>",
+            }
+        ],
+        reason="An extra paragraph",
+        track_changes=True,
+    )
+    [extra] = added["operations"][0]["suggestion_ids"]
+    removed = await tools.call(
+        "edit_document",
+        document_id=doc,
+        operations=[
+            {"op": "remove_element", "target": added["operations"][0]["handle"]}
+        ],
+        reason="Not needed after all",
+        track_changes=True,
+    )
+    assert removed["cards_archived"] == [{"id": extra, "archived": True}]
+    assert extra.encode() not in await live_client.get_document_content(doc)
+    cards = {c["id"]: c for c in await live_client.get_comments(doc)}
+    assert cards[extra]["archived"] is True and cards[extra]["status"] == "closed"
+    assert [h["status"] for h in cards[extra]["history"]] == ["closed", "open"]
+    assert cards[sid]["archived"] is False  # the other card is untouched
+    await tools.call("finish_work", summary="Cards followed the edits")

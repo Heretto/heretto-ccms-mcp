@@ -51,7 +51,7 @@ from .client import _check_id as check_id
 from .comments import STATUS_CHOICES, read_threads
 from .config import get_settings, policy_config, settings_source
 from .documents import READ_LIMIT, Documents
-from .editing import DISPOSITIONS, MAX_OPERATIONS, POSITIONS
+from .editing import ATTRIBUTE_MODES, DISPOSITIONS, MAX_OPERATIONS, POSITIONS
 from .files import check_file, image_type, read_upload, text_type
 from .impact import analyze_impact
 from .locks import LockKind, classify
@@ -860,10 +860,20 @@ TOOLS: list[types.Tool] = [
             "list_reviews; each operation's suggestion_ids, including one an "
             "edit merged into), with a Review panel card as Heretto's editor "
             "makes (cards; cards_note if none could be made); without it, the "
-            "change is made directly. Heretto's "
-            "editor can't resolve tracked attribute changes, so make those "
-            "untracked unless a reviewer will resolve them with the "
-            "resolve_suggestion operation or tool. "
+            "change is made directly. Your own suggestions' cards follow later "
+            "edits, as in the editor: one an edit removes entirely is archived "
+            "(cards_archived), one it grows or shrinks gets its excerpt updated "
+            "(cards_updated); a cards_warning must be passed on to the user. "
+            "Heretto's editor can't accept or reject tracked attribute changes: "
+            "with track_attributes_as element_replacement, a tracked attribute "
+            "change (set_attribute, remove_attribute, or replace_element or "
+            "replace_content changing an element's attributes) is recorded "
+            "instead as a replacement of the whole element (the old one marked "
+            "deleted, its changed copy inserted after it, one suggestion), which "
+            "the editor can resolve; operations naming the old handle later in "
+            "the call act on the copy, whose handle the result gives. Otherwise "
+            "make attribute changes untracked unless a reviewer will resolve "
+            "them with the resolve_suggestion operation or tool. "
             "To confine the edit, optionally pass targets (the elements, or single "
             "attributes, you intend to change): operations outside them are then "
             "refused; a target also covers placing content directly before or "
@@ -872,7 +882,8 @@ TOOLS: list[types.Tool] = [
             "resolve_draft_comment and resolve_suggestion tools are turned on. "
             "Operations:\n"
             "- insert_element {target, position: before|after|first_child|"
-            "last_child, xml}: one new element\n"
+            "last_child, xml}: one new element. Several at the same target and "
+            "position land in the order given\n"
             "- replace_element {target, xml}; replace_content {target, xml}: the "
             "element's content (text and markup)\n"
             "- remove_element {target}; move_element {target, to, position}; "
@@ -963,6 +974,17 @@ TOOLS: list[types.Tool] = [
                     "description": (
                         "Record the operations as tracked changes for review "
                         "(default false)"
+                    ),
+                },
+                "track_attributes_as": {
+                    "type": "string",
+                    "enum": list(ATTRIBUTE_MODES),
+                    "description": (
+                        "With track_changes: how attribute changes are recorded. "
+                        "attribute (default): Heretto's attribute-change markup, "
+                        "which its editor shows but can't accept or reject. "
+                        "element_replacement: the element is marked deleted and "
+                        "its changed copy inserted, which the editor can resolve"
                     ),
                 },
                 **WRITE_PROPERTIES,
@@ -2695,6 +2717,7 @@ async def _dispatch(
                 targets=arguments.get("targets"),
                 track_changes=arguments.get("track_changes", False),
                 if_locked=arguments.get("if_locked"),
+                track_attributes_as=arguments.get("track_attributes_as", "attribute"),
             )
         )
 
@@ -3170,7 +3193,9 @@ MAKING CHANGES (when writes are allowed):
    b. edit_document with atomic operations on elements by handle (insert,
       replace, remove, move or rename an element; insert, remove or replace
       text; set or remove an attribute), and a reason. Set track_changes to
-      make them suggestions for review instead of direct changes. To guard
+      make them suggestions for review instead of direct changes (Heretto's
+      editor can resolve a tracked attribute change only if you also set
+      track_attributes_as to element_replacement). To guard
       against changing more than you mean to, pass targets (the elements or
       attributes you intend to change); edits outside them are refused. For
       several edits that share one intent, declare_scope once and pass its

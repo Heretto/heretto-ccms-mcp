@@ -22,6 +22,7 @@ rejecting the suggestion: status ``accepted`` or ``rejected``, then
 
 from __future__ import annotations
 
+from typing import Optional
 from xml.etree import ElementTree as ET
 
 from .content import ContentError
@@ -102,6 +103,47 @@ def parse_record(xml: str) -> dict:
 def parse_reply(xml: str) -> dict:
     """The reply a write returned, or ContentError if there's none."""
     return _parse_one(xml, _reply, "reply")
+
+
+class CardChanged(ContentError):
+    """A card update changed something besides the card's label and excerpt.
+    PUT /comments/update rewrites whatever its body says, so this must be
+    reported to the user, not retried."""
+
+
+# What PUT /comments/update takes from a record (CommentsUtil.getCommentFrom
+# into HibernateCommentApi.updateComment: text, suggestion, original text,
+# archived, type and user). The editor's UpdateReviewRecord sends the whole
+# record with only its text and original text changed; these keep the rest.
+_KEPT_ATTRIBUTES = ("id", "type", "user", "archived")
+
+
+def raw_record(xml: str, record_id: str) -> Optional[ET.Element]:
+    """The store's own XML for one record, as GET /file/{id}/comments gives it."""
+    return next(
+        (r for r in ET.fromstring(xml).findall("record") if r.get("id") == record_id),
+        None,
+    )
+
+
+def card_update(stored: ET.Element, label: str, excerpt: str) -> bytes:
+    """The body for PUT /comments/update that changes a card's label and
+    excerpt and nothing else: the record's id, type, user, archived flag and
+    suggestion text are sent back exactly as the store has them (the route
+    sets each from the body, and a missing user becomes the caller)."""
+    record = ET.Element(
+        "record", {k: stored.get(k) for k in _KEPT_ATTRIBUTES if stored.get(k)}
+    )
+    ET.SubElement(record, "comment").text = label
+    ET.SubElement(record, "original_text").text = excerpt
+    suggestion = stored.find("suggestion")
+    if suggestion is not None:
+        ET.SubElement(record, "suggestion").text = suggestion.text
+    return ET.tostring(record, encoding="utf-8", xml_declaration=False)
+
+
+def record_of(element: ET.Element) -> dict:
+    return _record(element)
 
 
 def open_comments(records: list[dict]) -> list[dict]:
