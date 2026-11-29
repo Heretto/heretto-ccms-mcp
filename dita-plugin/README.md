@@ -77,9 +77,9 @@ Before it finishes, Claude runs the `dita-reviewer` subagent. If the subagent re
 
 When an agent calls `finish_work`, the gate checks the unit of work's audit log. It blocks the call if content changed after the last review, or if the last review didn't approve.
 
-- **What counts as a review:** the configured subagent finishing, recorded by a `SubagentStop` hook. It records on stop because subagents run in the background, so a hook on the Agent tool would fire when the review starts.
-- **What counts as approval:** the subagent's reply having `VERDICT: APPROVED` as its last verdict line. A reply with no verdict isn't an approval.
-- **What counts as a change:** any write except Review panel comments, draft comments and metadata.
+- **What counts as a review:** the configured subagent finishing, recorded by a `SubagentStop` hook. It records on stop because subagents run in the background, so a hook on the Agent tool would fire when the review starts. A reviewer resumed with `SendMessage` for a second round counts too: each time it finishes is a review round.
+- **What counts as approval:** the latest review's report having `VERDICT: APPROVED` as its last verdict line. The report is the subagent's final message, or the message it handed back with the `SubagentHandback` tool, which the gate reads from the reviewer's transcript. A report with no verdict isn't an approval.
+- **What counts as a change:** writes that change content: `edit_document` (tracked or not), `update_document_content`, `create_document`, `upload_file`, `replace_file`, `suggest_change` and `resolve_suggestion`, and any other kind of write the gate doesn't know. Review panel comments and replies (`add_comment`, `reply_to_comment`, `set_comment_status`, `card_suggestions`), draft comments and metadata don't need another review.
 - **Where evidence goes:** `HERETTO_STATE_DIR/review-gate/<work-id>.jsonl`.
 - **When it can't tell:** if it can't read the logs, it lets the work finish. `finish_work` releases the agent's locks, so a broken gate must not strand them.
 
@@ -102,7 +102,7 @@ Put settings in a JSON file and point `DITA_REVIEW_GATE_CONFIG` at it. A file in
 | `enabled` | Set to `false` to turn the gate off |
 | `reviewer` | The subagent that counts as a review, as `plugin:agent`, or `agent` for your own |
 | `require_approval` | If `false`, any completed review opens the gate, whatever its verdict |
-| `max_rounds` | After this many reviews without approval, work can finish, and the agent is told to report the open findings. This stops an author and reviewer who disagree from looping forever |
+| `max_rounds` | After this many reviews that didn't approve, work can finish, and the agent is told the latest verdict and to report the open findings. This stops an author and reviewer who disagree from looping forever. It never skips a review of changes made after an approval |
 | `ignore_kinds` | Kinds of write that don't need a new review |
 
 To use your own reviewer, add a subagent and set `reviewer`. Its reply must end with `VERDICT: APPROVED` or `VERDICT: CHANGES REQUESTED`.

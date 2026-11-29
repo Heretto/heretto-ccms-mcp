@@ -341,3 +341,182 @@ def test_the_state_folder_is_read_like_the_server_reads_it(state, tmp_path):
         env={"HERETTO_STATE_DIR": "", "HERETTO_ENV_FILE": str(env_file)},
     )
     assert "deny" in done.stdout
+
+
+# Reviewers that hand their report back through the SubagentHandback tool.
+# Seen in a real trial (2026-11-29): the verdict was only in the tool call's
+# input, so last_assistant_message had none and every review recorded null.
+
+
+def transcript(state, *runs, agent="a1"):
+    """A subagent transcript as Claude Code writes it: one run per prompt,
+    each ending with a SubagentHandback call (or with text, if a run is a
+    plain string prefixed "text:")."""
+    path = state / f"agent-{agent}.jsonl"
+    lines = []
+    for prompt, report in runs:
+        lines.append({"type": "user", "message": {"role": "user", "content": prompt}})
+        lines.append(
+            {
+                "type": "assistant",
+                "message": {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": "Checking the work."}],
+                },
+            }
+        )
+        if report.startswith("text:"):
+            final = [{"type": "text", "text": report[5:]}]
+        else:
+            final = [
+                {
+                    "type": "tool_use",
+                    "id": "t",
+                    "name": "SubagentHandback",
+                    "input": {"message": report},
+                }
+            ]
+        # A copy of the request that Claude Code also logs: never the reply.
+        lines.append({"type": "api-request-blob", "message": {"content": final}})
+        lines.append(
+            {"type": "assistant", "message": {"role": "assistant", "content": final}}
+        )
+        if not report.startswith("text:"):
+            result = {"type": "tool_result", "tool_use_id": "t", "content": "ok"}
+            lines.append(
+                {"type": "user", "message": {"role": "user", "content": [result]}}
+            )
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    return path
+
+
+def handed_back(state, path, message="Checking the work.", agent_id="a1", **kwargs):
+    done = run(
+        state,
+        "record",
+        {
+            "hook_event_name": "SubagentStop",
+            "agent_type": REVIEWER,
+            "agent_id": agent_id,
+            "agent_transcript_path": str(path),
+            "last_assistant_message": message,
+        },
+        **kwargs,
+    )
+    assert done.returncode == 0, done.stderr
+    return done
+
+
+def test_a_verdict_handed_back_through_the_handback_tool_counts(state):
+    begin(state)
+    write(state)
+    path = transcript(state, ("Review it", "No findings.\n\nVERDICT: APPROVED"))
+    handed_back(state, path)
+    assert not denied(finish(state))
+
+
+def test_a_resumed_reviewers_verdict_counts(state):
+    begin(state)
+    write(state)
+    first = ("Review it", "Step 3 is wrong.\n\nVERDICT: CHANGES REQUESTED")
+    path = transcript(state, first)
+    handed_back(state, path)
+    assert "changes" in reason(finish(state)).lower()
+    write(state)
+    # SendMessage resumes the same agent: same ID, same transcript, a new run.
+    second = ("Second round: check the fix", "Fixed.\n\nVERDICT: APPROVED")
+    path = transcript(state, first, second)
+    handed_back(state, path)
+    assert not denied(finish(state))
+
+
+def test_a_resumed_run_without_a_handback_is_not_read_from_the_last_run(state):
+    begin(state)
+    write(state)
+    first = ("Review it", "VERDICT: APPROVED")
+    second = ("Again, please", "text:Step 3 still wrong.\nVERDICT: CHANGES REQUESTED")
+    path = transcript(state, first, second)
+    handed_back(state, path, message="Step 3 still wrong.\nVERDICT: CHANGES REQUESTED")
+    assert denied(finish(state))
+
+
+def test_an_unreadable_transcript_falls_back_to_the_last_message(state):
+    begin(state)
+    write(state)
+    handed_back(state, state / "missing.jsonl", message="VERDICT: APPROVED")
+    assert not denied(finish(state))
+
+
+@pytest.mark.parametrize("kind", ["comment", "draft_comment", "metadata"])
+def test_review_panel_replies_after_approval_keep_the_gate_open(state, kind):
+    begin(state)
+    write(state)
+    path = transcript(state, ("Review it", "VERDICT: APPROVED"))
+    handed_back(state, path)
+    # add_comment writes kind "comment"; reply_to_comment and
+    # set_comment_status log a comment event and no write.
+    write(state, kind=kind)
+    log(state, {"event": "comment", "action": "reply", "document_id": "d"})
+    log(state, {"event": "comment", "action": "status", "document_id": "d"})
+    assert not denied(finish(state))
+
+
+@pytest.mark.parametrize("kind", ["edit", "content", "create", "suggestion"])
+def test_content_changes_after_approval_need_another_review(state, kind):
+    begin(state)
+    write(state)
+    review(state)
+    write(state, kind=kind)
+    assert denied(finish(state))
+
+
+def test_approved_rounds_are_not_reported_as_finishing_without_approval(state):
+    begin(state)
+    for _ in range(3):
+        write(state)
+        path = transcript(state, ("Review it", "VERDICT: APPROVED"))
+        handed_back(state, path)
+    assert finish(state) == {}
+
+
+def test_the_round_limit_does_not_skip_a_review_of_changes_after_approval(state):
+    begin(state)
+    config = {"max_rounds": 2}
+    for _ in range(2):
+        write(state)
+        review(state, "VERDICT: CHANGES REQUESTED", config=config)
+    write(state)
+    review(state, "VERDICT: APPROVED", config=config)
+    write(state)
+    output = finish(state, config=config)
+    assert denied(output)
+    assert "approv" in reason(output).lower()
+
+
+def test_the_round_limit_note_gives_the_latest_verdict(state):
+    begin(state)
+    config = {"max_rounds": 2}
+    write(state)
+    review(state, "VERDICT: CHANGES REQUESTED", config=config)
+    write(state)
+    review(state, "No verdict, sorry.", config=config)
+    context = finish(state, config=config)["hookSpecificOutput"]["additionalContext"]
+    assert "no verdict" in context.lower()
+    assert "2 review rounds" in context
+
+
+@pytest.mark.parametrize(
+    "line,verdict",
+    [
+        ("**VERDICT:** APPROVED", "APPROVED"),
+        ("**VERDICT: CHANGES REQUESTED**", "CHANGES REQUESTED"),
+        ("VERDICT : approved", "approved"),
+    ],
+)
+def test_verdict_lines_with_markdown_are_read(line, verdict):
+    from importlib import util
+
+    spec = util.spec_from_file_location("review_gate_markdown", GATE)
+    gate = util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    assert gate.VERDICT.findall(f"Findings.\n\n{line}\n") == [verdict]

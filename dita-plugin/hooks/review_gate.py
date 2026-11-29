@@ -11,8 +11,14 @@ Claude Code runs this for three events:
   replaced a whole document.
 
 SubagentStop is used because subagents run in the background: PostToolUse on
-the Agent tool fires when the reviewer is launched, not when it's done.
-Reviews are ordered against edits by audit log position, not by clock.
+the Agent tool fires when the reviewer is launched, not when it's done. It
+also fires each time a reviewer resumed with SendMessage finishes again, with
+the same agent ID and transcript. Reviews are ordered against edits by audit
+log position, not by clock.
+
+A subagent may hand its report back through the SubagentHandback tool instead
+of a final message. Then the verdict is only in that tool call, so it's read
+from the reviewer's transcript (agent_transcript_path).
 
 The gate only ever blocks on evidence. Anything it can't read lets the work
 finish, because finish_work is what releases an agent's locks.
@@ -36,7 +42,7 @@ DEFAULTS = {
     "max_rounds": 3,
     "ignore_kinds": ["comment", "draft_comment", "metadata"],
 }
-VERDICT = re.compile(r"^\W*VERDICT:\s*(APPROVED|CHANGES REQUESTED)\b", re.M | re.I)
+VERDICT = re.compile(r"^\W*VERDICT\W*:\W*(APPROVED|CHANGES REQUESTED)\b", re.M | re.I)
 
 
 def _valid(name: str, value) -> bool:
@@ -130,6 +136,33 @@ def verdict_of(message: str) -> str | None:
     return found[-1].lower().replace(" ", "_") if found else None
 
 
+def handed_back(transcript: str | None) -> str | None:
+    """The report the subagent's latest run handed back with SubagentHandback,
+    if it did. A run starts at each prompt (the first, or one sent with
+    SendMessage); tool results don't start one."""
+    if not transcript or not Path(transcript).is_file():
+        return None
+    report = None
+    for entry in read_log(Path(transcript)):
+        content = (entry.get("message") or {}).get("content")
+        if entry.get("type") == "user":
+            blocks = content if isinstance(content, list) else [content]
+            if any(
+                not (isinstance(b, dict) and b.get("type") == "tool_result")
+                for b in blocks
+            ):
+                report = None
+        elif entry.get("type") == "assistant" and isinstance(content, list):
+            for block in content:
+                if (
+                    isinstance(block, dict)
+                    and block.get("type") == "tool_use"
+                    and block.get("name") == "SubagentHandback"
+                ):
+                    report = str((block.get("input") or {}).get("message", ""))
+    return report
+
+
 def record(payload: dict) -> dict:
     settings = config()
     if payload.get("agent_type") != settings["reviewer"]:
@@ -144,7 +177,10 @@ def record(payload: dict) -> dict:
         "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "agent_type": payload["agent_type"],
         "agent_id": payload.get("agent_id"),
-        "verdict": verdict_of(payload.get("last_assistant_message", "")),
+        "verdict": verdict_of(
+            handed_back(payload.get("agent_transcript_path"))
+            or payload.get("last_assistant_message", "")
+        ),
         "log_position": len(read_log(log)),
     }
     with path.open("a") as f:
@@ -192,25 +228,43 @@ def check(payload: dict) -> dict:
     done = reviews(state, log)
     reviewer = settings["reviewer"]
     latest = done[-1] if done else None
+    verdict = latest.get("verdict") if latest else None
     reviewed = latest is not None and latest.get("log_position", 0) > last_change
-    approved = latest is not None and latest.get("verdict") == "approved"
+    approved = verdict == "approved"
     if reviewed and (approved or not settings["require_approval"]):
         return {}
-    if len(done) >= settings["max_rounds"]:
+    if approved:
+        return deny(
+            f"Content changed after the {reviewer} subagent approved it. Before "
+            "finish_work, run it again on what you changed since."
+        )
+    # The limit is for an author and reviewer who can't agree, so only rounds
+    # that didn't approve count towards it.
+    rounds = sum(1 for entry in done if entry.get("verdict") != "approved")
+    if rounds >= settings["max_rounds"]:
+        outcome = (
+            "requested changes" if verdict == "changes_requested" else "gave no verdict"
+        )
         return allow_with_note(
-            f"This work is finishing without approval: {len(done)} review rounds "
-            "ran, the limit, and the content is not approved. Say so in your "
-            "finish_work summary, with the findings still open."
+            f"This work is finishing without approval: {rounds} review rounds "
+            f"ended without it, the limit. The content is not approved: the latest "
+            f"review {outcome}. Say so in your finish_work summary, with the "
+            "findings still open."
         )
     if not reviewed:
         return deny(
             "Content changed since the last review. Before finish_work, run the "
             f"{reviewer} subagent on what you changed and wait for its verdict."
         )
+    if verdict == "changes_requested":
+        return deny(
+            f"The {reviewer} subagent requested changes. Fix its findings and run "
+            "it again, or run it again and explain why a finding is outside this "
+            "work. Its reply must end with the line VERDICT: APPROVED."
+        )
     return deny(
-        f"The {reviewer} subagent requested changes or gave no verdict. Fix its "
-        "findings and run it again, or run it again and explain why a finding is "
-        "outside this work. Its reply must end with the line VERDICT: APPROVED."
+        f"The {reviewer} subagent gave no verdict. Run it again: its reply must "
+        "end with the line VERDICT: APPROVED or VERDICT: CHANGES REQUESTED."
     )
 
 
