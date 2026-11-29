@@ -24,8 +24,14 @@ accepted.
 - **Existing topics:** change them with tracked changes (track_changes: true),
   so the reviewer accepts or rejects each change. **New topics and images:**
   create them directly, and add them to the map.
+- **Attribute changes to existing content:** use edit_document with
+  `track_attributes_as: "element_replacement"`, so the reviewer can accept or
+  reject them (a plain tracked attribute change can't be resolved in
+  Heretto's editor).
 - Follow the existing topics' structure, DITA types, terminology and style.
-  Read neighbouring topics in the map before writing.
+  Read neighbouring topics in the map before writing. If get_style_rules
+  returns a guide that contradicts every existing topic, ask the user which
+  one applies.
 - Don't publish.
 
 ## Questions and notes for the reviewer
@@ -50,10 +56,15 @@ accepted.
 - After a native confirm dialog, snapshot the whole page before concluding
   nothing happened: a second popup may be waiting.
 - Accessibility snapshots give exact UI label text: quote labels from them.
+  Large pages: save the snapshot to a file and search it; element refs go
+  stale after a dialog closes, so snapshot again.
+- If you change demo content to test something, put it back afterwards and
+  check it through the Heretto tools.
 
 ## Screenshots
 - Take them on the demo content, cropped to the part of the UI the step is
-  about, with no account names or personal data visible.
+  about, with no account names or personal data visible (history and
+  activity panels show account names: crop or skip).
 - Save to `screenshots/` with descriptive names, then upload_file them next
   to the topics that use them, matching how existing topics store images.
 
@@ -63,6 +74,8 @@ accepted.
 - If the inputs disagree (ticket, specs, issues, source, the product), say so
   in a comment for the reviewer; don't guess. Prefer what you verified in
   the product, and say where it contradicts the specs.
+- Every statement you couldn't verify in the product gets a comment saying
+  where it comes from.
 - Before finish_work, ask the dita-reviewer agent to review your changes.
 
 ## Recording the workflow
