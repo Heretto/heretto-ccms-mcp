@@ -29,6 +29,16 @@ the first real trial (IDV-1168, November 2026).
    - `source/`: the feature's code, if it helps settle behaviour.
 6. **Fill in** the title and goal at the top of `CLAUDE.md`.
 
+## The browser is outside the server's guardrails
+
+The agent's browser signs in to Heretto and can do anything that account
+can do there: the write limit, editing rules, audit log and read-back checks
+apply only to the heretto-ccms tools, not to the browser. The brief tells
+the agent to change only demo content and to stop and ask when unsure, but
+that's an instruction, not enforcement. For unsupervised tasks, sign the
+browser in (`browser.env`) with an account whose Heretto permissions cover
+only the demo content.
+
 ## Run it
 
 ```
