@@ -2,17 +2,22 @@
 reference them, and images come back as images."""
 
 import base64
+import os
 import struct
 import zlib
 
 import mcp.types as types
 import pytest
 
-from .harness import ToolError
+from .harness import ToolError, eventually
+
+# Heretto keeps each distinct content once, with the type it was first stored
+# with, so test images must be new bytes on every run.
+RUN = os.urandom(8).hex().encode()
 
 
 def png(width: int = 2, height: int = 2, shade: int = 0) -> bytes:
-    """A small valid PNG, so Heretto sees a real image."""
+    """A small valid PNG, so Heretto sees a real image; unique to this run."""
 
     def chunk(kind: bytes, data: bytes) -> bytes:
         body = kind + data
@@ -22,6 +27,7 @@ def png(width: int = 2, height: int = 2, shade: int = 0) -> bytes:
     return (
         b"\x89PNG\r\n\x1a\n"
         + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        + chunk(b"tEXt", b"Comment\x00" + RUN)
         + chunk(b"IDAT", zlib.compress(rows))
         + chunk(b"IEND", b"")
     )
@@ -29,7 +35,7 @@ def png(width: int = 2, height: int = 2, shade: int = 0) -> bytes:
 
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4"/></svg>'
 PDF = (
-    b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+    b"%PDF-1.4\n%" + RUN + b"\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
     b"2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\n"
     b"trailer<</Root 1 0 R>>\n%%EOF\n"
 )
@@ -45,6 +51,19 @@ def uploads(tmp_path, live_settings, monkeypatch):
 
 def _stored_mime(info) -> str:
     return (info.get("mime-type") or {}).get("_text")
+
+
+async def _search_types(client, sandbox, word) -> dict:
+    """File name to the type search reports, once the file's type is in."""
+    result = await client.search(word, folder=sandbox.search_uri)
+    types_by_name = {
+        (hit.get("fileEntity") or {})
+        .get("name"): (hit.get("fileEntity") or {})
+        .get("mimeType")
+        for hit in result.get("hits") or []
+    }
+    assert any(t and t != "application/octet-stream" for t in types_by_name.values())
+    return types_by_name
 
 
 async def _content_result(tool_module, document_id):
@@ -93,15 +112,17 @@ async def test_uploaded_files_keep_bytes_and_type(sandbox, tools, uploads):
         svg["document_id"],
     )
     assert {image_id, pdf_id, svg_id} <= set(report["documents_changed"])
-    # Heretto stores only XML or binary as the type; the name carries the rest.
+    # Stored with their real types, as files uploaded in Heretto are (the
+    # REST create alone would store application/octet-stream).
     client = sandbox.client
-    binary = {"application/octet-stream"}
-    assert _stored_mime(await client.get_document_info(image_id)) in binary | {
-        "image/png"
-    }
-    assert _stored_mime(await client.get_document_info(pdf_id)) in binary | {
-        "application/pdf"
-    }
+    assert uploaded["stored_type"] == "image/png" and "warning" not in uploaded
+    assert pdf["stored_type"] == "application/pdf" and "warning" not in pdf
+    assert _stored_mime(await client.get_document_info(image_id)) == "image/png"
+    assert _stored_mime(await client.get_document_info(pdf_id)) == "application/pdf"
+    hits = await eventually(
+        lambda: _search_types(client, sandbox, "panel"), what="panel.png indexed"
+    )
+    assert hits["panel.png"] == "image/png"
     assert _stored_mime(await client.get_document_info(svg_id)) in {
         "application/xml",
         "image/svg+xml",
@@ -134,6 +155,7 @@ async def test_replace_file_keeps_the_type(sandbox, tools, uploads):
         reason="New logo colour",
     )
     assert replaced["status"] == "committed"
+    assert replaced["stored_type"] == "image/png" and "warning" not in replaced
     with pytest.raises(
         ToolError, match="is image/png, but the file is application/pdf"
     ):
@@ -147,7 +169,58 @@ async def test_replace_file_keeps_the_type(sandbox, tools, uploads):
 
     client = sandbox.client
     assert await client.get_document_content(doc_id) == png(shade=200)
-    assert (await client.get_document_info(doc_id))["name"]["_text"] == "logo.png"
+    info = await client.get_document_info(doc_id)
+    assert info["name"]["_text"] == "logo.png"
+    assert _stored_mime(info) == "image/png"
+
+
+async def test_replace_file_corrects_an_octet_stream_image(sandbox, tools, uploads):
+    # How upload_file stored images before 2026-11-29: the REST create alone.
+    client = sandbox.client
+    old = png(3, 3, 17)  # bytes no other test stores
+    doc_id = await client.create_document(
+        sandbox.folder_id, "old-upload.png", old, "application/octet-stream"
+    )
+    assert _stored_mime(await client.get_document_info(doc_id)) == (
+        "application/octet-stream"
+    )
+    (uploads / "old-upload.png").write_bytes(png(shade=90))
+    (uploads / "same-bytes.png").write_bytes(old)
+    await tools.call("begin_work", title="Fix image type", intent="integration test")
+    # The same bytes keep the type they were first stored with, and say so.
+    same = await tools.call(
+        "upload_file",
+        folder_id=sandbox.folder_id,
+        path=str(uploads / "same-bytes.png"),
+        reason="A copy of the old upload",
+    )
+    assert same["stored_type"] == "application/octet-stream"
+    assert "exact bytes" in same["warning"]
+    replaced = await tools.call(
+        "replace_file",
+        document_id=doc_id,
+        path=str(uploads / "old-upload.png"),
+        reason="Store the image with its real type",
+    )
+    report = await tools.call("finish_work", summary="Corrected the type")
+
+    assert replaced["status"] == "committed"
+    assert replaced["stored_type"] == "image/png" and "warning" not in replaced
+    assert doc_id in report["documents_changed"]
+    info = await client.get_document_info(doc_id)  # the same document, in place
+    assert (info["name"]["_text"], _stored_mime(info)) == (
+        "old-upload.png",
+        "image/png",
+    )
+    assert await client.get_document_content(doc_id) == png(shade=90)
+    folder = await client.get_folder(sandbox.folder_id)
+    # Replaced in place: no second old-upload file was made.
+    assert str(folder).count("old-upload") == 1
+    hits = await eventually(
+        lambda: _search_types(client, sandbox, "old-upload"),
+        what="old-upload.png re-indexed",
+    )
+    assert hits["old-upload.png"] == "image/png"
 
 
 async def test_topics_can_reference_uploaded_images(sandbox, tools, uploads):

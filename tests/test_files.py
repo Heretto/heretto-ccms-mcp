@@ -176,3 +176,23 @@ def test_read_upload_refuses_a_fifo_without_hanging(uploads):
     os.mkfifo(uploads / "pipe.png")
     with pytest.raises(ContentError, match="not a file"):
         read_upload(str(uploads / "pipe.png"), [uploads])
+
+
+@pytest.mark.parametrize(
+    "name, ok",
+    [
+        ("panel.png", True),
+        ("fm200_panel-v2.JPG", True),
+        ("front panel.png", False),  # the web upload would write front_panel.png
+        ("café.png", False),
+        ("100%.png", False),
+        ("a,b.png", False),
+        ("noextension", False),
+        (".png", False),
+        ("._panel.png", False),
+    ],
+)
+def test_web_upload_names_are_the_ones_heretto_keeps(name, ok):
+    from heretto_ccms_mcp.client import web_upload_name
+
+    assert web_upload_name(name) is ok

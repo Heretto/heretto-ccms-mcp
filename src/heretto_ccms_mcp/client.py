@@ -32,6 +32,7 @@ from .comments import (
 )
 from .config import Settings
 from .content import ContentError
+from .files import BINARY_TYPES
 from .orgconfig import (
     FILE_UUID,
     OrgConfig,
@@ -171,12 +172,29 @@ REPORT_READS = ("get_quality_report", "get_document_content")
 class PartialCreateError(RuntimeError):
     """The document was created but its content couldn't be uploaded."""
 
-    def __init__(self, document_id: str, cause: Exception):
+    def __init__(self, document_id: str, cause: Exception, empty: bool = True):
         self.document_id = document_id
         super().__init__(
             f"Document {document_id} was created but its content upload failed "
             f"({cause}); it is empty. Retry with update_document_content."
+            if empty
+            else f"File {document_id} was uploaded, but recording it in the commit "
+            f"failed ({cause}): its content is there without a history entry"
         )
+
+
+# Names Heretto's web upload keeps as they are; it rewrites any others.
+WEB_UPLOAD_NAME = re.compile(r"[0-9A-Za-z_.-]+")
+
+
+def web_upload_name(name: str) -> bool:
+    """Whether ``name`` survives Heretto's web upload unchanged, so a file
+    uploaded that way gets exactly this name (and an overwrite finds it)."""
+    return (
+        bool(WEB_UPLOAD_NAME.fullmatch(name))
+        and not name.startswith(".")  # refused as hidden
+        and "." in name.strip(".")  # refused without an extension
+    )
 
 
 class UnsupportedVersion(RuntimeError):
@@ -569,6 +587,11 @@ class HerettoCCMSClient:
                 meta = ET.SubElement(meta_elem, "meta", name=key)
                 meta.text = value
 
+        if mime_type in BINARY_TYPES.values() and web_upload_name(name) and content:
+            return await self._create_by_upload(
+                decision, folder_id, name, content, mime_type, metadata, commit_params
+            )
+
         xml_data = ET.tostring(root, encoding="unicode")
 
         # The API creates an empty placeholder; content is uploaded separately.
@@ -592,6 +615,113 @@ class HerettoCCMSClient:
             except Exception as e:
                 raise PartialCreateError(doc_id, e) from e
         return doc_id
+
+    async def _create_by_upload(
+        self,
+        decision: Decision,
+        folder_id: str,
+        name: str,
+        content: bytes,
+        mime_type: str,
+        metadata: Optional[Dict[str, str]],
+        commit_params: Optional[Dict[str, str]],
+    ) -> str:
+        """Create a binary file as Heretto's web app does, so it is stored
+        with its real type: the REST create stores every binary file as
+        application/octet-stream. Then the metadata and the same content are
+        written over REST, attached to the commit, which keeps the type."""
+        folder = await self._resource_path(folder_id)
+        doc_id = await self._web_upload(decision, folder, name, content, mime_type)
+        try:
+            if metadata:
+                await self._put_metadata(decision, doc_id, metadata, commit_params)
+            await self._request(
+                decision,
+                "PUT",
+                self._file_url(doc_id, "content"),
+                headers={"Content-Type": mime_type},
+                data=content,
+                params=commit_params,
+            )
+        except Exception as e:
+            raise PartialCreateError(doc_id, e, empty=False) from e
+        return doc_id
+
+    async def set_file_type(
+        self, document_id: str, name: str, content: bytes, mime_type: str
+    ) -> None:
+        """Replace a binary file's content as Heretto's web app does, which
+        stores it with its real type: the only way found to correct a file
+        stored as application/octet-stream. ``name`` must be the file's stored
+        name. Not attached to a commit; write the content over REST in the
+        commit afterwards (that keeps the type)."""
+        if mime_type not in BINARY_TYPES.values():
+            raise ContentError(f"{mime_type} isn't a binary type")
+        if not web_upload_name(name):
+            raise ContentError(f"{name!r} can't be replaced by a web upload")
+        decision = await self._authorize("update_document_content", document_id)
+        path = await self._resource_path(document_id)
+        if path[-1] != name:
+            raise ContentError(f"{document_id} is not named {name!r}")
+        uploaded = await self._web_upload(
+            decision, path[:-1], name, content, mime_type, overwrite=True
+        )
+        if uploaded != document_id:
+            raise RuntimeError(
+                f"Heretto stored the upload as {uploaded} instead of replacing "
+                f"{document_id}"
+            )
+
+    async def _web_upload(
+        self,
+        decision: Decision,
+        folder: Path,
+        name: str,
+        content: bytes,
+        mime_type: str,
+        overwrite: bool = False,
+    ) -> str:
+        """One file through the web app's upload route; returns its id.
+
+        ``commit=false``: the caller records the write in its own commit.
+        Heretto answers 200 with the files it stored and the ones it refused.
+        """
+        org = self.settings.heretto_org
+        location = f"/db/organizations/{org}/repositories/{'/'.join(folder)}"
+        multipart = httpx.Request(
+            "POST", "http://upload", files={"files": (name, content, mime_type)}
+        )
+        response = await self._request(
+            decision,
+            "POST",
+            f"{self.settings.base_url}/ezdnxtgen/database-upload",
+            headers={
+                "Content-Type": multipart.headers["Content-Type"],
+                "Accept": "application/json",
+            },
+            data=multipart.read(),
+            params={
+                "location": location,
+                "manifest": "false",
+                "forceUnzip": "[]",
+                "overwrite": f"[{name}]" if overwrite else "[]",
+                "client-upload-id": str(uuid.uuid4()),
+                "commit": "false",
+            },
+        )
+        try:
+            body = response.json()
+        except ValueError:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        uploaded = body.get("uploaded-files") or []
+        refused = body.get("exceptions") or {}
+        if refused or len(uploaded) != 1 or not isinstance(uploaded[0], str):
+            detail = json.dumps(refused)[:300] if refused else "no file id returned"
+            raise ContentError(f"Heretto refused the upload of {name!r}: {detail}")
+        _check_id(uploaded[0])
+        return uploaded[0]
 
     async def update_document_content(
         self,
@@ -618,6 +748,15 @@ class HerettoCCMSClient:
         """Update document metadata, optionally as part of an open commit."""
         params = _commit_params(commit_id)
         decision = await self._authorize("update_metadata", document_id)
+        await self._put_metadata(decision, document_id, metadata, params)
+
+    async def _put_metadata(
+        self,
+        decision: Decision,
+        document_id: str,
+        metadata: Dict[str, str],
+        params: Optional[Dict[str, str]],
+    ) -> None:
         url = self._file_url(document_id, "metadata")
 
         # Build XML request body

@@ -706,7 +706,9 @@ TOOLS: list[types.Tool] = [
         name="replace_file",
         description=(
             "Replace an uploaded file's content with a local file of the same type, "
-            "from one of the upload folders"
+            "from one of the upload folders. A file Heretto stored as "
+            "application/octet-stream is stored with its real type again; the "
+            "result's stored_type says what Heretto stored"
         ),
         inputSchema={
             "type": "object",

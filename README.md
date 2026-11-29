@@ -450,6 +450,7 @@ HERETTO_UPLOAD_DIRS=/Users/me/docs-assets,/Users/me/screenshots
 - **Inside the folders only.** Paths must be absolute. `..` and symlinks can't lead outside the folders, and hidden files and folders (such as `.env` or `.git`) are refused. Files are limited to 50 MB.
 - **Types come from names.** The extension sets the type, never the agent, and binary files must match it: a JPEG named `.png` is refused. Supported binary types are PNG, JPEG, GIF, WebP, PDF and MP4. `replace_file` only takes a file of the same type.
 - **Uploads are writes,** with the same policy checks, locks, commits and reasons as any other write. Denying `create_document` also denies `upload_file`, and denying `update_document_content` denies `replace_file`.
+- **Stored with their real type,** as files uploaded in Heretto are. The REST API stores every image, PDF and video as `application/octet-stream`, so `upload_file` sends the file through the web app's upload route (`/ezdnxtgen/database-upload`), which stores `image/png`, `application/pdf` and so on, and then records the content in the write's commit with its reason. `replace_file` corrects a file stored as `application/octet-stream` the same way, replacing it in place (same document ID). Both results give the `stored_type` Heretto reports, and a `warning` if it is still not the file's type. That happens when a name has characters other than letters, digits, `.`, `_` and `-` (the web upload would rename the file, so it goes over REST), or when the exact bytes are already stored in Heretto as `application/octet-stream`: Heretto keeps each distinct content once, with the type it was first stored with. Re-saving or re-exporting the file gives it new bytes.
 
 Reference an uploaded image from a topic by its path, as with any other file, for example `<image href="images/panel.png"/>`.
 
@@ -800,11 +801,12 @@ Arguments:
 - metadata: Optional object of metadata key-value pairs
 - reason: Why the file is being added (the commit message)
 
-Returns: {"status", "document_id", "commit_id", "revision_recorded", "validation"}
+Returns: {"status", "document_id", "commit_id", "revision_recorded", "validation",
+  "stored_type", "warning" (if Heretto didn't store the file's type)}
 ```
 
 #### replace_file
-Replace an uploaded file with a local file of the same type. Only listed when `HERETTO_UPLOAD_DIRS` is set.
+Replace an uploaded file with a local file of the same type, correcting a stored type of `application/octet-stream` (see [Files](#files)). Only listed when `HERETTO_UPLOAD_DIRS` is set.
 ```
 Arguments:
 - document_id: UUID of document
@@ -814,6 +816,7 @@ Arguments:
 
 Returns: {"status": "committed" | "staged" | "blocked" | "needs_decision", ...}
   used_by: when other maps or documents use this one (see edit_document)
+  stored_type, and warning if Heretto didn't store the file's type
 ```
 
 #### update_metadata

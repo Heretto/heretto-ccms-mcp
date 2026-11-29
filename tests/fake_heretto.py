@@ -14,6 +14,14 @@
   one it was translated from; the per-locale dependency list leaves out
   documents never translated; the job list is empty unless a status is given;
   an unknown locale answers as if untranslated.
+* File types as observed live (2026-11-29): the REST create stores binary
+  files (images, PDF, video) as application/octet-stream, whatever
+  <mime-type> says, and a REST content write keeps the stored type. The web
+  app's upload (POST /ezdnxtgen/database-upload) stores the type the
+  extension gives, and with ``overwrite`` replaces a same-named file in place,
+  type included; ``commit=false`` leaves no revision. Heretto keeps each
+  distinct content once with the type it was first stored with, so bytes
+  already stored take that type, whichever way they're written.
 * Validity metadata is set on save: content containing ``INVALID`` is
   invalid, content containing ``BROKEN`` has broken links. Any content is
   stored, so the server's own checks are what's tested.
@@ -29,11 +37,14 @@ from __future__ import annotations
 import base64
 import copy
 import csv
+import email.parser
+import email.policy
 import hashlib
 import io
 import itertools
 import json
 import pathlib
+import posixpath
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -42,6 +53,8 @@ from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape
 
 import httpx
+
+from heretto_ccms_mcp.files import BINARY_TYPES, stored_type
 
 ORG_ROOT = "dev/docs/documents"
 TEMPLATE_ROOT = "dev/__configuration/documents/templates"
@@ -151,6 +164,10 @@ class FakeHeretto:
         self.revisions: list[dict] = []  # {"doc", "commit", "message"}
         self.links: list[tuple[str, str, str]] = []  # (source, target, link-target)
         self.requests: list[httpx.Request] = []
+        # sha256 of content -> the type it was first stored with
+        self.stored_types: dict[str, str] = {}
+        self.web_uploads: list[dict] = []  # {"name", "part_type"} per upload part
+        self.web_upload_refusal: Optional[str] = None  # refuse every part, so
         self._ids = itertools.count(1)
         self.locales: list[dict] = EXAMPLES["system_locales"]
         # (document id, locale) -> the checksum it was translated from, and when
@@ -197,7 +214,7 @@ class FakeHeretto:
             f"{self.docs[folder_id].path}/{name}",
             content,
             meta,
-            mime_type=mime_type or "application/xml",
+            mime_type=self._content_type(content, mime_type or "application/xml"),
         )
         return did
 
@@ -258,6 +275,8 @@ class FakeHeretto:
             if request.method != "GET" and self.comment_writes == "quiet":
                 return httpx.Response(200, text="")
             return response
+        if parts == ["ezdnxtgen", "database-upload"] and request.method == "POST":
+            return self._web_upload(request, user)
         if parts[:2] == ["rest", "commits"]:
             return self._commits(request, parts[2:])
         if parts[:2] == ["rest", "all-files"]:
@@ -479,7 +498,7 @@ class FakeHeretto:
                 f"{doc.path}/{name}",
                 meta=meta,
                 folder=el.tag == "folder",
-                mime_type=el.findtext("mime-type") or "application/xml",
+                mime_type=self._rest_type(el.findtext("mime-type"), name),
             )
             return httpx.Response(201, text=f'<{el.tag} id="{new_id}"/>')
         if sub == "lock":
@@ -518,6 +537,7 @@ class FakeHeretto:
             if sub == "content":
                 doc.content = request.content
                 doc.meta.update(self._signals(request.content))
+                doc.mime_type = self._content_type(request.content, doc.mime_type)
             else:
                 for m in ET.fromstring(request.content).iter("meta"):
                     doc.meta[m.get("name")] = m.text
@@ -530,6 +550,79 @@ class FakeHeretto:
                 self.revisions.append({"doc": doc.id, "commit": None, "message": None})
             return httpx.Response(200)
         return httpx.Response(404)
+
+    def _content_type(self, content: bytes, new_type: str) -> str:
+        """The type content is stored with: the one it first had."""
+        return self.stored_types.setdefault(
+            hashlib.sha256(content).hexdigest(), new_type
+        )
+
+    @staticmethod
+    def _rest_type(given: Optional[str], name: str) -> str:
+        # Seen live for PNG; assumed for the other binary types. Text types
+        # (XML, SVG, Markdown) haven't been seen to change and are kept.
+        if (given or "") in BINARY_TYPES.values():
+            return "application/octet-stream"
+        return given or "application/xml"
+
+    def _web_upload(self, request, user):
+        """The web app's upload: one multipart ``files`` part per file."""
+        params = request.url.params
+        prefix = f"/db/organizations/{ORG}/repositories/"
+        location = params.get("location", "")
+        folder = next(
+            (
+                d
+                for d in self.docs.values()
+                if d.folder
+                and location.startswith(prefix)
+                and d.path == location[len(prefix) :]
+            ),
+            None,
+        )
+        if folder is None:
+            return httpx.Response(412, json={"message": "Failed to process request"})
+        overwrite = params.get("overwrite", "[]")[1:-1].split(",")
+        message = email.parser.BytesParser(policy=email.policy.HTTP).parsebytes(
+            b"Content-Type: "
+            + request.headers["Content-Type"].encode()
+            + b"\r\n\r\n"
+            + request.content
+        )
+        uploaded, exceptions = [], {}
+        for part in message.iter_parts():
+            name = part.get_filename()
+            data = part.get_payload(decode=True)
+            self.web_uploads.append(
+                {"name": name, "part_type": part.get_content_type()}
+            )
+            path = f"{folder.path}/{name}"
+            existing = next(
+                (d for d in self.docs.values() if d.path == path and not d.folder), None
+            )
+            if existing and name not in overwrite:
+                stem, ext = posixpath.splitext(name)
+                path = f"{folder.path}/{stem}-1{ext}"
+                existing = None
+            if self.web_upload_refusal:
+                exceptions[name] = {"exception": self.web_upload_refusal}
+                continue
+            if existing and existing.lock and existing.lock[1] != user:
+                exceptions[name] = {"exception": "locked by another user"}
+                continue
+            doc = existing or Doc(f"doc-{next(self._ids)}", path)
+            doc.content = data
+            doc.meta.update(self._signals(data))
+            doc.mime_type = self._content_type(
+                data, stored_type(name) or "application/octet-stream"
+            )
+            self.docs[doc.id] = doc
+            uploaded.append(doc.id)
+            if params.get("commit") != "false":
+                self.revisions.append({"doc": doc.id, "commit": None, "message": None})
+        return httpx.Response(
+            200, json={"uploaded-files": uploaded, "exceptions": exceptions}
+        )
 
     def _dependency_ids(self, doc: Doc) -> list[tuple[str, Optional[str]]]:
         """(relative URI, id or None) of what a document depends on."""

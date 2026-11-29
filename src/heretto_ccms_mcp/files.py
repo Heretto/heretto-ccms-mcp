@@ -2,10 +2,11 @@
 
 A file's type comes from its name, never from the agent, and binary files are
 checked against their first bytes, so a file's extension matches its content.
-Heretto itself stores only whether a file is XML or binary (other types become
-``application/octet-stream``), so the extension is what carries the type. Uploads are read only from the folders the administrator
-lists in ``HERETTO_UPLOAD_DIRS``; otherwise an agent could send any file on the
-machine to Heretto.
+Heretto's REST API stores binary files as ``application/octet-stream``; the
+client uploads them as Heretto's web app does so they keep their real type,
+and the extension still decides what a stored file is. Uploads are read only
+from the folders the administrator lists in ``HERETTO_UPLOAD_DIRS``; otherwise
+an agent could send any file on the machine to Heretto.
 """
 
 from __future__ import annotations

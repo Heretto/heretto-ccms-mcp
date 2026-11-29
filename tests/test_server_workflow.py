@@ -14,7 +14,7 @@ from heretto_ccms_mcp.policy import Access, Policy, PolicyConfig
 from heretto_ccms_mcp.state import AgentState
 from heretto_ccms_mcp.workflow import WorkManager, build_workflow_settings
 
-from .fake_heretto import FakeHeretto
+from .fake_heretto import ORG, ORG_ROOT, FakeHeretto
 from .test_workflow import NEW_TOPIC
 
 
@@ -368,6 +368,188 @@ async def test_replace_file_swaps_the_bytes_of_the_same_type(tools, fake, upload
     )
     assert "is image/png, but the file is image/jpeg" in bad["error"]
     assert fake.docs[img].content == PNG + b"v2"
+
+
+def _web_uploads(fake):
+    return [r for r in fake.requests if r.url.path == "/ezdnxtgen/database-upload"]
+
+
+async def test_upload_file_goes_through_the_web_upload_for_its_type(
+    tools, fake, uploads
+):
+    # The REST create stores binary files as application/octet-stream; the
+    # web app's upload stores the real type.
+    folder = fake.add_folder()
+    (uploads / "panel.png").write_bytes(PNG)
+    await tools("begin_work", title="t", intent="i")
+    result = await tools(
+        "upload_file",
+        folder_id=folder,
+        path=str(uploads / "panel.png"),
+        metadata={"audience": "installers"},
+        reason="Front panel diagram",
+    )
+    assert result["stored_type"] == "image/png"
+    assert "warning" not in result
+    [upload] = _web_uploads(fake)
+    params = upload.url.params
+    assert (
+        params["location"] == f"/db/organizations/{ORG}/repositories/{ORG_ROOT}/sandbox"
+    )
+    assert params["commit"] == "false" and params["overwrite"] == "[]"
+    assert fake.web_uploads == [{"name": "panel.png", "part_type": "image/png"}]
+    doc = fake.docs[result["document_id"]]
+    assert (doc.content, doc.mime_type) == (PNG, "image/png")
+    assert doc.meta["audience"] == "installers"
+    # The content and metadata are recorded in the unit of work's commit.
+    assert fake.revisions[-1]["doc"] == doc.id
+    assert fake.revisions[-1]["message"].startswith("Front panel diagram")
+    assert not any(b"<resource" in r.content for r in fake.writes())
+
+
+async def test_upload_file_warns_when_the_type_could_not_be_stored(
+    tools, fake, uploads
+):
+    folder = fake.add_folder()
+    (uploads / "front panel.png").write_bytes(PNG)
+    await tools("begin_work", title="t", intent="i")
+    result = await tools(
+        "upload_file",
+        folder_id=folder,
+        path=str(uploads / "front panel.png"),
+        reason="r",
+    )
+    # A name the web upload would change goes over REST, and Heretto stores
+    # it as octet-stream: the result says so.
+    assert not _web_uploads(fake)
+    assert result["status"] == "committed"
+    assert result["stored_type"] == "application/octet-stream"
+    assert "not image/png" in result["warning"]
+    assert "can't go through Heretto's web upload" in result["warning"]
+
+
+async def test_upload_file_reports_a_refused_web_upload(tools, fake, uploads):
+    folder = fake.add_folder()
+    fake.web_upload_refusal = "File type is not allowed"
+    (uploads / "panel.png").write_bytes(PNG)
+    await tools("begin_work", title="t", intent="i")
+    result = await tools(
+        "upload_file", folder_id=folder, path=str(uploads / "panel.png"), reason="r"
+    )
+    assert "refused the upload of 'panel.png'" in result["error"]
+    assert "File type is not allowed" in result["error"]
+    assert not any(d.path.endswith("/panel.png") for d in fake.docs.values())
+
+
+async def test_web_uploads_follow_the_policy(tools, fake, uploads):
+    from heretto_ccms_mcp.policy import Scope
+
+    folder = fake.add_folder()
+    img = fake.add_doc(
+        folder, "logo.png", content=PNG, mime_type="application/octet-stream"
+    )
+    (uploads / "panel.png").write_bytes(PNG)
+    await tools("begin_work", title="t", intent="i")
+    server_module.client.policy = Policy(
+        Access.WRITE,
+        Access.READ,
+        scopes=(Scope(("dev", "docs", "documents", "elsewhere"), Access.WRITE),),
+    )
+    created = await tools(
+        "upload_file", folder_id=folder, path=str(uploads / "panel.png"), reason="r"
+    )
+    replaced = await tools(
+        "replace_file", document_id=img, path=str(uploads / "panel.png"), reason="r"
+    )
+    assert "error" in created and "error" in replaced
+    assert not _web_uploads(fake)
+    assert fake.docs[img].content == PNG
+
+
+async def test_replace_file_corrects_a_file_stored_as_octet_stream(
+    tools, fake, uploads
+):
+    folder = fake.add_folder()
+    img = fake.add_doc(
+        folder, "logo.png", content=PNG, mime_type="application/octet-stream"
+    )
+    (uploads / "logo-v2.png").write_bytes(PNG + b"v2")
+    await tools("begin_work", title="t", intent="i")
+    result = await tools(
+        "replace_file",
+        document_id=img,
+        path=str(uploads / "logo-v2.png"),
+        reason="New logo colour",
+    )
+    assert result["status"] == "committed"
+    assert result["stored_type"] == "image/png" and "warning" not in result
+    [upload] = _web_uploads(fake)
+    assert upload.url.params["overwrite"] == "[logo.png]"
+    assert upload.url.params["commit"] == "false"
+    doc = fake.docs[img]  # replaced in place: same document
+    assert (doc.content, doc.mime_type) == (PNG + b"v2", "image/png")
+    assert sum(d.path.endswith(".png") for d in fake.docs.values()) == 1
+    assert fake.revisions[-1]["doc"] == img
+    assert fake.revisions[-1]["message"].startswith("New logo colour")
+
+
+async def test_bytes_already_stored_as_octet_stream_keep_that_type(
+    tools, fake, uploads
+):
+    # Heretto stores each distinct content once, with its first type: an
+    # image uploaded over REST before keeps application/octet-stream.
+    folder = fake.add_folder()
+    old = fake.add_doc(
+        folder, "logo.png", content=PNG, mime_type="application/octet-stream"
+    )
+    (uploads / "copy.png").write_bytes(PNG)
+    (uploads / "logo.png").write_bytes(PNG)
+    await tools("begin_work", title="t", intent="i")
+    copy = await tools(
+        "upload_file", folder_id=folder, path=str(uploads / "copy.png"), reason="r"
+    )
+    same = await tools(
+        "replace_file", document_id=old, path=str(uploads / "logo.png"), reason="r"
+    )
+    for result in (copy, same):
+        assert result["status"] == "committed"
+        assert result["stored_type"] == "application/octet-stream"
+        assert "these exact bytes are most likely already stored" in result["warning"]
+    assert len(_web_uploads(fake)) == 2
+
+
+async def test_replace_file_keeps_a_correct_type_without_the_web_upload(
+    tools, fake, uploads
+):
+    folder = fake.add_folder()
+    img = fake.add_doc(folder, "logo.png", content=PNG, mime_type="image/png")
+    (uploads / "logo-v2.png").write_bytes(PNG + b"v2")
+    await tools("begin_work", title="t", intent="i")
+    result = await tools(
+        "replace_file", document_id=img, path=str(uploads / "logo-v2.png"), reason="r"
+    )
+    assert result["stored_type"] == "image/png"
+    assert not _web_uploads(fake)
+
+
+async def test_replace_file_still_replaces_when_the_correction_fails(
+    tools, fake, uploads
+):
+    folder = fake.add_folder()
+    img = fake.add_doc(
+        folder, "logo.png", content=PNG, mime_type="application/octet-stream"
+    )
+    fake.web_upload_refusal = "File type is not allowed"
+    (uploads / "logo-v2.png").write_bytes(PNG + b"v2")
+    await tools("begin_work", title="t", intent="i")
+    result = await tools(
+        "replace_file", document_id=img, path=str(uploads / "logo-v2.png"), reason="r"
+    )
+    assert result["status"] == "committed"
+    assert fake.docs[img].content == PNG + b"v2"
+    assert result["stored_type"] == "application/octet-stream"
+    assert "Correcting the stored type failed" in result["warning"]
+    assert "not image/png" in result["warning"]
 
 
 async def test_create_document_takes_its_type_from_the_name(tools, fake):

@@ -25,7 +25,7 @@ from xml.sax.saxutils import escape
 import httpx
 
 from .backoff import NOT_SENT, Paused
-from .client import CredentialsRefused, PartialCreateError
+from .client import CredentialsRefused, PartialCreateError, web_upload_name
 from .comments import (
     ARCHIVED,
     CARD,
@@ -61,7 +61,7 @@ from .editing import (
     suggest,
     unanchor_comment,
 )
-from .files import is_text, stored_type
+from .files import BINARY_TYPES, is_text, normalize, stored_type
 from .impact import MAX_DOCUMENTS, analyze_impact
 from .locks import Lock, LockKind, classify
 from .orgconfig import fill_template
@@ -327,6 +327,36 @@ def _with_notes(result: dict, extra: dict) -> dict:
     if notes:
         merged["cards_note"] = "; ".join(notes)
     return merged
+
+
+def _binary_type_check(expected: str, name: str, info: Optional[dict]) -> dict:
+    """``stored_type`` read back after an upload of a binary file, and a
+    warning if Heretto didn't store the file's real type."""
+    if expected not in BINARY_TYPES.values():
+        return {}
+    if info is None:
+        return {"warning": "Could not read back the type Heretto stored"}
+    stored = normalize((info.get("mime-type") or {}).get("_text"))
+    result = {"stored_type": stored or None}
+    if stored != expected:
+        why = (
+            "its name has characters other than letters, digits, '.', '_' and "
+            "'-', so it can't go through Heretto's web upload"
+            if not web_upload_name(name)
+            # Heretto stores each distinct content once, with the type it was
+            # first stored with (seen live, and in Turbo's content table).
+            else "Heretto keeps each distinct file content once, with the type "
+            "it was first stored with, and these exact bytes are most likely "
+            "already stored that way (for example by an earlier upload through "
+            "the REST API). Re-saving or re-exporting the file gives it new "
+            "bytes, which are stored with the right type"
+        )
+        result["warning"] = (
+            f"Heretto stored {name} as {stored or 'no type'}, not {expected}: {why}. "
+            "Publishing and the editor may treat it differently from files "
+            "uploaded in Heretto"
+        )
+    return result
 
 
 def _flat_metadata(info: dict) -> dict[str, str]:
@@ -1035,14 +1065,30 @@ class WorkManager:
                     f"{file_mime}; upload it as a new file instead"
                 )
 
+        notes = []
+
         async def write(commit_id, info):
+            mime = info["mime_type"] or file_mime or "application/xml"
+            if (
+                file_mime in BINARY_TYPES.values()
+                and normalize(info["mime_type"]) != file_mime
+                and web_upload_name(info["name"] or "")
+            ):
+                # Stored with the wrong type (REST uploads are stored as
+                # application/octet-stream): a web upload over it corrects it.
+                try:
+                    await self.client.set_file_type(
+                        document_id, info["name"], content, file_mime
+                    )
+                    mime = file_mime
+                except (ContentError, httpx.HTTPStatusError) as e:
+                    logger.warning(f"Type correction failed for {document_id}: {e}")
+                    notes.append(f"Correcting the stored type failed: {e}")
             # Keep the document's stored type: a different Content-Type could
-            # change it, and later XML checks would then be skipped.
+            # change it, and later XML checks would then be skipped. (Heretto
+            # keeps a file's stored type on a REST content write either way.)
             await self.client.update_document_content(
-                document_id,
-                content,
-                info["mime_type"] or file_mime or "application/xml",
-                commit_id=commit_id,
+                document_id, content, mime, commit_id=commit_id
             )
 
         async def keeps_reviews(info):
@@ -1053,7 +1099,7 @@ class WorkManager:
                 check_draft_comments(current, content, self.account)
                 check_doctype_kept(current, content, info["name"])
 
-        return await self._write(
+        result = await self._write(
             document_id,
             reason,
             if_locked,
@@ -1064,6 +1110,19 @@ class WorkManager:
             verify=keeps_reviews,
             action="edit",
         )
+        if file_mime in BINARY_TYPES.values() and "commit_id" in result:
+            try:
+                stored = await self.client.get_document_info(document_id)
+            except Exception as e:
+                logger.warning(f"Type read-back failed for {document_id}: {e}")
+                stored = None
+            name = ((stored or {}).get("name") or {}).get("_text") or document_id
+            check = _binary_type_check(file_mime, name, stored)
+            warnings = [result.get("warning"), *notes, check.pop("warning", None)]
+            result.update(check)
+            if any(warnings):
+                result["warning"] = "; ".join(w for w in warnings if w)
+        return result
 
     # Documents as trees: reading by handle, scoped edits, reviews
 
@@ -2245,7 +2304,8 @@ class WorkManager:
                 self._save_work()
                 self._audit("partial_create", document_id=e.document_id, error=str(e))
                 raise
-            metadata = _flat_metadata(await self.client.get_document_info(document_id))
+            stored_info = await self.client.get_document_info(document_id)
+            metadata = _flat_metadata(stored_info)
             after = _signals(metadata)
             self._remember_checksum(document_id, metadata)
         except BaseException as e:
@@ -2256,6 +2316,7 @@ class WorkManager:
                 await self._finish_auto_commit(
                     commit_id, reason, document_id, error, created, locked=False
                 )
+        type_check = _binary_type_check(mime_type, name, stored_info)
         validation = self._record_validation(document_id, None, commit_id, {}, after)
         if change:
             self._touch_change(document_id)
@@ -2277,6 +2338,7 @@ class WorkManager:
             "commit_id": commit_id,
             "revision_recorded": change is None,
             "validation": validation,
+            **type_check,
             **({"template": template} if template is not None else {}),
         }
 
