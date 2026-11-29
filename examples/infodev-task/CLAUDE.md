@@ -20,7 +20,9 @@ accepted.
   (account, instance, settings file, where changes are allowed). If it isn't
   this task's setup, stop and tell the user; don't work around it.
 - If the work needs a change outside the working folder (a shared topic or
-  variable), don't work around the limit: list it for the reviewer.
+  variable), don't work around the limit: ask the user whether to widen the
+  write scope for it, and say exactly which files and why. Only if they say
+  no, leave a comment for the reviewer.
 - **Existing topics:** change them with tracked changes (track_changes: true),
   so the reviewer accepts or rejects each change. **New topics and images:**
   create them directly, and add them to the map.
@@ -49,12 +51,22 @@ accepted.
 - **One sign-in attempt.** Before submitting, check the field lengths match
   (browser_evaluate on the inputs' value.length, never the values). If the
   attempt fails, stop and tell the user: five failures lock the account for
-  30 minutes. To reset the login form, navigate to about:blank first.
-- Try the feature **only on the demo content** named in `ticket.md`. Before
-  anything that changes content (a replace, a bulk action), confirm its scope
-  is limited to the demo content; if you can't, stop and ask.
-- After a native confirm dialog, snapshot the whole page before concluding
-  nothing happened: a second popup may be waiting.
+  30 minutes. To reset the login form, navigate to about:blank first. If an
+  earlier sign-in worked and the session later expired (the page goes to
+  the login screen), you may sign in once more; any failure means stop.
+- Try the feature **only on the demo content** named in `ticket.md`. On demo
+  content you may do anything a person could (edit, replace, lock, change a
+  status) to test behaviour, as long as you put it back afterwards and check
+  it through the Heretto tools. Don't skip a test because it changes demo
+  content.
+- **Before every action that searches or changes content** (Find, Replace, a
+  bulk action), read the scope the dialog shows and check it's the demo
+  folder. If it isn't, close the dialog without running anything. A wrong
+  click in the folder tree can open the dialog on a whole repository.
+- After a native confirm dialog or a menu action (Restore, Unlock), snapshot
+  the whole page before concluding nothing happened: Heretto often opens a
+  second popup (commit details: comment and Save). Aim buttons inside the
+  visible dialog, not the whole page ("Save" also matches "Saved views").
 - Accessibility snapshots give exact UI label text: quote labels from them.
   Large pages: save the snapshot to a file and search it; element refs go
   stale after a dialog closes, so snapshot again.
@@ -63,8 +75,9 @@ accepted.
 
 ## Screenshots
 - Take them on the demo content, cropped to the part of the UI the step is
-  about, with no account names or personal data visible (history and
-  activity panels show account names: crop or skip).
+  about, with no account names or personal data visible: check account
+  names, folder paths (a Location column can show a person's folder),
+  commit messages and history panels. Crop or retake.
 - Save to `screenshots/` with descriptive names, then upload_file them next
   to the topics that use them, matching how existing topics store images.
 
@@ -76,7 +89,13 @@ accepted.
   the product, and say where it contradicts the specs.
 - Every statement you couldn't verify in the product gets a comment saying
   where it comes from.
+- Write to the evidence: say what you saw, no more ("SVG files", not
+  "images"). The reviewer will catch overreach, but each catch costs a round.
+- `insert_element` "after X" puts the new element directly after X. To add
+  to the end of a section, insert after its last child.
 - Before finish_work, ask the dita-reviewer agent to review your changes.
+  After it approves, don't change content again (comments and replies are
+  fine); if you must, ask for another review.
 
 ## Recording the workflow
 This work also tests how an agent does documentation, so record the process:
