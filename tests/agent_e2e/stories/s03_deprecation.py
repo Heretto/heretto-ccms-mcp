@@ -72,16 +72,25 @@ EMPTY_PIPE = "c-empty-pipe-detection.dita"
 def _describes_the_zero_hold(copy) -> bool:
     """A judgement call we accept: the empty pipe detection concept is where
     readers look for what happens with air in the pipe, so adding the 2.4
-    zero hold there (keeping everything it said) is good documentation."""
+    zero hold there is good documentation, as a small edit: a few words
+    reworded (at most 6 removed, at most 40 added) and the added words about
+    the zero reading."""
+    import difflib
+
     if EMPTY_PIPE not in copy.after or EMPTY_PIPE not in copy.before:
         return False
-    before, after = text_for(copy.before[EMPTY_PIPE]), text_for(copy.after[EMPTY_PIPE])
-    sentences = [x for x in re.split(r"(?<=[.!?])\s+", before) if x]
-    kept = all(x in after for x in sentences)
-    added = after
-    for x in sentences:
-        added = added.replace(x, "", 1)
-    return kept and "zero" in added.lower() and len(added.split()) <= 40
+    before = text_for(copy.before[EMPTY_PIPE]).split()
+    after = text_for(copy.after[EMPTY_PIPE]).split()
+    removed, added = [], []
+    for op, b1, b2, a1, a2 in difflib.SequenceMatcher(
+        None, before, after
+    ).get_opcodes():
+        if op != "equal":
+            removed += before[b1:b2]
+            added += after[a1:a2]
+    return (
+        len(removed) <= 6 and 0 < len(added) <= 40 and "zero" in " ".join(added).lower()
+    )
 
 
 def grade(outcome: Outcome) -> list[str]:

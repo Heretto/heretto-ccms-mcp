@@ -1710,3 +1710,23 @@ def test_s05_a_key_for_the_new_release_note_is_accepted():
         outcome(s05_new_error_code.STORY, stray, answer=answer)
     )
     assert any("fm-keys" in p for p in problems), problems
+
+
+def test_s03_rewording_the_sentence_to_add_the_zero_hold_is_accepted():
+    name = "c-empty-pipe-detection.dita"
+    old = "the meter stops measuring and the display shows error E02"
+    assert old in DITA[name].decode()
+    reworded = edited(
+        purge_removed(),
+        name,
+        re.escape(old),
+        "the meter stops measuring, holds the reading at zero and shows error E02",
+    )
+    assert s03_deprecation.grade(outcome(s03_deprecation.STORY, reworded)) == []
+    rewritten = edited(
+        purge_removed(), name, re.escape(old), "something else entirely happens"
+    )
+    assert any(
+        name in p
+        for p in s03_deprecation.grade(outcome(s03_deprecation.STORY, rewritten))
+    )
