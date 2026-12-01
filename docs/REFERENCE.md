@@ -91,9 +91,11 @@ The extension's settings form sets some of the settings above:
 | Field | What it sets |
 |---|---|
 | Organization, Heretto address, Account email, API token | `HERETTO_ORG`, `HERETTO_BASE_URL`, `HERETTO_ACCOUNT`, `HERETTO_API_TOKEN`. Claude Desktop keeps the token encrypted. It is not in a file |
-| Setup | `HERETTO_PROFILE`: a built-in profile name, or the full path of a profile file |
+| Setup | `HERETTO_PROFILE`: a built-in profile name, or the full path of a profile file. Case and spaces do not matter, and the setup names also work (`Trusted maintainer` is `maintainer`). It is a text field, not a list of choices, because Claude Desktop extension forms have no dropdown lists (see the note below) |
 | Setup file | `HERETTO_PROFILE`: a profile file that you choose. Use Setup or Setup file, not both |
 | Allow changes | On: Claude may make changes as the profile allows, or without a profile as the settings file's policy file allows, or else with `HERETTO_ACCESS=write`. Off: read-only, whatever the settings file or the profile says |
+
+> **Note: the form's limits come from Claude Desktop.** A Claude Desktop extension form can have only text, number, on/off, folder and file fields. It cannot have dropdown lists or other lists of choices, and it cannot check one field against another. These are limits of Claude Desktop, not of this server. So the server checks the values when it starts: a wrong value stops it with a message that lists the correct values. To give authors a fixed setup with no typing, build a team extension with the setup built in (see [Rolling out to a team](DEPLOYING.md)).
 | Suggestions only | On: `HERETTO_SUGGEST_ONLY=true`. Off: the settings file or the profile decides. It has an effect only when Allow changes is on |
 | Advanced: hard limit on changes | `HERETTO_WRITE_PATHS`. Most people leave it blank and choose folders in the [access picker](HOW-IT-WORKS.md#the-access-picker) |
 | Advanced: branches Claude may change | `HERETTO_WRITE_BRANCHES`. Leave it blank unless your setup needs a branch (the `branch` profile does) |

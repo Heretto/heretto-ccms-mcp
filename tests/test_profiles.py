@@ -290,7 +290,8 @@ def test_built_in_names_win_over_the_state_folder(start, tmp_path):
         ("nosuch", "No profile 'nosuch': built-in profiles are branch, maintainer"),
         ("relative/p.toml", "absolute path"),
         ("/nonexistent/p.toml", "absolute path"),
-        ("Bad Name", "isn't a profile name"),
+        ("Bad Name", "No profile .bad-name.: built-in profiles are"),
+        ("bad!name", "isn.t a profile name"),
         (" ", "set but empty"),
     ],
 )
@@ -659,3 +660,21 @@ def test_a_suggestions_only_build_asks_for_no_upload_folder():
         base_manifest(), read_profile(BUILT_IN / "sandbox.toml")
     )
     assert "upload_dir" in sandbox["user_config"]
+
+
+@pytest.mark.parametrize(
+    "typed,name",
+    [
+        ("Reviewer", "reviewer"),
+        ("  reviewer ", "reviewer"),
+        ("Trusted maintainer", "maintainer"),
+        ("Sandbox Author", "sandbox"),
+        ("branch author", "branch"),
+        ("RESEARCHER", "researcher"),
+    ],
+)
+def test_setup_names_are_forgiving(typed, name, tmp_path):
+    # The Claude Desktop form has no dropdowns, so names are typed by hand.
+    from heretto_ccms_mcp.profile import find_profile
+
+    assert find_profile(typed, str(tmp_path)).source == name

@@ -62,7 +62,7 @@ Each setup below shows two ways to configure it:
 
 The simplest way is a **built-in profile**. A profile is a file that sets all the settings of a setup at once. To use one:
 
-- In the extension, type its name in the **Setup** field. For a setup that makes changes, also turn on **Allow changes**.
+- In the extension, type its name in the **Setup** field, for example `reviewer`. Case does not matter. For a setup that makes changes, also turn on **Allow changes**. (The field is a text field because Claude Desktop extension forms cannot have dropdown lists. This is a Claude Desktop limit, not a limit of this server.)
 - In the settings file, set `HERETTO_PROFILE` to its name.
 
 A profile is a limit: other settings can only narrow it. Each setup also shows the separate settings, if you prefer to set them yourself. With separate settings, you can also combine features freely (see [Mix and match](#mix-and-match)).

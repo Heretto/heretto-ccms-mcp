@@ -226,6 +226,14 @@ def built_in_names() -> list[str]:
     return sorted(p.stem for p in BUILT_IN.glob("*.toml"))
 
 
+# The setups' names in the docs, for the built-in profiles.
+SETUP_NAMES = {
+    "trusted-maintainer": "maintainer",
+    "sandbox-author": "sandbox",
+    "branch-author": "branch",
+}
+
+
 def find_profile(selection: str, state_dir: str) -> Profile:
     """The profile HERETTO_PROFILE selects: a built-in name, an absolute path
     (or one starting with ~), or a name in <state dir>/profiles/."""
@@ -240,6 +248,10 @@ def find_profile(selection: str, state_dir: str) -> Profile:
                 f"absolute path: {chosen}"
             )
         return read_profile(path)
+    # A name, typed by hand in a form: ignore case and spaces, and accept the
+    # setups' names from the docs ("Trusted maintainer") as well.
+    chosen = "-".join(chosen.lower().split())
+    chosen = SETUP_NAMES.get(chosen, chosen)
     if not PROFILE_NAME.fullmatch(chosen):
         raise PolicyError(
             f"HERETTO_PROFILE {chosen!r} isn't a profile name (lowercase letters, "

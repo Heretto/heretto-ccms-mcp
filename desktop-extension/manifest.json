@@ -76,7 +76,7 @@
     "setup": {
       "type": "string",
       "title": "Setup",
-      "description": "Optional. A ready-made setup: researcher (read only), reviewer (suggestions and comments only), sandbox (changes only in the folders in the first advanced field below), branch (changes only in the branch in the second advanced field), or maintainer (changes anywhere the account can, except published documents). Or the full path of a setup file from your administrator. A setup is a limit: the settings below can narrow it, never widen it, and Allow changes must still be on for any change. Blank: the settings below decide.",
+      "description": "Optional. Type the name of a ready-made setup (Claude Desktop forms can't show a list of choices): researcher (read only), reviewer (suggestions and comments only), sandbox (changes only in the folders in the first advanced field below), branch (changes only in the branch in the second advanced field), or maintainer (changes anywhere the account can, except published documents). Or the full path of a setup file from your administrator. A setup is a limit: the settings below can narrow it, never widen it, and Allow changes must still be on for any change. Blank: the settings below decide.",
       "required": false
     },
     "setup_file": {
