@@ -387,7 +387,7 @@ HERETTO_AGENT_ID=claude-doc-1432
 HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,resolve_suggestion,add_comment,reply_to_comment,set_comment_status,card_suggestions,suspend_work,analyze_impact
 ```
 
-Without a profile, you can limit the agent to one folder on the branch. Use `HERETTO_WRITE_PATHS=export-2026/docs/documents/export` in place of `HERETTO_WRITE_BRANCHES`. With the profile, narrow to a folder in the [access picker](HOW-IT-WORKS.md#the-access-picker).
+To limit the agent to one folder on the branch, also set `HERETTO_WRITE_PATHS=export-2026/docs/documents/export`. When you set both, the agent can change content only in that folder, on that branch. A folder on another branch stops the server. This works with and without the profile. In Claude Desktop, you can also narrow to a folder in the [access picker](HOW-IT-WORKS.md#the-access-picker).
 
 The built-in profile ([`examples/profiles/branch.toml`](../examples/profiles/branch.toml)). `needs` means that you must give the branch in `HERETTO_WRITE_BRANCHES`:
 

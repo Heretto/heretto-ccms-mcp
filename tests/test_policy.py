@@ -207,17 +207,25 @@ async def test_env_write_everywhere():
 
 
 async def test_env_write_paths_and_branches():
+    # Both set: changes only in those folders, on those branches.
     policy = await build(
+        config_from_env(
+            access="write",
+            write_paths="/db/organizations/acme/repositories/dev/docs/documents/sandbox",
+            write_branches="dev",
+        )
+    )
+    assert policy.check("update_metadata", SANDBOX + ("a",)).allowed
+    assert not policy.check("update_metadata", ("dev", "docs", "a")).allowed
+    assert not policy.check("update_metadata", ("main", "docs", "a")).allowed
+    assert policy.check("get_document", ("main", "docs", "a")).allowed
+    # A folder on another branch is a contradiction, refused at startup.
+    with pytest.raises(PolicyError, match="isn't on HERETTO_WRITE_BRANCHES"):
         config_from_env(
             access="write",
             write_paths="/db/organizations/acme/repositories/dev/docs/documents/sandbox",
             write_branches="scratch",
         )
-    )
-    assert policy.check("update_metadata", SANDBOX + ("a",)).allowed
-    assert policy.check("update_metadata", ("scratch", "docs", "a")).allowed
-    assert not policy.check("update_metadata", ("main", "docs", "a")).allowed
-    assert policy.check("get_document", ("main", "docs", "a")).allowed
 
 
 async def test_env_read_limits():

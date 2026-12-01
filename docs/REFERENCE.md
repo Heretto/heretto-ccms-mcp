@@ -260,7 +260,7 @@ Heretto does not show a folder's repository path or UUID in an obvious place. As
 | Setting | Effect |
 |---|---|
 | `HERETTO_ACCESS` | `read` (default), `write` or `none` |
-| `HERETTO_WRITE_PATHS`, `HERETTO_WRITE_BRANCHES` | The agent may change content only here. **If you set neither with `HERETTO_ACCESS=write`, the agent may change content anywhere the account can** |
+| `HERETTO_WRITE_PATHS`, `HERETTO_WRITE_BRANCHES` | The agent may change content only here. If you set both, both must match: the agent may change content only in those folders, and each folder must be on one of those branches (a folder on another branch stops the server). **If you set neither with `HERETTO_ACCESS=write`, the agent may change content anywhere the account can** |
 | `HERETTO_READ_PATHS`, `HERETTO_READ_BRANCHES` | If set, the agent may read only these places and the write places. With `HERETTO_ACCESS=write`, you must also set a write path or branch |
 | `HERETTO_SUGGEST_ONLY` | `true`: [suggestions-only mode](HOW-IT-WORKS.md#suggestions-only-mode) |
 | `HERETTO_DENY_OPERATIONS` | [Operations](#operations) that are not allowed anywhere |

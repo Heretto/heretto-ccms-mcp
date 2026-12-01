@@ -15,6 +15,7 @@ from .policy import (
     PolicyError,
     config_from_env,
     config_from_file,
+    write_targets,
 )
 from .profile import POLICY_KEYS, Profile, find_profile
 
@@ -500,9 +501,9 @@ def narrowing_config(settings: Settings) -> Optional[PolicyConfig]:
     reads = [{"path": p} for p in _names(given["read_paths"])] + [
         {"branch": b} for b in _names(given["read_branches"])
     ]
-    writes = [{"path": p} for p in _names(given["write_paths"])] + [
-        {"branch": b} for b in _names(given["write_branches"])
-    ]
+    writes = write_targets(
+        _names(given["write_paths"]), _names(given["write_branches"])
+    )
     if reads:
         default = "none"
     elif writes:

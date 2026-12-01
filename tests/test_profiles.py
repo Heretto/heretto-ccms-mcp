@@ -222,6 +222,26 @@ async def test_branch_needs_a_branch_and_protects_published(start):
     }
 
 
+async def test_branch_profile_narrowed_to_a_folder(start):
+    # Branch plus a folder on it: changes only in that folder (2026-12-01).
+    settings = start(
+        profile="branch", write_branches="dev", write_paths="dev/docs/documents/guides"
+    )
+    policy = await effective(settings)
+    assert policy.level_at(("dev", "docs", "documents", "guides", "a")) == (
+        Access.WRITE
+    )
+    assert policy.level_at(("dev", "docs", "documents", "other")) == Access.READ
+    with pytest.raises(PolicyError, match="isn't on HERETTO_WRITE_BRANCHES"):
+        await effective(
+            start(
+                profile="branch",
+                write_branches="dev",
+                write_paths="master/docs/documents/guides",
+            )
+        )
+
+
 async def test_maintainer(start):
     settings = start(profile="maintainer")
     policy = await effective(settings)

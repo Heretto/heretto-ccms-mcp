@@ -366,3 +366,25 @@ def test_empty_values_from_the_environment_stop_the_server(monkeypatch, tmp_path
     monkeypatch.setenv("HERETTO_API_TOKEN", "")
     with pytest.raises(ConfigError, match="HERETTO_API_TOKEN is set but empty"):
         get_settings()
+
+
+# Write paths and write branches together: both must match (2026-12-01).
+
+
+def test_write_paths_and_branches_together_mean_both():
+    from heretto_ccms_mcp.policy import PolicyError, write_targets
+
+    assert write_targets(
+        ["/db/organizations/acme/repositories/work/docs/documents/guides"], ["work"]
+    ) == [{"path": "/db/organizations/acme/repositories/work/docs/documents/guides"}]
+    assert write_targets(["work/docs/documents/guides"], ["work"]) == [
+        {"path": "work/docs/documents/guides"}
+    ]
+    assert write_targets(["work/docs/documents/guides"], []) == [
+        {"path": "work/docs/documents/guides"}
+    ]
+    assert write_targets([], ["work"]) == [{"branch": "work"}]
+    import pytest
+
+    with pytest.raises(PolicyError, match="isn't on HERETTO_WRITE_BRANCHES"):
+        write_targets(["master/docs/documents/guides"], ["work"])

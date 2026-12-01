@@ -415,6 +415,31 @@ def _split(value: Optional[str]) -> list[str]:
     return [v.strip() for v in (value or "").split(",") if v.strip()]
 
 
+def _branch_of(path: str) -> str:
+    """The branch a write path is on: its first part, or the part after
+    /db/organizations/<org>/repositories/ in the full form."""
+    parts = path.strip("/").split("/")
+    if parts[:2] == ["db", "organizations"] and parts[3:4] == ["repositories"]:
+        return parts[4] if len(parts) > 4 else ""
+    return parts[0]
+
+
+def write_targets(paths: list, branches: list) -> list:
+    """Where changes are allowed, from write paths and write branches. Both
+    given: changes only in those folders, and each folder must be on one of
+    the branches (both must match, never either)."""
+    if paths and branches:
+        stray = [p for p in paths if _branch_of(p) not in branches]
+        if stray:
+            raise PolicyError(
+                f"HERETTO_WRITE_PATHS {', '.join(stray)} isn't on "
+                f"HERETTO_WRITE_BRANCHES {', '.join(branches)}: with both set, "
+                "changes are allowed only in those folders on those branches"
+            )
+        return [{"path": p} for p in paths]
+    return [{"path": p} for p in paths] + [{"branch": b} for b in branches]
+
+
 def config_from_env(
     access: Optional[str] = None,
     read_paths: Optional[str] = None,
@@ -442,9 +467,7 @@ def config_from_env(
     reads = [{"path": p} for p in _split(read_paths)] + [
         {"branch": b} for b in _split(read_branches)
     ]
-    writes = [{"path": p} for p in _split(write_paths)] + [
-        {"branch": b} for b in _split(write_branches)
-    ]
+    writes = write_targets(_split(write_paths), _split(write_branches))
     if level == "write" and reads and not writes:
         raise PolicyError(
             "HERETTO_ACCESS=write with read limits needs HERETTO_WRITE_PATHS or "
