@@ -106,7 +106,8 @@ def profile_manifest(manifest: dict, profile, display_name=None) -> dict:
     if not writes:
         drop |= set(WRITE_FIELDS)
     if profile.settings.get("suggest_only"):
-        drop.add("suggest_only")
+        # Suggestions only: no uploads either, so no folder to ask for.
+        drop |= {"suggest_only", "upload_dir"}
     for field in ("write_paths", "write_branches"):
         if field in profile.needs:
             form[field] = {

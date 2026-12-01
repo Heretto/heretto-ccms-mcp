@@ -627,3 +627,15 @@ async def test_server_refuses_to_widen_a_profile(profile_server, monkeypatch, tm
     with pytest.raises(PolicyError, match="only narrow"):
         await profile_server.initialize()
     assert profile_server.client is None
+
+
+def test_a_suggestions_only_build_asks_for_no_upload_folder():
+    m = build.profile_manifest(
+        base_manifest(), read_profile(BUILT_IN / "reviewer.toml")
+    )
+    assert "upload_dir" not in m["user_config"]
+    assert "HERETTO_UPLOAD_DIRS" not in m["server"]["mcp_config"]["env"]
+    sandbox = build.profile_manifest(
+        base_manifest(), read_profile(BUILT_IN / "sandbox.toml")
+    )
+    assert "upload_dir" in sandbox["user_config"]
