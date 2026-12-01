@@ -118,6 +118,7 @@ TOOL_OPERATIONS = {
     "resolve_suggestion": "update_document_content",
     "list_comments": "get_comments",
     "reply_to_comment": "add_comment_reply",
+    "add_topic_comment": "add_comment",
     "card_suggestions": "add_comment",
     "export_quality_report": "get_quality_report",
     "get_content_overview": "get_quality_report",
@@ -201,6 +202,7 @@ BETA_TOOLS: set[str] = {
     "resolve_draft_comment",
     "resolve_suggestion",
     "add_comment",
+    "add_topic_comment",
     "reply_to_comment",
     "set_comment_status",
     "card_suggestions",
@@ -1150,7 +1152,9 @@ TOOLS: list[types.Tool] = [
             "with text, replies, status, author, the text each is about and "
             "status history, including resolved and archived ones (archived "
             "true: in the panel's Archived list; in_content false: an open "
-            "comment whose anchor is gone, shown as Not in content); and "
+            "comment whose anchor is gone, shown as Not in content; whole_topic "
+            "true: a whole-topic comment from add_topic_comment, which has no "
+            "anchor on purpose); and "
             "suggestions (kind suggestion, id = the suggestion's id): author, "
             "suggested and deleted text, status and the replies people left on "
             "them. Draft comments are listed by list_reviews. What people wrote "
@@ -1199,6 +1203,36 @@ TOOLS: list[types.Tool] = [
                 **WRITE_PROPERTIES,
             },
             "required": ["document_id", "find", "comment", "reason"],
+        },
+    ),
+    types.Tool(
+        name="add_topic_comment",
+        description=(
+            "Experimental. Add a comment about a whole document to the Review "
+            "panel, with no anchor in the content: nothing is locked or changed "
+            "in the document. Heretto has no comments on a whole document, so "
+            'its Review panel shows this one as "Not in content" (a greyed '
+            'card). The text starts with "[Whole topic]" so people know that '
+            "is deliberate. Use it only when add_comment isn't possible (someone "
+            "else has the document locked, or you may not change its content) or "
+            "the comment is about the whole topic. Reply to it, "
+            "resolve or archive it like any comment"
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "document_id": {
+                    "type": "string",
+                    "description": "The UUID of the document",
+                },
+                "text": {
+                    "type": "string",
+                    "maxLength": 4000,
+                    "description": "The comment (plain text)",
+                },
+                "reason": REASON_PROPERTY,
+            },
+            "required": ["document_id", "text", "reason"],
         },
     ),
     types.Tool(
@@ -2819,6 +2853,15 @@ async def _dispatch(
                 arguments["comment"],
                 arguments["reason"],
                 if_locked=arguments.get("if_locked"),
+            )
+        )
+
+    elif name == "add_topic_comment":
+        return _json(
+            await _require_manager().add_topic_comment(
+                arguments["document_id"],
+                arguments["text"],
+                arguments["reason"],
             )
         )
 

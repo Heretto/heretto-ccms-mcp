@@ -154,6 +154,7 @@ It works in [suggestions-only mode](HOW-IT-WORKS.md#suggestions-only-mode):
 - Propose changes as tracked changes (`edit_document` with `track_changes`, `suggest_change`).
 - Add Review panel comments on exact text, reply to comments and to suggestion cards, and resolve, reopen or archive comments.
 - Add DITA draft comments and set their disposition.
+- Only if you turn on the experimental beta tool `add_topic_comment`: comment on a whole topic, also while someone else has it locked. The built-in profile does not turn it on. Turn it on in the settings file without the profile, or in your own profile. See [Whole-topic comments](HOW-IT-WORKS.md#whole-topic-comments-experimental).
 - Everything that the Researcher can do.
 
 ### What the agent can't do
@@ -483,7 +484,7 @@ HERETTO_ACCESS=write
 HERETTO_PROTECT_STATUS=published
 HERETTO_AGENT_ID=claude-maintenance
 HERETTO_PUBLISH_SCENARIOS=500009
-HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,resolve_suggestion,add_comment,reply_to_comment,set_comment_status,card_suggestions,suspend_work,analyze_impact,list_publishing_scenarios,publish,get_publish_job,download_publish_output,create_localization_job
+HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,resolve_suggestion,add_comment,add_topic_comment,reply_to_comment,set_comment_status,card_suggestions,suspend_work,analyze_impact,list_publishing_scenarios,publish,get_publish_job,download_publish_output,create_localization_job
 ```
 
 The built-in profile ([`examples/profiles/maintainer.toml`](../examples/profiles/maintainer.toml)). Publishing also needs `HERETTO_PUBLISH_SCENARIOS`:
@@ -501,6 +502,7 @@ enable_tools = [
   "suggest_change",
   "resolve_suggestion",
   "add_comment",
+  "add_topic_comment",
   "reply_to_comment",
   "set_comment_status",
   "card_suggestions",

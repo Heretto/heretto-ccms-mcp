@@ -30,9 +30,11 @@ from .comments import (
     ARCHIVED,
     CARD,
     STATUS_CHOICES,
+    TOPIC_PREFIX,
     CardChanged,
     open_comments,
     read_threads,
+    topic_comment_text,
 )
 from .content import (
     DITA_EXTENSIONS,
@@ -665,7 +667,14 @@ class WorkManager:
                 "it is finalized and they are released when work next begins, or on "
                 "restart"
             )
-        reviews_open, unchecked = await self._open_reviews(work["documents_changed"])
+        # Whole-topic comments change no document, but are still open reviews.
+        reviews_open, unchecked = await self._open_reviews(
+            list(
+                dict.fromkeys(
+                    work["documents_changed"] + work.get("documents_commented", [])
+                )
+            )
+        )
         impact = await self._impact(work["documents_changed"]) if impact else None
         report = {
             "work_id": work["id"],
@@ -677,6 +686,11 @@ class WorkManager:
             "folders_created": work["folders_created"],
             "skipped": work["skipped"],
             "validation_issues": work["validation_issues"],
+            **(
+                {"documents_commented": work["documents_commented"]}
+                if work.get("documents_commented")
+                else {}
+            ),
             "open_reviews": reviews_open,
             "open_reviews_unchecked": unchecked,
             "scopes": work.get("scopes", []),
@@ -870,6 +884,7 @@ class WorkManager:
                 if len(content) > MAX_CONTENT_BYTES:
                     raise ContentError("Document is too large to check")
                 items = {**open_reviews(content), "comments": []}
+                anchored = {a["id"] for a in items["reviews"] if a["type"] == "comment"}
             except Exception:
                 logger.exception(f"Could not check reviews in {document_id}")
                 unchecked.append(document_id)
@@ -889,7 +904,7 @@ class WorkManager:
                     for r in items["reviews"]
                     if r["type"] != "comment" or r["id"] not in known
                 ]
-                items["comments"] = open_comments(records)
+                items["comments"] = open_comments(records, anchored)
             if any(items.values()):
                 found.append({"document_id": document_id, **items})
         return found, unchecked
@@ -2001,6 +2016,68 @@ class WorkManager:
             reason=reason,
         )
         return result
+
+    @_serialized
+    async def add_topic_comment(self, document_id: str, text: str, reason: str) -> dict:
+        """Add a whole-topic comment (experimental): a Review panel comment on
+        the document with no anchor in the content, so nothing is locked, read
+        or written but the comment's record. Heretto has no document-level
+        comments, so its Review panel shows one as "Not in content". It is for
+        when an anchored comment isn't possible (someone else has the document
+        locked, its rules allow no content changes) or the note is about the
+        whole topic. The text starts with "[Whole topic]" so readers know the
+        missing anchor is deliberate."""
+        self._require_work()
+        reason = _require_reason(reason)
+        if (
+            not isinstance(text, str)
+            or not text.strip().removeprefix(TOPIC_PREFIX).strip()
+        ):
+            raise ContentError("The comment must not be empty")
+        text = topic_comment_text(text)
+        # Protection and the status's editing rule, as for any comment.
+        info = await self._document(document_id, "comment")
+        if not is_xml(info["mime_type"], info["name"]):
+            raise ContentError(
+                f"{info['path'] or document_id} isn't an XML document, so Heretto's "
+                "Review panel can't show comments on it"
+            )
+        record = await self.client.add_comment(document_id, text, "")
+        comment_id = record["id"]
+        # The store answers some failures with an empty 200: read it back.
+        stored = await self.client.get_comment(document_id, comment_id)
+        if (stored["type"], stored["text"], stored["archived"]) != (
+            "comment",
+            text,
+            False,
+        ):
+            raise ContentError(
+                f"Heretto's review store didn't keep comment {comment_id} as sent "
+                f"(type {stored['type']!r}, archived {stored['archived']}); check "
+                "it with list_comments"
+            )
+        commented = self._work.setdefault("documents_commented", [])
+        if document_id not in commented:
+            commented.append(document_id)
+        self._save_work()
+        self._audit(
+            "comment",
+            action="topic_comment",
+            document_id=document_id,
+            comment_id=comment_id,
+            reason=reason,
+        )
+        return {
+            "status": "done",
+            "comment_id": comment_id,
+            "text": text,
+            "whole_topic": True,
+            "note": (
+                "Heretto's Review panel shows this comment greyed out as "
+                '"Not in content", because Heretto has no comments on a whole '
+                "document. It changed nothing in the document"
+            ),
+        }
 
     async def _withdraw_comment(
         self, document_id: str, comment_id: str, unless_anchored: bool = False

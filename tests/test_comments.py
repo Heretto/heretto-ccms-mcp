@@ -1956,3 +1956,181 @@ async def test_an_attribute_change_as_a_replacement_gets_one_card(tools, fake, f
     assert f"{change_id}:ct-del:" in content and f"{change_id}:ct-ins:" in content
     assert content.index(":ct-del:") < content.index(":ct-ins:")
     assert "ezd-review-change" not in content
+
+
+# Whole-topic comments (experimental): a Review panel comment with no anchor,
+# which Heretto's panel shows as "Not in content".
+
+
+async def test_a_topic_comment_is_a_store_record_and_nothing_else(
+    manager, fake, state, doc
+):
+    work = await begin(manager)
+    result = await manager.add_topic_comment(doc, "Does this need a task?", "Asking")
+    assert result["status"] == "done" and result["whole_topic"] is True
+    assert result["text"] == "[Whole topic] Does this need a task?"
+    assert "Not in content" in result["note"]
+    [record] = await manager.client.get_comments(doc)
+    assert record["id"] == result["comment_id"]
+    assert (record["type"], record["status"], record["quote"]) == (
+        "comment",
+        "open",
+        "",
+    )
+    assert record["text"] == "[Whole topic] Does this need a task?"
+    # No lock, no commit, no content write: one store write.
+    assert fake.docs[doc].content == STEP and fake.docs[doc].lock is None
+    assert not fake.commits
+    assert [r.url.path for r in fake.writes()] == [
+        f"/ezdnxtgen/api/file/{doc}/comments"
+    ]
+    log = (state.directory / "work" / f"{work['work_id']}.jsonl").read_text()
+    assert '"action": "topic_comment"' in log and "Asking" in log
+    assert '"kind":' not in log.split('"topic_comment"')[1]  # no write event
+
+
+async def test_the_prefix_is_added_once(manager, doc):
+    await begin(manager)
+    result = await manager.add_topic_comment(doc, "  [Whole topic] Split it.  ", "r")
+    assert result["text"] == "[Whole topic] Split it."
+
+
+async def test_a_topic_comment_on_a_document_locked_by_someone_else(manager, fake, doc):
+    fake.lock(doc, "exclusive", JANE)
+    await begin(manager)
+    result = await manager.add_topic_comment(doc, "Outdated?", "Asking")
+    assert result["status"] == "done"
+    assert fake.docs[doc].lock == ("exclusive", JANE)
+    assert fake.docs[doc].content == STEP
+    assert [c["id"] for c in await manager.list_comments(doc)] == [result["comment_id"]]
+
+
+async def test_topic_comment_checks_come_before_anything_is_sent(
+    make_manager, manager, fake, folder, doc
+):
+    with pytest.raises(WorkError, match="begin_work"):
+        await manager.add_topic_comment(doc, "Hi", "r")
+    await begin(manager)
+    for reason in ("", "  ", None):
+        with pytest.raises(ValueError, match="reason"):
+            await manager.add_topic_comment(doc, "Hi", reason)
+    with pytest.raises(ContentError, match="empty"):
+        await manager.add_topic_comment(doc, "   ", "r")
+    with pytest.raises(ContentError, match="empty"):
+        await manager.add_topic_comment(doc, " [Whole topic] ", "r")
+    image = fake.add_doc(folder, "a.png", b"\x89PNG", mime_type="image/png")
+    with pytest.raises(ContentError, match="isn't an XML document"):
+        await manager.add_topic_comment(image, "Blurry", "r")
+    assert store_writes(fake) == []
+
+
+async def test_a_protected_document_takes_no_topic_comment(make_manager, fake, doc):
+    manager = make_manager(protect={"status": ["published"]})
+    await begin(manager)
+    fake.docs[doc].meta["status"] = "published"
+    with pytest.raises(PolicyDenied, match="protected"):
+        await manager.add_topic_comment(doc, "Outdated?", "Asking")
+    assert store_writes(fake) == []
+
+
+async def test_topic_comments_follow_the_policy_and_branch(
+    make_manager, ccms, fake, folder
+):
+    prod = fake.add_folder(parent_path="production/docs/documents")
+    theirs = fake.add_doc(prod, "a.dita", content=STEP)
+    manager = make_manager()
+    await manager.begin_work(title="Fix", intent="x", branch="dev")
+    with pytest.raises(PolicyDenied, match="This unit of work is on branch"):
+        await manager.add_topic_comment(theirs, "Outdated?", "Asking")
+    mine = fake.add_doc(folder, "b.dita", content=STEP)
+    ccms.policy = Policy(Access.READ, Access.READ)
+    with pytest.raises(PolicyDenied):
+        await manager.add_topic_comment(mine, "Outdated?", "Asking")
+    assert store_writes(fake) == []
+
+
+async def test_a_topic_comment_the_store_doesnt_keep_is_an_error(manager, fake, doc):
+    await begin(manager)
+    fake.comment_writes = "swallowed"
+    with pytest.raises(ContentError):
+        await manager.add_topic_comment(doc, "Outdated?", "Asking")
+
+
+async def test_list_comments_tells_topic_comments_from_lost_anchors(
+    manager, fake, janes
+):
+    await begin(manager)
+    topic = await manager.add_topic_comment(janes, "Outdated?", "Asking")
+    lost = comment_record(comment_id=THEIRS)  # its anchor was deleted
+    plain = comment_record(comment_id="1a2b3c4d-1111-4222-8333-944455556666")
+    plain["quote"] = ""  # no anchor and no prefix: not deliberate
+    fake.comments[janes] += [lost, plain]
+    listed = {c["id"]: c for c in await manager.list_comments(janes)}
+    flags = {i: (c["in_content"], c["whole_topic"]) for i, c in listed.items()}
+    assert flags == {
+        COMMENT: (True, False),
+        topic["comment_id"]: (False, True),
+        THEIRS: (False, False),
+        plain["id"]: (False, False),
+    }
+
+
+async def test_topic_comments_can_be_replied_to_resolved_and_archived(
+    manager, fake, doc
+):
+    await begin(manager)
+    topic = (await manager.add_topic_comment(doc, "Outdated?", "Asking"))["comment_id"]
+    reply = await manager.reply_to_comment(doc, topic, "Yes, see 4.2.", "Answer")
+    assert reply["reply_id"]
+    resolved = await manager.set_comment_status(doc, topic, "resolved", "Answered")
+    assert resolved["comment_status"] == "resolved"
+    reopened = await manager.set_comment_status(doc, topic, "open", "Not yet")
+    assert reopened["comment_status"] == "open"
+    archived = await manager.set_comment_status(doc, topic, "archived", "Filed")
+    assert archived["status"] == "done" and archived["anchor_removed"] is False
+    assert archived["archived"] is True
+    [record] = await manager.list_comments(doc)
+    assert record["archived"] is True and record["whole_topic"] is True
+    assert [r["text"] for r in record["replies"]] == ["Yes, see 4.2."]
+    assert fake.docs[doc].content == STEP and not fake.commits
+
+
+async def test_finish_work_lists_open_topic_comments(manager, fake, folder, doc):
+    """Even on a document the work didn't change."""
+    other = fake.add_doc(folder, "b.dita", content=STEP)
+    await begin(manager)
+    await manager.add_comment(doc, "three seconds", "Which?", "Question")
+    topic = await manager.add_topic_comment(other, "Outdated?", "Asking")
+    done = await manager.add_topic_comment(other, "Typo in title", "Asking")
+    await manager.set_comment_status(other, done["comment_id"], "resolved", "Fixed")
+    report = await manager.finish_work("done")
+    assert report["documents_changed"] == [doc]
+    assert report["documents_commented"] == [other]
+    entries = {e["document_id"]: e for e in report["open_reviews"]}
+    [anchored] = entries[doc]["comments"]
+    assert anchored["whole_topic"] is False
+    [whole] = entries[other]["comments"]
+    assert (whole["id"], whole["whole_topic"]) == (topic["comment_id"], True)
+
+
+async def test_topic_comments_through_the_tools(tools, fake, folder, settings):
+    doc = fake.add_doc(folder, "a.dita", content=STEP)
+    await tools("begin_work", title="t", intent="i")
+    added = await tools(
+        "add_topic_comment", document_id=doc, text="Outdated?", reason="Asking"
+    )
+    assert added["status"] == "done"
+    listed = await tools("list_comments", document_id=doc)
+    assert listed["comments"][0]["whole_topic"] is True
+    missing = await tools("add_topic_comment", document_id=doc, text="Hi")
+    assert "reason" in missing["error"]
+    too_long = await tools(
+        "add_topic_comment", document_id=doc, text="x" * 4001, reason="r"
+    )
+    assert "Invalid arguments" in too_long["error"]
+    settings.heretto_enable_tools = None
+    off = await tools(
+        "add_topic_comment", document_id=doc, text="Outdated?", reason="Asking"
+    )
+    assert "HERETTO_ENABLE_TOOLS" in off["error"]
+    assert len(fake.comments[doc]) == 1

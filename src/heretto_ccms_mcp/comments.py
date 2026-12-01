@@ -18,6 +18,11 @@ the store status ``closed``, which the store marks ``archived``. Any other
 status clears ``archived``. A suggestion's card is closed by accepting or
 rejecting the suggestion: status ``accepted`` or ``rejected``, then
 ``closed``.
+
+A whole-topic comment (add_topic_comment, experimental) is a comment record
+with no anchor and no quoted text, whose text starts with TOPIC_PREFIX.
+Heretto has no document-level comments, so its Review panel shows one as "Not
+in content"; the prefix tells people, and list_comments, that it's deliberate.
 """
 
 from __future__ import annotations
@@ -51,6 +56,29 @@ SUGGESTION_TYPES = frozenset(
         "attribute changed",
     )
 )
+
+
+# Starts the text of a whole-topic comment.
+TOPIC_PREFIX = "[Whole topic]"
+
+
+def topic_comment_text(text: str) -> str:
+    """``text`` starting with TOPIC_PREFIX, added unless it's already there."""
+    text = text.strip()
+    return text if text.startswith(TOPIC_PREFIX) else f"{TOPIC_PREFIX} {text}"
+
+
+def is_topic_comment(record: dict, anchored: set[str] | None) -> bool:
+    """Whether ``record`` is a whole-topic comment: a comment with no quoted
+    text and no anchor in the content (``anchored``: the comment anchors'
+    IDs, None if unknown), whose text starts with TOPIC_PREFIX. A comment
+    whose anchor was deleted keeps its quoted text, so it isn't one."""
+    return (
+        record["type"] == "comment"
+        and not record["quote"].strip()
+        and record["text"].startswith(TOPIC_PREFIX)
+        and (anchored is None or record["id"] not in anchored)
+    )
 
 
 def _reply(element: ET.Element) -> dict:
@@ -146,11 +174,13 @@ def record_of(element: ET.Element) -> dict:
     return _record(element)
 
 
-def open_comments(records: list[dict]) -> list[dict]:
+def open_comments(records: list[dict], anchored: set[str] | None = None) -> list[dict]:
     """The comments still to be dealt with, as the Review panel counts them
-    for its "Resolve" action: comments not archived and not resolved."""
+    for its "Resolve" action: comments not archived and not resolved. Each
+    says whether it's a whole-topic comment (``anchored`` as for
+    is_topic_comment)."""
     return [
-        r
+        {**r, "whole_topic": is_topic_comment(r, anchored)}
         for r in records
         if r["type"] == "comment" and not r["archived"] and r["status"] != "resolved"
     ]
@@ -158,10 +188,12 @@ def open_comments(records: list[dict]) -> list[dict]:
 
 def _comment(record: dict, anchored: set[str] | None) -> dict:
     """A comment thread. Like the Review panel, an open comment whose anchor
-    isn't in the content is "Not in content" (the store always says it is)."""
+    isn't in the content is "Not in content" (the store always says it is).
+    whole_topic: a whole-topic comment, which has no anchor on purpose."""
     thread = {"kind": "comment", **record}
     if anchored is not None and record["status"] == "open" and not record["archived"]:
         thread["in_content"] = record["id"] in anchored
+    thread["whole_topic"] = is_topic_comment(record, anchored)
     return thread
 
 

@@ -114,12 +114,13 @@ Blank fields are ignored.
 
 ### Beta tools
 
-These 15 tools are in beta. They are off until you turn them on. This is the complete list. Other pages link here.
+These 16 tools are in beta. They are off until you turn them on. This is the complete list. Other pages link here.
 
 | Tools | What they do | Notes |
 |---|---|---|
 | `suggest_change`, `add_draft_comment`, `resolve_draft_comment`, `resolve_suggestion` | Propose a small text change; add and resolve DITA draft comments; accept or reject a suggestion | While one of these is off, the matching `edit_document` operation is off too (`comment`, `resolve_comment`, `resolve_suggestion`). `edit_document` with `track_changes` works in all cases |
 | `add_comment`, `reply_to_comment`, `set_comment_status`, `card_suggestions` | Review panel comments: add, reply, resolve, reopen and archive; give older suggestions their cards | `list_comments` is always on. Suggestions get their Review panel cards also when these tools are off (see [Review panel cards](HOW-IT-WORKS.md#review-panel-cards)) |
+| `add_topic_comment` | Experimental. A Review panel comment on a whole document, with no anchor in the content | Heretto's Review panel shows it as "Not in content". See [Whole-topic comments](HOW-IT-WORKS.md#whole-topic-comments-experimental) |
 | `suspend_work` | Pause work | `list_work` and `resume_work` are always on when writing is on |
 | `analyze_impact` | Impact analysis | While it is off, the `finish_work` report has no `impact` section |
 | `list_publishing_scenarios`, `publish`, `get_publish_job`, `download_publish_output` | Publishing | They also need `HERETTO_PUBLISH_SCENARIOS` |
@@ -128,7 +129,7 @@ These 15 tools are in beta. They are off until you turn them on. This is the com
 To turn on all of them:
 
 ```env
-HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,resolve_suggestion,add_comment,reply_to_comment,set_comment_status,card_suggestions,suspend_work,analyze_impact,list_publishing_scenarios,publish,get_publish_job,download_publish_output,create_localization_job
+HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,resolve_suggestion,add_comment,add_topic_comment,reply_to_comment,set_comment_status,card_suggestions,suspend_work,analyze_impact,list_publishing_scenarios,publish,get_publish_job,download_publish_output,create_localization_job
 ```
 
 ### Turning tools on and off
@@ -331,7 +332,7 @@ The policy works on **operations**, not tool names. `HERETTO_DENY_OPERATIONS`, `
 | `update_document_content` | `edit_document`, `declare_scope`, `update_document_content`, `replace_file`, the review tools `suggest_change`, `add_draft_comment`, `resolve_draft_comment`, `resolve_suggestion`, and archiving a comment with `set_comment_status` (archiving removes the comment's anchor) |
 | `update_metadata` | `update_metadata` |
 | `get_comments` | `list_comments` (which also reads the content, and thus needs `get_document_content`), and the checks before `reply_to_comment` and `set_comment_status` |
-| `add_comment` | `add_comment` (its anchor also needs `update_document_content`); the Review panel card of each new suggestion (without this operation, suggestions have no card, and the result has a `cards_note`); updates to the text of the agent's own cards; `card_suggestions`; and `reply_to_comment` when it gives the agent's own suggestion its card |
+| `add_comment` | `add_comment` (its anchor also needs `update_document_content`); the Review panel card of each new suggestion (without this operation, suggestions have no card, and the result has a `cards_note`); updates to the text of the agent's own cards; `card_suggestions`; `add_topic_comment`; and `reply_to_comment` when it gives the agent's own suggestion its card |
 | `add_comment_reply`, `set_comment_status` | `reply_to_comment`, `set_comment_status`. `set_comment_status` also covers closing a suggestion's card when `resolve_suggestion` resolves it, and archiving the agent's own card when an edit removes its suggestion |
 | `delete_comment` | No tool. The server uses it to withdraw a comment whose anchor it could not write |
 | `get_quality_report` | `get_quality_report`, `export_quality_report`, `get_content_overview`, `get_insights_report` |
@@ -431,7 +432,8 @@ Returns: report with work_id, title, branch, summary, commits, documents_changed
 folders_created, skipped (documents skipped because they were locked, with the reason),
 validation_issues, and open_reviews: suggestions, unresolved draft comments and open
 Review panel comments (neither resolved nor archived, with their text) still in the
-changed documents. Documents that couldn't be checked are listed in
+changed documents and in the documents that got a whole-topic comment
+(documents_commented, present only then). Documents that couldn't be checked are listed in
 open_reviews_unchecked. scopes: the targets declared, with reasons. impact: what links
 to the changed documents (see analyze_impact; {"unchecked": true} if it failed; left out
 while analyze_impact is turned off). localization_jobs: jobs this work started, if any.
@@ -719,6 +721,10 @@ Returns: {"document_id", "comments": [thread, ...]}, comments first, then sugges
                panel's Archived list, otherwise in its open list (resolved ones
                included). in_content false: an open comment whose anchor isn't
                in the content, which the panel shows as Not in content.
+               whole_topic true: a whole-topic comment (add_topic_comment):
+               no anchor and no quote, and its text starts with
+               "[Whole topic]". A comment whose anchor was deleted still has
+               its quote, so it is not one.
   suggestion: {"kind": "suggestion", "id", "change", "author", "created", "status",
                "archived", "in_content", "has_card", "suggested_text",
                "deleted_text", "replies", "history"}
@@ -770,6 +776,18 @@ set_comment_status: document_id, comment_id, status (open, resolved, archived),
 `add_comment` creates the comment in the review store, then anchors it on `find` with an ordinary locked, committed write, so it shows in the Review panel on that text. If the text isn't there, nothing is created. If the anchor can't be written (the document is locked, or the write fails), the comment is withdrawn. Heretto's comment API can answer a failed write with an empty success, so each write is confirmed from the response or by reading the store again, and an unconfirmed one is an error. A comment ID is accepted only on the document it belongs to.
 
 **Comments on suggestions.** Heretto doesn't allow a comment that starts or ends inside a suggestion, so `add_comment` and `add_draft_comment` refuse text inside one, naming the suggestion and its id. To comment on a suggestion, reply to it with `reply_to_comment` and the suggestion's id: the reply goes on the suggestion's card, without touching the content. If the suggestion is the agent's own and has no card yet (one made before suggestions came with cards), `reply_to_comment` first makes one as Heretto's editor would. Heretto chooses the card's id, so the suggestion's markers are rewritten to that id, with an ordinary locked, committed write, and the new id comes back as `suggestion_id`; if the markers can't be written, the card is withdrawn and no reply is made. A colleague's suggestion without a card is refused: only its author can give it one, and the agent can comment on the text next to it instead.
+
+#### add_topic_comment
+Beta, off by default, and experimental. Adds a Review panel comment on a whole document, with no anchor in the content.
+```
+add_topic_comment: document_id, text (plain), reason
+  → {"status": "done", "comment_id", "text", "whole_topic": true, "note"}
+```
+Heretto has no comments on a whole document. So its Review panel shows this comment as "Not in content": a greyed card, with the tooltip "This comment has no matching processing instructions in the content. Resolve it to archive the card." The text starts with `[Whole topic] ` (added if it isn't there), so people know that the missing anchor is deliberate.
+
+Use it only when `add_comment` isn't possible, or when the comment is about the whole topic. `add_comment` isn't possible when someone else has the document locked, or when the agent may not change the document's content: its anchor is a content change (the `update_document_content` operation). `add_topic_comment` creates only the comment's record in the review store. It doesn't lock the document, and it doesn't read or change the content. So it works while someone else has the document locked or open in the editor.
+
+Checks, as for `add_comment`: an active unit of work, a reason, the `add_comment` operation on the document's path, and the work's branch. It is allowed in suggestions-only mode and where the document's status allows comments (full, suggesting or commenting). It is refused where the status allows only viewing, on protected documents, and on documents that aren't XML. The record is read back, and the action is recorded in the work's audit log as `topic_comment`. Reply to it, resolve, reopen and archive it like any comment. Archiving it changes only the store, because there is no anchor to remove.
 
 `finish_work` lists each changed document's open Review panel comments, with their text, under `open_reviews`: comments that are neither resolved nor archived, the ones the Review panel's Resolve action would act on.
 

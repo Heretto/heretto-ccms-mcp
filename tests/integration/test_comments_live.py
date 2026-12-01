@@ -544,6 +544,76 @@ async def test_a_comment_not_in_content_is_archived_in_the_store(
     await tools.call("finish_work", summary="Archived an orphan comment")
 
 
+async def test_a_whole_topic_comment_while_a_person_holds_the_lock(
+    tools, sandbox, live_client, reviewer_client
+):
+    """add_topic_comment (experimental): a comment with no anchor, so it
+    works while someone else has the document locked, and changes nothing in
+    the document. Reply and archive work on it like any comment."""
+    doc = await sandbox.create_topic("c-whole-topic.dita", "Comments", BODY)
+    original = await live_client.get_document_content(doc)
+    person = reviewer_client.settings.heretto_account
+    await reviewer_client.add_lock(doc)
+    try:
+        await tools.call("begin_work", title="Comments", intent="Test comments")
+        added = await tools.call(
+            "add_topic_comment",
+            document_id=doc,
+            text="Should this be a task?",
+            reason="Asking about the whole topic",
+        )
+        comment_id = added["comment_id"]
+        assert added["status"] == "done"
+        assert added["text"] == "[Whole topic] Should this be a task?"
+        # The person's lock is untouched, and so is the content.
+        lock = await live_client.get_lock(doc)
+        assert lock and lock["locking-user"] == person
+        assert await live_client.get_document_content(doc) == original
+
+        [record] = await live_client.get_comments(doc)
+        assert (record["id"], record["type"], record["status"]) == (
+            comment_id,
+            "comment",
+            "open",
+        )
+        assert record["text"] == added["text"] and record["quote"] == ""
+        assert record["archived"] is False
+        [listed] = (await tools.call("list_comments", document_id=doc))["comments"]
+        assert (listed["in_content"], listed["whole_topic"]) == (False, True)
+
+        await tools.call(
+            "reply_to_comment",
+            document_id=doc,
+            comment_id=comment_id,
+            text="Yes, it has steps.",
+            reason="Answering",
+        )
+        report = await tools.call("finish_work", summary="Left a topic comment")
+        assert report["documents_changed"] == []
+        [entry] = report["open_reviews"]
+        assert [(c["id"], c["whole_topic"]) for c in entry["comments"]] == [
+            (comment_id, True)
+        ]
+
+        await tools.call("begin_work", title="Comments", intent="Archive it")
+        archived = await tools.call(
+            "set_comment_status",
+            document_id=doc,
+            comment_id=comment_id,
+            status="archived",
+            reason="Settled",
+        )
+        assert (archived["status"], archived["anchor_removed"]) == ("done", False)
+        assert archived["archived"] is True
+        [record] = await live_client.get_comments(doc)
+        assert record["archived"] is True
+        assert [r["text"] for r in record["replies"]] == ["Yes, it has steps."]
+        assert await live_client.get_document_content(doc) == original
+        await tools.call("finish_work", summary="Archived the topic comment")
+    finally:
+        await reviewer_client.remove_lock(doc)
+
+
 async def test_a_card_not_in_content_is_closed_by_rejecting_it(
     tools, sandbox, live_client, reviewer_client
 ):

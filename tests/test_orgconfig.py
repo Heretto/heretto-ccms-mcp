@@ -80,6 +80,8 @@ async def run(tool, manager, fake, doc):
         return await manager.resolve_draft_comment(doc, "dc-x", "completed", "r")
     if tool == "add_comment":
         return await manager.add_comment(doc, "Old", "Check this", reason="r")
+    if tool == "add_topic_comment":
+        return await manager.add_topic_comment(doc, "Check this", reason="r")
     if tool == "reply_to_comment":
         add_record(fake, doc)
         return await manager.reply_to_comment(doc, "c1", "Yes", reason="r")
@@ -110,6 +112,7 @@ ALLOWED = {
     "add_draft_comment": (True, True, True, False),
     "resolve_draft_comment": (True, True, True, False),
     "add_comment": (True, True, True, False),
+    "add_topic_comment": (True, True, True, False),
     "reply_to_comment": (True, True, True, False),
     "set_comment_status": (True, True, True, False),
     "archive_comment": (True, True, True, False),

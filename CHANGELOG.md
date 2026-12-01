@@ -52,6 +52,12 @@ and recorded.
 - **Review, as in Heretto's editor:** suggestions get Review panel cards;
   agents comment, reply on suggestions, and resolve, reopen or archive
   comments; accepting or rejecting a suggestion closes its card.
+- **Whole-topic comments** (`add_topic_comment`, beta, experimental): a
+  Review panel comment on a whole document, with no anchor in the content.
+  It needs no lock, so it works while someone else has the document locked.
+  Heretto has no document-level comments, so its Review panel shows these as
+  "Not in content"; their text starts with `[Whole topic]`, and
+  `list_comments` marks them `whole_topic`.
 - New documents (from content or from the organization's templates),
   metadata, folders, and files: images, PDFs and video keep their real type.
 - Publishing with allowed scenarios (beta), with the build's error lines when

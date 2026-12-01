@@ -83,6 +83,7 @@ ALLOWED = [
     "add_draft_comment",
     "resolve_draft_comment",
     "add_comment",
+    "add_topic_comment",
     "reply_to_comment",
     "set_comment_status",
     "archive_comment",

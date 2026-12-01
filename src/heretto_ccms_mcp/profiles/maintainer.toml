@@ -12,6 +12,7 @@ enable_tools = [
   "suggest_change",
   "resolve_suggestion",
   "add_comment",
+  "add_topic_comment",
   "reply_to_comment",
   "set_comment_status",
   "card_suggestions",

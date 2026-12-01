@@ -13,6 +13,7 @@ This page tells how the agent works in Heretto: how it reads, how it makes chang
 - [Suggestions-only mode](#suggestions-only-mode)
 - [Review panel cards](#review-panel-cards)
 - [Comments](#comments)
+  - [Whole-topic comments (experimental)](#whole-topic-comments-experimental)
 - [The work report](#the-work-report)
 - [Pausing, resuming and interrupted work](#pausing-resuming-and-interrupted-work)
 - [Heretto's statuses and editing rules](#herettos-statuses-and-editing-rules)
@@ -175,7 +176,7 @@ If any one of them turns it on, it is on. `HERETTO_SUGGEST_ONLY=false` does not 
 |---|---|
 | `edit_document` with `track_changes` | `edit_document` without `track_changes` |
 | `suggest_change` | `update_document_content`, `replace_file`, `upload_file` |
-| Review panel comments: `add_comment`, `reply_to_comment`, `set_comment_status` (resolve, reopen, archive) | `create_document`, `create_folder` |
+| Review panel comments: `add_comment`, `add_topic_comment`, `reply_to_comment`, `set_comment_status` (resolve, reopen, archive) | `create_document`, `create_folder` |
 | Draft comments: `add_draft_comment`, `resolve_draft_comment` | `update_metadata` |
 | `card_suggestions` | `resolve_suggestion` (accepting or rejecting applies or removes a change) |
 | | `publish`, `create_localization_job` |
@@ -207,6 +208,23 @@ A comment cannot start or end inside a suggestion. To comment on a suggestion, t
 
 **Other people's reviews are kept.** The server refuses an edit that would remove or change another person's comment or suggestion, and names whose work would be lost. New comments and suggestions are always in the agent's account's name. The only exception is `resolve_suggestion` (a beta tool): it can accept or reject a colleague's suggestion, as a person can in the editor.
 
+### Whole-topic comments (experimental)
+
+A whole-topic comment is a Review panel comment on a document, not on text in it. The agent adds one with `add_topic_comment`, a beta tool that is off by default.
+
+**When the agent uses it.** Only when it cannot add a comment on exact text, or when the comment is about the whole topic. For example:
+
+- Someone else has the document locked or open in the editor. A comment on exact text needs a lock, but a whole-topic comment does not.
+- The comment is about the whole topic, for example "This concept has steps. Should it be a task?"
+
+A whole-topic comment does not change the document. The server does not lock it, and does not read or write its content. It only adds the comment to Heretto's review store.
+
+**The limitation.** Heretto has no comments on a whole document. Thus the Review panel shows a whole-topic comment as **Not in content**: a greyed card. The card's tooltip says that the comment has no place in the content, and that you resolve it to archive the card. The comment text starts with `[Whole topic]`, so you know that this is deliberate. You can reply to it, resolve it and archive it as usual.
+
+![A whole-topic comment in the Review panel, flagged Not in content](images/whole-topic-comment.png)
+
+The rules are the same as for other Review panel comments. It needs a unit of work and a reason. It is allowed in suggestions-only mode, and where the document's status allows comments. It is refused where the status allows only viewing, and on protected documents. `list_comments` shows it with `whole_topic: true`, and the work report lists it while it is open. For the details, see [add_topic_comment](REFERENCE.md#add_topic_comment).
+
 ## The work report
 
 `finish_work` returns a report for the person who reviews the work. The agent shows it to you. It contains:
@@ -218,7 +236,7 @@ A comment cannot start or end inside a suggestion. To comment on a suggestion, t
 | `documents_changed`, `folders_created` | What the agent changed and created |
 | `skipped` | Documents that the agent skipped because they were locked, and why |
 | `validation_issues` | Changes that made a document invalid or broke a link, as Heretto reports them |
-| `open_reviews` | Suggestions, draft comments and Review panel comments that are still open in the changed documents. `open_reviews_unchecked` lists documents that the server could not check |
+| `open_reviews` | Suggestions, draft comments and Review panel comments that are still open in the changed documents, and open [whole-topic comments](#whole-topic-comments-experimental). `open_reviews_unchecked` lists documents that the server could not check |
 | `scopes` | The parts of documents that the agent said it would change, and why |
 | `impact` | What reuses, includes or links to the changed documents. Only when `analyze_impact` is on |
 | `localization_jobs` | Translation jobs that the work started, if any |
