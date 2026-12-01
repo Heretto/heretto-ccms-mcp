@@ -8,18 +8,20 @@ the first real trial (IDV-1168, November 2026).
 
 1. **Make the folder** and copy this template into it:
    ```
-   mkdir -p ~/infodev-tasks/<TICKET>/{linked,source,screenshots,drafts}
+   mkdir -p ~/infodev-tasks/<TICKET>/{linked,source,screenshots,drafts} ~/.heretto-ccms-mcp/tasks/<TICKET>
    cp start.sh CLAUDE.md friction-log.md heretto.env.example browser.env.example ~/infodev-tasks/<TICKET>/
    ```
 2. **Branch the content** in Heretto (a working branch for this ticket).
-3. **Settings:** copy `heretto.env.example` to `heretto.env` (`chmod 600`):
+3. **Settings:** copy `heretto.env.example` to
+   `~/.heretto-ccms-mcp/tasks/<TICKET>/heretto.env` (`chmod 600`), outside the
+   task folder so the agent can't read or change it:
    - the agent's account and API token;
    - the working set in the comments (branch, folder, map);
    - `HERETTO_WRITE_PATHS`: the one folder the agent may change;
-   - `HERETTO_STATE_DIR` and `HERETTO_UPLOAD_DIRS`: this folder's `state/`
-     and `screenshots/`.
-4. **Browser sign-in:** if the browser shouldn't sign in with the account and
-   API token from `heretto.env`, copy `browser.env.example` to `browser.env`.
+   - `HERETTO_STATE_DIR`: `~/.heretto-ccms-mcp/tasks/<TICKET>/state`;
+     `HERETTO_UPLOAD_DIRS`: the task folder's `screenshots/`.
+4. **Browser sign-in:** copy `browser.env.example` to
+   `~/.heretto-ccms-mcp/tasks/<TICKET>/browser.env` and fill it in.
 5. **Inputs:**
    - `ticket.md`: the ticket, the team's notes, and where the demo content
      is (the agent tries features only there).
@@ -39,13 +41,21 @@ that's an instruction, not enforcement. For unsupervised tasks, sign the
 browser in (`browser.env`) with an account whose Heretto permissions cover
 only the demo content.
 
+The task's settings, credentials and state are kept outside the task
+folder, in `~/.heretto-ccms-mcp/tasks/<TICKET>/`, and `start.sh` adds
+deny rules so Claude's file tools can't read or change them (checked). Shell
+commands aren't covered by those rules: if the session asks to run a command
+that touches that folder, refuse it.
+
 ## Run it
 
 ```
 ~/infodev-tasks/<TICKET>/start.sh
 ```
 
-It prints the account and write scope the session will have, then starts
+It prints the account and write scope the session will have, writes a
+`.claude/settings.json` in the task folder that stops the session reading or
+changing `~/.heretto-ccms-mcp/tasks/<TICKET>/`, then starts
 Claude Code with exactly two tool servers (this task's heretto-ccms and a
 headless browser) and the DITA plugin. Don't start the task with plain
 `claude`: you'd also get your everyday heretto-ccms server, with your
@@ -61,5 +71,5 @@ minutes.
 
 - Read `friction-log.md` and its retrospective; add what matters to the
   trial record.
-- Delete `.browser-secrets.env` and `browser.env` (credentials) and
-  `state/playwright` (browser data) when the task is done.
+- Delete `~/.heretto-ccms-mcp/tasks/<TICKET>/` (settings, credentials,
+  browser data, audit logs) when you no longer need its records.
