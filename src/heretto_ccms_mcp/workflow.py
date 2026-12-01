@@ -136,6 +136,7 @@ class WorkflowSettings:
     work_types: dict[str, Optional[str]]  # name -> description
     allowed_metadata: dict[str, frozenset[str]]
     protected: dict[str, frozenset[str]]
+    suggest_only: bool = False
 
     def lock_settings(self, work_type: Optional[str]) -> LockSettings:
         if work_type is None:
@@ -171,6 +172,7 @@ def build_workflow_settings(config: PolicyConfig) -> WorkflowSettings:
             for field, values in config.protect.items()
             if values
         },
+        suggest_only=config.suggest_only,
     )
 
 
@@ -196,6 +198,47 @@ def _scope_targets(targets: Any) -> list[Target]:
             raise ContentError(f"{attribute!r} isn't a valid attribute name")
         built.append(Target(handle, attribute))
     return built
+
+
+# Suggestions-only mode: what each refused action is, and what to do instead.
+SUGGEST_ONLY_SETTING = (
+    'HERETTO_SUGGEST_ONLY, suggest_only in the policy file, or "Suggestions '
+    'only" in the Claude Desktop extension'
+)
+SUGGEST_ONLY_REFUSED = {
+    "edit": (
+        "direct (untracked) changes",
+        "Propose it as tracked changes: set track_changes to true on "
+        "edit_document, or use suggest_change",
+    ),
+    "content": (
+        "replacing a document's content",
+        "Propose the change as tracked changes with edit_document "
+        "(track_changes true) or suggest_change, or describe it in a comment",
+    ),
+    "resolve": (
+        "accepting or rejecting suggestions",
+        "Accepting or rejecting a suggestion applies an edit; leave it to a "
+        "reviewer",
+    ),
+    "create": (
+        "creating documents, folders or uploads",
+        "Describe what should be created in a comment or in your reply",
+    ),
+    "metadata": (
+        "changing metadata",
+        "Propose the change in a comment (add_comment) instead",
+    ),
+    "publish": ("publishing", ""),
+    "localize": ("starting localization jobs", ""),
+}
+SUGGEST_ONLY_NOTE = (
+    "Suggestions-only mode is on: propose every change as tracked changes "
+    "(edit_document with track_changes true, or suggest_change) or as comments, "
+    "for a person to accept. Direct edits, update_document_content, replace_file, "
+    "upload_file, create_document, create_folder, update_metadata, "
+    "resolve_suggestion, publish and create_localization_job are refused."
+)
 
 
 class WorkError(RuntimeError):
@@ -490,6 +533,7 @@ class WorkManager:
             "allowed_metadata": {
                 k: sorted(v) for k, v in self.settings.allowed_metadata.items()
             },
+            **({"mode": SUGGEST_ONLY_NOTE} if self.settings.suggest_only else {}),
             **await self._configuration(),
         }
 
@@ -599,6 +643,7 @@ class WorkManager:
             "skipped": work["skipped"],
             "validation_issues": work["validation_issues"],
             "locks_held": sorted(self.state.locks),
+            **({"mode": SUGGEST_ONLY_NOTE} if self.settings.suggest_only else {}),
         }
 
     @_serialized
@@ -1040,6 +1085,7 @@ class WorkManager:
         false, XML documents are refused: agents edit those with
         edit_document."""
         self._require_work()
+        self.check_suggest_only("content")
 
         def check(info):
             # Judged by name: Heretto stores only XML or binary as the type.
@@ -1201,6 +1247,7 @@ class WorkManager:
         attribute changes as a replacement of the element, which Heretto's
         editor can accept or reject (editing.ATTRIBUTE_MODES)."""
         self._require_work()
+        self.check_suggest_only(_edit_action(operations, track_changes))
         reason = _require_reason(reason)
         message = reason
         if scope_id is not None:
@@ -1747,6 +1794,7 @@ class WorkManager:
         isn't in the content ("Not in content") is closed on its own, as
         Heretto's editor does: there is nothing in the content to change."""
         self._require_work()
+        self.check_suggest_only("resolve")
         if await self._card_only(document_id, suggestion_id) is not None:
             return await self._close_card_only(
                 document_id, suggestion_id, accept, reason
@@ -2218,6 +2266,7 @@ class WorkManager:
         if_locked: Optional[str] = None,
     ) -> dict:
         self._require_work()
+        self.check_suggest_only("metadata")
         metadata = await self._configured_status(metadata)
         self._validate_metadata(metadata)
 
@@ -2245,6 +2294,7 @@ class WorkManager:
         as Heretto fills them. ``template_values`` gives values for the
         placeholders the server can't fill (such as the author's name)."""
         self._require_work()
+        self.check_suggest_only("create")
         reason = _require_reason(reason)
         check_name(name)
         if template is not None:
@@ -2390,6 +2440,7 @@ class WorkManager:
         """Create a folder. Folders aren't versioned, so this is recorded only in
         the work log and report."""
         work = self._require_work()
+        self.check_suggest_only("create")
         reason = _require_reason(reason)
         check_name(name)
         self._validate_metadata(metadata or {})
@@ -2418,6 +2469,7 @@ class WorkManager:
         """Start a localization job on a map. It changes no content, so it is
         recorded only in the work log and report."""
         work = self._require_work()
+        self.check_suggest_only("localize")
         reason = _require_reason(reason)
         job = await self.client.create_localization_job(
             map_id, locales, job_type, notes
@@ -2447,6 +2499,7 @@ class WorkManager:
         action: Optional[str] = None,
     ) -> dict:
         self._require_work()
+        self.check_suggest_only("metadata" if kind == "metadata" else action or "")
         reason = _require_reason(reason)
         await self._expire_change()
         info = await self._document(document_id, action)
@@ -2671,6 +2724,20 @@ class WorkManager:
             raise ContentError(f"{name!r} already exists in this folder")
 
     # Rules
+
+    def check_suggest_only(self, action: str) -> None:
+        """Refuse ``action`` in suggestions-only mode, before anything is sent.
+        Actions: those of the editing rules ("edit", "resolve"; "comment",
+        "suggest" and "lock" are allowed) and "content", "create", "metadata",
+        "publish", "localize"."""
+        if not self.settings.suggest_only or action not in SUGGEST_ONLY_REFUSED:
+            return
+        what, hint = SUGGEST_ONLY_REFUSED[action]
+        raise PolicyDenied(
+            f"Suggestions-only mode is on ({SUGGEST_ONLY_SETTING}), so {what} "
+            "isn't allowed: every change must be a suggestion (tracked change) or "
+            "a comment for a person to accept." + (f" {hint}." if hint else "")
+        )
 
     async def _document(self, document_id: str, action: Optional[str] = None) -> dict:
         """The document's details, refusing it if its rules forbid the change:

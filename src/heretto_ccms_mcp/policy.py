@@ -295,6 +295,33 @@ class Policy:
         )
 
 
+def intersect(a: Policy, b: Policy) -> Policy:
+    """What both policies allow.
+
+    Both give each path the level of its most specific scope, so the
+    intersection is exact with a scope at every path either one names; deny
+    lists accumulate.
+    """
+    paths = sorted({s.path for s in a.scopes} | {s.path for s in b.scopes})
+    denies: dict[Path, frozenset[str]] = {}
+    for s in (*a.scopes, *b.scopes):
+        denies[s.path] = denies.get(s.path, frozenset()) | s.deny
+    if a.allow is None or b.allow is None:
+        allow = a.allow if b.allow is None else b.allow
+    else:
+        allow = a.allow & b.allow
+    return Policy(
+        access=min(a.access, b.access),
+        default_access=min(a.level_at(None), b.level_at(None)),
+        allow=allow,
+        deny=a.deny | b.deny,
+        scopes=tuple(
+            Scope(path, min(a.level_at(path), b.level_at(path)), denies[path])
+            for path in paths
+        ),
+    )
+
+
 # Configuration
 
 Level = Literal["none", "read", "write"]
@@ -378,6 +405,10 @@ class PolicyConfig(_Strict):
     metadata: _Metadata = _Metadata()
     # field -> values: documents with these metadata values are never written
     protect: dict[str, list[str]] = {}
+    # Every change a tracked change (suggestion) or a comment for a person to
+    # accept: no direct edits, new documents or folders, metadata changes,
+    # resolving suggestions, publishing or localization jobs.
+    suggest_only: bool = False
 
 
 def _split(value: Optional[str]) -> list[str]:

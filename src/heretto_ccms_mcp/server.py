@@ -49,7 +49,7 @@ from .client import (
 )
 from .client import _check_id as check_id
 from .comments import STATUS_CHOICES, read_threads
-from .config import get_settings, policy_config, settings_source
+from .config import get_settings, narrowing_config, policy_config, settings_source
 from .documents import READ_LIMIT, Documents
 from .editing import ATTRIBUTE_MODES, DISPOSITIONS, MAX_OPERATIONS, POSITIONS
 from .files import check_file, image_type, read_upload, text_type
@@ -62,8 +62,10 @@ from .policy import (
     PolicyDenied,
     PolicyError,
     build_policy,
+    intersect,
     normalize_path,
 )
+from .profile import check_narrows
 from .reviews import draft_comments, reviews
 from .state import AgentState, account_key
 from .style import style_rules
@@ -266,6 +268,7 @@ async def initialize():
     loaded = get_settings()
     check_tool_switches(loaded)
     config = policy_config(loaded)
+    narrowing = narrowing_config(loaded)
     workflow_settings = build_workflow_settings(config)
     ccms = HerettoCCMSClient(loaded)
     try:
@@ -274,6 +277,13 @@ async def initialize():
         ccms.policy = await build_policy(
             config, loaded.heretto_org, ccms.resolve_folder_uri
         )
+        if narrowing is not None:
+            # A profile's policy is the ceiling; the user's settings narrow it.
+            own = await build_policy(
+                narrowing, loaded.heretto_org, ccms.resolve_folder_uri
+            )
+            check_narrows(ccms.policy, loaded, loaded.heretto_org)
+            ccms.policy = intersect(ccms.policy, own)
         await _verify_scopes(ccms)
         top = ccms.policy
         picks = load_picks(_picks_path(loaded), loaded.heretto_org)
@@ -398,7 +408,8 @@ TOOLS: list[types.Tool] = [
         description=(
             "Finish the unit of work: commits any open change, releases every lock "
             "you hold, and returns a report for the person reviewing the work, "
-            "including suggestions and draft comments still open in the documents "
+            "including suggestions, draft comments and Review panel comments still "
+            "open in the documents "
             "you changed, and an impact section: what reuses, includes or links "
             "to them. Always call this when you are done."
         ),
@@ -2185,6 +2196,8 @@ def connection() -> dict:
         "instance": settings.base_url,
         "settings": settings_source(),
         "changes": where,
+        "suggest_only": bool(manager and manager.settings.suggest_only),
+        "profile": settings.profile.name if settings.profile else None,
     }
 
 
@@ -2397,6 +2410,8 @@ def _remember_client() -> None:
 
 
 async def _publish(arguments: dict) -> dict:
+    if manager:
+        manager.check_suggest_only("publish")
     scenario_id = arguments["scenario_id"]
     if scenario_id not in settings.publish_scenarios:
         raise PolicyDenied(
@@ -3184,10 +3199,13 @@ Check for existing content before creating new documents.
 
 MAKING CHANGES (when writes are allowed):
 1. begin_work first. A unit of work is like a pull request: everything you
-   change is attributed to it. Read the rules it returns. Name the branch it
-   changes: the same document often exists on several branches (a working
-   copy and the production copy), and changes on other branches are refused
-   until the work ends. If the user hasn't said which branch, ask.
+   change is attributed to it. Read the rules it returns. When you can change
+   more than one branch, name the one this work changes (begin_work picks the
+   only one otherwise): the same document often exists on several branches (a
+   working copy and the production copy), and changes on other branches are
+   refused until the work ends. If the user hasn't said which, ask.
+   If begin_work says suggestions-only mode is on, propose every change as
+   tracked changes or comments for a person to accept.
 2. New documents: create_document. A DITA topic or map needs its DOCTYPE
    (for example <!DOCTYPE concept PUBLIC "-//OASIS//DTD DITA Concept//EN"
    "concept.dtd">): Heretto types, validates and publishes by it. For other

@@ -1,0 +1,20 @@
+# Built-in profile "sandbox": direct editing, only in the folders the user
+# names in HERETTO_WRITE_PATHS (the server won't start without them).
+name = "Sandbox"
+description = "Claude edits directly, but only in the folders you name (HERETTO_WRITE_PATHS); it reads everything the account can read."
+needs = ["write_paths"]
+
+[settings]
+access = "write"
+enable_tools = [
+  "analyze_impact",
+  "suspend_work",
+  "suggest_change",
+  "resolve_suggestion",
+  "add_comment",
+  "reply_to_comment",
+  "set_comment_status",
+  "card_suggestions",
+  "add_draft_comment",
+  "resolve_draft_comment",
+]

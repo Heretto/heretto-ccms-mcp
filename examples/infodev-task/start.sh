@@ -17,12 +17,17 @@
 set -e
 cd "${0:A:h}"
 TICKET=${TICKET:-${PWD:t}}
-TASK_HOME=${HERETTO_TASK_HOME:-$HOME/.heretto-ccms-mcp/tasks/$TICKET}
-REPO=${HERETTO_MCP_REPO:-$HOME/Development/heretto-ccms-mcp}
-PY=${HERETTO_MCP_PYTHON:-$HOME/.heretto-ccms-mcp/venv/bin/python}
+# Overrides, given on the command line (TASK_HOME=... ./start.sh), not
+# exported: TASK_HOME (settings and state), MCP_REPO (this repository's
+# checkout) and MCP_PYTHON (a Python with the server installed; by default the
+# checkout's .venv, as the README installs it). They aren't HERETTO_* names:
+# the server refuses HERETTO_* variables it doesn't know.
+TASK_HOME=${TASK_HOME:-$HOME/.heretto-ccms-mcp/tasks/$TICKET}
+REPO=${MCP_REPO:-$HOME/Development/heretto-ccms-mcp}
+PY=${MCP_PYTHON:-$REPO/.venv/bin/python}
 PLAYWRIGHT_MCP=@playwright/mcp@0.0.85  # pinned; update deliberately
 
-[[ -x $PY ]] || { echo "No Python with the server at $PY (set HERETTO_MCP_PYTHON)."; exit 1; }
+[[ -x $PY ]] || { echo "No Python with the server at $PY (set MCP_PYTHON)."; exit 1; }
 mkdir -p -m 700 "$TASK_HOME"
 for f in heretto.env browser.env; do
   if [[ -f $f ]]; then

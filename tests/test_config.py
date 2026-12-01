@@ -302,3 +302,67 @@ def test_an_empty_env_file_setting_means_the_default_file(monkeypatch, tmp_path)
     from heretto_ccms_mcp.config import _env_file
 
     assert _env_file() == home / ".heretto-ccms-mcp" / ".env"
+
+
+# Audit 2026-12-01 H1: an empty required value stops the server at startup. An
+# empty token would be sent (a failed sign-in counts toward Heretto's lockout)
+# and would hide the token stored in the keychain.
+
+
+def _env_file(monkeypatch, tmp_path, text):
+    env = tmp_path / "heretto.env"
+    env.write_text(text)
+    monkeypatch.setenv("HERETTO_ENV_FILE", str(env))
+    for var in ("HERETTO_ORG", "HERETTO_ACCOUNT", "HERETTO_API_TOKEN"):
+        monkeypatch.delenv(var, raising=False)
+    return env
+
+
+@pytest.mark.parametrize("value", ["", "  "])
+def test_an_empty_token_line_is_an_error_not_the_keychain(
+    monkeypatch, tmp_path, keychain, value
+):
+    from heretto_ccms_mcp.keychain import store_token
+
+    env = _env_file(
+        monkeypatch,
+        tmp_path,
+        f"HERETTO_ORG=acme\nHERETTO_ACCOUNT=u\nHERETTO_API_TOKEN={value}\n",
+    )
+    store_token("https://acme.heretto.com", "u", "stored")
+    with pytest.raises(ConfigError) as refused:
+        get_settings()
+    message = str(refused.value)
+    assert "HERETTO_API_TOKEN is set but empty" in message
+    assert "delete the line" in message and "keychain" in message
+    assert str(env) in message  # says which file has the line
+
+
+def test_without_a_token_line_the_keychain_is_used(monkeypatch, tmp_path, keychain):
+    from heretto_ccms_mcp.keychain import store_token
+
+    _env_file(monkeypatch, tmp_path, "HERETTO_ORG=acme\nHERETTO_ACCOUNT=u\n")
+    store_token("https://acme.heretto.com", "u", "stored")
+    assert get_settings().api_token == "stored"
+
+
+@pytest.mark.parametrize(
+    "name", ["HERETTO_ORG", "HERETTO_ACCOUNT", "HERETTO_AGENT_ID", "HERETTO_API_TOKEN"]
+)
+@pytest.mark.parametrize("value", ["", " "])
+def test_empty_values_stop_the_server(monkeypatch, tmp_path, name, value):
+    lines = {"HERETTO_ORG": "acme", "HERETTO_ACCOUNT": "u", "HERETTO_API_TOKEN": "t"}
+    lines[name] = value
+    _env_file(monkeypatch, tmp_path, "".join(f"{k}={v}\n" for k, v in lines.items()))
+    with pytest.raises(ConfigError, match=f"{name} is set but empty"):
+        get_settings()
+
+
+def test_empty_values_from_the_environment_stop_the_server(monkeypatch, tmp_path):
+    monkeypatch.setenv("HERETTO_ENV_FILE", "")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("HERETTO_ORG", "acme")
+    monkeypatch.setenv("HERETTO_ACCOUNT", "u")
+    monkeypatch.setenv("HERETTO_API_TOKEN", "")
+    with pytest.raises(ConfigError, match="HERETTO_API_TOKEN is set but empty"):
+        get_settings()

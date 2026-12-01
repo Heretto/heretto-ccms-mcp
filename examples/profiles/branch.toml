@@ -1,0 +1,26 @@
+# A starting point for your own profile: copy it, change the name and settings,
+# and select it with HERETTO_PROFILE=/absolute/path/to/it.toml (or put it in
+# ~/.heretto-ccms-mcp/profiles/<name>.toml and use the name). The built-in copy
+# is selected by name alone.
+# Built-in profile "branch": direct editing in one branch the user names in
+# HERETTO_WRITE_BRANCHES (the server won't start without it); published
+# documents are never changed.
+name = "Branch"
+description = "Claude edits directly in the branch you name (HERETTO_WRITE_BRANCHES), never in documents with status published; it reads everything the account can read."
+needs = ["write_branches"]
+
+[settings]
+access = "write"
+protect_status = "published"
+enable_tools = [
+  "analyze_impact",
+  "suspend_work",
+  "suggest_change",
+  "resolve_suggestion",
+  "add_comment",
+  "reply_to_comment",
+  "set_comment_status",
+  "card_suggestions",
+  "add_draft_comment",
+  "resolve_draft_comment",
+]

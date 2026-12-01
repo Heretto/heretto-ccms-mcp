@@ -18,7 +18,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from .policy import Access, Policy, PolicyError, Scope, is_within, normalize_path
+from .policy import (
+    Access,
+    Policy,
+    PolicyError,
+    Scope,
+    intersect,
+    is_within,
+    normalize_path,
+)
 from .state import _open_private
 
 MAX_LOCATIONS = 50
@@ -94,29 +102,8 @@ def _chosen(picks: Picks) -> Policy:
 
 
 def narrow(ceiling: Policy, picks: Picks) -> Policy:
-    """The ceiling intersected with the user's choice.
-
-    Both policies give each path the level of its most specific scope, so the
-    intersection is exact with a scope at every path either one names.
-    """
-    chosen = _chosen(picks)
-    paths = {s.path for s in ceiling.scopes} | {s.path for s in chosen.scopes}
-    denies = {s.path: s.deny for s in ceiling.scopes}
-    scopes = tuple(
-        Scope(
-            path,
-            min(ceiling.level_at(path), chosen.level_at(path)),
-            denies.get(path, frozenset()),
-        )
-        for path in sorted(paths)
-    )
-    return Policy(
-        access=ceiling.access,
-        default_access=min(ceiling.level_at(None), chosen.level_at(None)),
-        allow=ceiling.allow,
-        deny=ceiling.deny,
-        scopes=scopes,
-    )
+    """The ceiling intersected with the user's choice."""
+    return intersect(ceiling, _chosen(picks))
 
 
 def describe(policy: Policy) -> dict:

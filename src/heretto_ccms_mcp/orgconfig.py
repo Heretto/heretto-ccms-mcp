@@ -116,10 +116,15 @@ def parse_editor_config(
 ) -> tuple[tuple[Status, ...], tuple[ContentType, ...]]:
     if not isinstance(data, dict):
         raise ValueError("editor-config isn't a JSON object")
+    # Statuses carry the editing rules: a shape this server doesn't expect is
+    # an error, never read as "no statuses" (which would skip the rules).
+    raw_statuses = data.get("statuses")
+    if not isinstance(raw_statuses, list):
+        raise ValueError("editor-config has no list of statuses")
     statuses = []
-    for raw in data.get("statuses") or []:
+    for raw in raw_statuses:
         if not isinstance(raw, dict) or not isinstance(raw.get("name"), str):
-            continue
+            raise ValueError("editor-config lists a status without a name")
         name = raw["name"]
         label = raw.get("displayName") or name
         statuses.append(Status(name, str(label), _editing_mode(raw.get("settingsMap"))))

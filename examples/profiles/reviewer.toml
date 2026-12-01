@@ -1,0 +1,22 @@
+# A starting point for your own profile: copy it, change the name and settings,
+# and select it with HERETTO_PROFILE=/absolute/path/to/it.toml (or put it in
+# ~/.heretto-ccms-mcp/profiles/<name>.toml and use the name). The built-in copy
+# is selected by name alone.
+# Built-in profile "reviewer": every change is a suggestion or a comment.
+name = "Reviewer"
+description = "Claude reviews content: it proposes every change as a suggestion (tracked change) or comment for a person to accept, and can't change content directly."
+
+[settings]
+access = "write"
+suggest_only = true
+enable_tools = [
+  "analyze_impact",
+  "suspend_work",
+  "suggest_change",
+  "add_comment",
+  "reply_to_comment",
+  "set_comment_status",
+  "card_suggestions",
+  "add_draft_comment",
+  "resolve_draft_comment",
+]

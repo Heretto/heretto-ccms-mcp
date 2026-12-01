@@ -1,0 +1,8 @@
+# Built-in profile "researcher": reads and searches, changes nothing.
+# This is also what the server does when no profile is selected.
+name = "Researcher"
+description = "Claude reads and searches everything the account can read, and changes nothing."
+
+[settings]
+access = "read"
+enable_tools = ["analyze_impact"]

@@ -1389,7 +1389,8 @@ class HerettoCCMSClient:
         instance) leaves the configuration unavailable, and the rules that need
         it are skipped. A refused sign-in (401) stops everything, as for any
         request. Other failures (no connection, 5xx, other 4xx such as 429 or
-        408, an answer that isn't JSON) are raised and nothing is cached, so
+        408, an answer that isn't JSON or isn't in the expected form) are
+        raised and nothing is cached, so
         the write that needed the configuration is refused and the next use
         tries again.
         """
@@ -1420,8 +1421,12 @@ class HerettoCCMSClient:
             statuses, types = parse_editor_config(loaded[0])
             templates = parse_create_files_config(loaded[1])
         except (ValueError, TypeError, AttributeError) as e:
-            self._org_config = OrgConfig(unavailable=f"unreadable configuration: {e}")
-            return self._org_config
+            # Not cached: like a failed request, the write that needed it is
+            # refused and the next use tries again.
+            raise ContentError(
+                f"Heretto's configuration has a form this server doesn't expect "
+                f"({e}), so its per-status editing rules can't be checked"
+            ) from None
         if not statuses:
             self._org_config = OrgConfig(
                 content_types=types,

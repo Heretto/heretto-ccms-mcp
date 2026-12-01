@@ -35,11 +35,15 @@
         "HERETTO_ACCOUNT": "${user_config.account}",
         "HERETTO_API_TOKEN": "${user_config.api_token}",
         "DESKTOP_ALLOW_CHANGES": "${user_config.allow_changes}",
+        "DESKTOP_SUGGEST_ONLY": "${user_config.suggest_only}",
         "HERETTO_WRITE_PATHS": "${user_config.write_paths}",
         "HERETTO_AGENT_ID": "${user_config.agent_id}",
         "DESKTOP_BETA_TOOLS": "${user_config.beta_tools}",
         "HERETTO_STYLE_GUIDE": "${user_config.style_guide}",
-        "HERETTO_UPLOAD_DIRS": "${user_config.upload_dir}"
+        "HERETTO_UPLOAD_DIRS": "${user_config.upload_dir}",
+        "HERETTO_PROFILE": "${user_config.setup}",
+        "DESKTOP_SETUP_FILE": "${user_config.setup_file}",
+        "HERETTO_WRITE_BRANCHES": "${user_config.write_branches}"
       }
     }
   },
@@ -69,16 +73,40 @@
       "sensitive": true,
       "required": true
     },
+    "setup": {
+      "type": "string",
+      "title": "Setup",
+      "description": "Optional. A ready-made setup: researcher (read only), reviewer (suggestions and comments only), sandbox (changes only in the folders in the first advanced field below), branch (changes only in the branch in the second advanced field), or maintainer. Or the full path of a setup file from your administrator. A setup is a limit: the settings below can narrow it, never widen it, and Allow changes must still be on for any change. Blank: the settings below decide.",
+      "required": false
+    },
+    "setup_file": {
+      "type": "file",
+      "title": "Setup file",
+      "description": "Optional. A setup file (.toml) from your administrator, instead of typing its path under Setup.",
+      "required": false
+    },
     "allow_changes": {
       "type": "boolean",
       "title": "Allow changes",
-      "description": "Off: Claude can only read. On: Claude can also edit, review and create content, and each change is recorded with a reason. To pick the folders Claude may change, turn this on, then ask Claude in a chat to \"limit where you can work\".",
+      "description": "Off: Claude can only read, whatever any other settings say. On: Claude can also edit, review and create content, and each change is recorded with a reason. On, with the advanced field below left blank, Claude can change content anywhere this Heretto account can, until you limit it: ask Claude in a chat to \"limit where you can work\" and pick the folders it may change. Your choice is saved for this account; it can narrow what these settings allow, never widen it.",
+      "default": false
+    },
+    "suggest_only": {
+      "type": "boolean",
+      "title": "Suggestions only",
+      "description": "On: Claude proposes every change as a suggestion (tracked change) or comment for a person to accept; it can't change content directly, create documents or set metadata. Off: Claude can also edit directly where changes are allowed.",
       "default": false
     },
     "write_paths": {
       "type": "string",
       "title": "Advanced: hard limit on changes (most people leave this blank)",
-      "description": "Leave this blank. To choose folders, ask Claude in a chat to \"limit where you can work\": a panel opens where you can browse and pick them. This field is for administrators who want a limit the chat can never go past. Paths look like branch/repository/documents/folder; separate several with commas. More: https://github.com/Heretto/heretto-ccms-mcp/blob/main/README.md#choosing-where-claude-works-the-access-picker",
+      "description": "Leave this blank unless your setup asks for it (the sandbox setup does). To choose folders, ask Claude in a chat to \"limit where you can work\": a panel opens where you can browse and pick them. This field is for administrators who want a limit the chat can never go past. Paths look like branch/repository/documents/folder; separate several with commas. More: https://github.com/Heretto/heretto-ccms-mcp/blob/main/README.md#choosing-where-claude-works-the-access-picker",
+      "required": false
+    },
+    "write_branches": {
+      "type": "string",
+      "title": "Advanced: branches Claude may change (most people leave this blank)",
+      "description": "Leave this blank unless your setup asks for it (the branch setup does). The branch names Claude may change, such as dev; separate several with commas. Like the field above, it's a limit the chat can never go past.",
       "required": false
     },
     "agent_id": {
@@ -90,7 +118,7 @@
     "beta_tools": {
       "type": "boolean",
       "title": "Turn on beta features",
-      "description": "Impact analysis, pausing work, and review comments and suggestions. These are still being tested.",
+      "description": "Impact analysis, pausing work, review comments and suggestions, starting translation jobs, and publishing (publishing also needs scenarios allowed in the settings file). These are still being tested. With a setup chosen, the setup decides which are on.",
       "default": false
     },
     "style_guide": {
@@ -102,7 +130,7 @@
     "upload_dir": {
       "type": "directory",
       "title": "Images folder",
-      "description": "Optional. A folder of images and PDFs Claude may upload to Heretto.",
+      "description": "Optional. A folder of images (PNG, JPEG, GIF, WebP, SVG), PDFs and MP4 videos Claude may upload to Heretto.",
       "required": false
     }
   },

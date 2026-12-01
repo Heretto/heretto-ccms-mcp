@@ -6,10 +6,17 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import urlsplit
 
-from pydantic import SecretStr, ValidationError, field_validator
+from pydantic import PrivateAttr, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from .policy import PolicyConfig, PolicyError, config_from_env, config_from_file
+from .policy import (
+    Access,
+    PolicyConfig,
+    PolicyError,
+    config_from_env,
+    config_from_file,
+)
+from .profile import POLICY_KEYS, Profile, find_profile
 
 # Only an env file the user names, or the one in their own state folder, is
 # read: a .env in whatever directory the server starts in could otherwise
@@ -48,6 +55,9 @@ class Settings(BaseSettings):
     heretto_deny_operations: Optional[str] = None
     heretto_when_locked: Optional[str] = None
     heretto_protect_status: Optional[str] = None
+    # Suggestions only: every change is a tracked change or a comment for a
+    # person to accept. Combines with a policy file (either turns it on).
+    heretto_suggest_only: Optional[bool] = None
 
     # Agent identity and local state (journal, audit log), needed for writes
     heretto_agent_id: Optional[str] = None
@@ -68,6 +78,12 @@ class Settings(BaseSettings):
     heretto_enable_tools: Optional[str] = None
     heretto_disable_tools: Optional[str] = None
 
+    # A named setup (profile.py): a built-in name, a file, or a name in
+    # <state dir>/profiles/. The settings above may only narrow it.
+    heretto_profile: Optional[str] = None
+    # The selected profile, once applied (apply_profile).
+    _profile: Optional[Profile] = PrivateAttr(default=None)
+
     model_config = SettingsConfigDict(
         env_file=None,
         env_file_encoding="utf-8",
@@ -82,6 +98,33 @@ class Settings(BaseSettings):
     def _plain_org(cls, value: str) -> str:
         if not _ORG.fullmatch(value):
             raise ValueError("HERETTO_ORG must be a plain organization name")
+        return value
+
+    @field_validator("heretto_account", "heretto_agent_id", mode="before")
+    @classmethod
+    def _not_blank(cls, value, info):
+        if isinstance(value, str) and not value.strip():
+            raise ValueError(f"{info.field_name.upper()} is set but empty")
+        return value
+
+    @field_validator("heretto_api_token", mode="before")
+    @classmethod
+    def _token_not_blank(cls, value):
+        # An empty token would be sent and refused (a failed sign-in counts
+        # toward Heretto's lockout), and it would hide the keychain's token.
+        raw = value.get_secret_value() if isinstance(value, SecretStr) else value
+        if isinstance(raw, str) and not raw.strip():
+            raise ValueError(
+                "HERETTO_API_TOKEN is set but empty: put the token after the =, "
+                "or delete the line to use the token stored in the system keychain"
+            )
+        return value
+
+    @field_validator("heretto_org", mode="before")
+    @classmethod
+    def _org_not_blank(cls, value):
+        if isinstance(value, str) and not value.strip():
+            raise ValueError("HERETTO_ORG is set but empty")
         return value
 
     @field_validator("heretto_base_url")
@@ -174,6 +217,10 @@ class Settings(BaseSettings):
         ]
 
     @property
+    def profile(self) -> Optional[Profile]:
+        return self._profile
+
+    @property
     def api_token(self) -> str:
         return self.heretto_api_token.get_secret_value()
 
@@ -264,14 +311,104 @@ def read_settings() -> Settings:
     if unknown:
         raise ConfigError(f"Unknown variable(s): {', '.join(unknown)}")
     try:
-        return Settings(_env_file=_env_file())
+        settings = Settings(_env_file=_env_file())
+        if settings.heretto_profile is not None:
+            settings = apply_profile(settings)
+        return settings
     except ValidationError as e:
         # pydantic's own message repeats each input, which may be a secret.
         problems = "; ".join(
             f"{'.'.join(str(p) for p in err['loc']) or 'settings'}: {err['msg']}"
             for err in e.errors()
         )
-        raise ConfigError(f"Invalid settings: {problems}") from None
+        raise ConfigError(
+            f"Invalid settings (from {settings_source()}): {problems}"
+        ) from None
+
+
+def _field(key: str) -> str:
+    return key if key == "timeout" else f"heretto_{key}"
+
+
+def _names(value: Optional[str]) -> set[str]:
+    return {n.strip() for n in (value or "").split(",") if n.strip()}
+
+
+def apply_profile(settings: Settings) -> Settings:
+    """The settings with the selected profile applied.
+
+    The profile is a ceiling: the user's settings may narrow it, and anything
+    that would widen it is refused here (or, for paths, in
+    narrowing_config's caller, once folders are resolved). Settings that
+    aren't permissions take the profile's value unless the user gives one.
+    """
+    profile = find_profile(settings.heretto_profile, settings.heretto_state_dir)
+    given = settings.model_fields_set
+    values = {name: getattr(settings, name) for name in given}
+
+    def refuse(setting: str, why: str):
+        raise PolicyError(
+            f"Profile {profile.name!r}: {setting} {why}; your settings can only "
+            "narrow a profile, never widen it"
+        )
+
+    if settings.heretto_policy_file is not None:
+        raise PolicyError(
+            "HERETTO_POLICY_FILE can't be combined with HERETTO_PROFILE: a profile "
+            "carries its own policy (its [policy] table)"
+        )
+    ceiling = profile.policy_config()
+    if settings.heretto_access is not None:
+        if Access.parse(settings.heretto_access) > Access.parse(ceiling.access):
+            refuse(
+                f"HERETTO_ACCESS={settings.heretto_access.strip()}",
+                f"would go beyond the profile's access ({ceiling.access})",
+            )
+    if settings.heretto_suggest_only is False and ceiling.suggest_only:
+        refuse("HERETTO_SUGGEST_ONLY=false", "would turn off suggestions-only mode")
+    for key, value in profile.settings.items():
+        name = _field(key)
+        if key in POLICY_KEYS or key == "suggest_only":
+            continue  # the policy's: see policy_config and narrowing_config
+        if key == "disable_tools":
+            values[name] = ",".join(sorted(_names(value) | _names(values.get(name))))
+        elif name not in given:
+            values[name] = value
+        elif key in ("enable_tools", "publish_scenarios"):
+            extra = sorted(_names(values[name]) - _names(value))
+            if extra:
+                refuse(f"HERETTO_{key.upper()}", f"adds {', '.join(extra)}")
+        elif key == "upload_dirs":
+            allowed = [Path(d).expanduser().resolve() for d in _names(value)]
+            for item in _names(values[name]):
+                path = Path(item).expanduser().resolve()
+                if not any(path == d or d in path.parents for d in allowed):
+                    refuse("HERETTO_UPLOAD_DIRS", f"adds {item}")
+    if "enable_tools" not in profile.settings and settings.heretto_enable_tools:
+        refuse(
+            "HERETTO_ENABLE_TOOLS",
+            f"turns on {settings.heretto_enable_tools.strip()}, which the profile "
+            "doesn't",
+        )
+    for need in profile.needs:
+        if need in POLICY_KEYS and desktop_access == "read":
+            continue  # read only: nothing to limit
+        if _field(need) not in given:
+            raise PolicyError(
+                f"Profile {profile.name!r} needs HERETTO_{need.upper()}"
+                + (
+                    ": the folders Claude may change"
+                    if need == "write_paths"
+                    else (
+                        ": the branch Claude may change"
+                        if need == "write_branches"
+                        else ""
+                    )
+                )
+            )
+    merged = Settings.model_validate(values)
+    merged._profile = profile
+    return merged
 
 
 _SIMPLE_POLICY = (
@@ -286,19 +423,101 @@ _SIMPLE_POLICY = (
 )
 
 
+# Set only by the Claude Desktop extension's launcher (desktop.py): its "Allow
+# changes" switch, "write" (on) or "read" (off). The form wins over the user's
+# settings file: off is read-only whatever the file says; on allows changes as
+# the file's policy (if it names one) or its simple variables allow, with
+# HERETTO_ACCESS taken as write.
+desktop_access: Optional[str] = None
+
+
 def policy_config(settings: Settings) -> PolicyConfig:
-    """The safety policy configuration from a policy file or HERETTO_* variables."""
+    """The safety policy configuration from a profile, a policy file or
+    HERETTO_* variables. Under a profile, the user's simple variables narrow
+    it (see narrowing_config); here they add protection and lock handling."""
     simple = {key: getattr(settings, f"heretto_{key}") for key in _SIMPLE_POLICY}
     # Set but empty usually means a launcher substituted an unset variable;
     # treating it as "no limit" would fail open.
     for key, value in {**simple, "policy_file": settings.heretto_policy_file}.items():
         if value is not None and not value.replace(",", "").strip():
             raise PolicyError(f"HERETTO_{key.upper()} is set but empty")
-    if settings.heretto_policy_file:
-        used = sorted(f"HERETTO_{k.upper()}" for k, v in simple.items() if v)
-        if used:
-            raise PolicyError(
-                f"HERETTO_POLICY_FILE cannot be combined with {', '.join(used)}"
+    if settings.profile is not None:
+        config = settings.profile.policy_config()
+        if simple["protect_status"]:
+            protect = dict(config.protect)
+            protect["status"] = sorted(
+                set(protect.get("status", [])) | _names(simple["protect_status"])
             )
-        return config_from_file(str(Path(settings.heretto_policy_file).expanduser()))
-    return config_from_env(**simple)
+            config = config.model_copy(update={"protect": protect})
+        if simple["when_locked"]:
+            locking = config.locking.model_copy(
+                update={"when_locked": simple["when_locked"].strip()}
+            )
+            # Validated as the simple variable is.
+            config_from_env(when_locked=simple["when_locked"])
+            config = config.model_copy(update={"locking": locking})
+    else:
+        if desktop_access == "write" and not settings.heretto_policy_file:
+            simple["access"] = "write"
+        if settings.heretto_policy_file:
+            used = sorted(f"HERETTO_{k.upper()}" for k, v in simple.items() if v)
+            if used:
+                raise PolicyError(
+                    f"HERETTO_POLICY_FILE cannot be combined with {', '.join(used)}"
+                )
+            config = config_from_file(
+                str(Path(settings.heretto_policy_file).expanduser())
+            )
+        else:
+            config = config_from_env(**simple)
+    if desktop_access == "read" and config.access == "write":
+        config = config.model_copy(update={"access": "read"})
+    if settings.heretto_suggest_only:
+        config = config.model_copy(update={"suggest_only": True})
+    return config
+
+
+def narrowing_config(settings: Settings) -> Optional[PolicyConfig]:
+    """Under a profile, the policy the user's own access settings give, which
+    narrows the profile's (None if they give none). They limit only what they
+    name: without HERETTO_ACCESS, access isn't lowered; read limits alone limit
+    changes to the same places (whatever the profile allows there)."""
+    if settings.profile is None:
+        return None
+    given = {
+        key: getattr(settings, f"heretto_{key}")
+        for key in (
+            "access",
+            "read_paths",
+            "read_branches",
+            "write_paths",
+            "write_branches",
+            "deny_operations",
+        )
+    }
+    if not any(given.values()):
+        return None
+    reads = [{"path": p} for p in _names(given["read_paths"])] + [
+        {"branch": b} for b in _names(given["read_branches"])
+    ]
+    writes = [{"path": p} for p in _names(given["write_paths"])] + [
+        {"branch": b} for b in _names(given["write_branches"])
+    ]
+    if reads:
+        default = "none"
+    elif writes:
+        default = "read"
+    else:
+        default = "write"
+    read_level = "read" if writes else "write"
+    try:
+        return PolicyConfig(
+            version=1,
+            access=(given["access"] or "write").strip().lower(),
+            default_access=default,
+            operations={"deny": sorted(_names(given["deny_operations"]))},
+            scope=[{**t, "access": read_level} for t in reads]
+            + [{**t, "access": "write"} for t in writes],
+        )
+    except ValidationError as e:
+        raise PolicyError(f"Invalid HERETTO_* policy settings: {e}") from None

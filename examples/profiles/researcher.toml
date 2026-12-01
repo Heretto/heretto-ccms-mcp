@@ -1,0 +1,12 @@
+# A starting point for your own profile: copy it, change the name and settings,
+# and select it with HERETTO_PROFILE=/absolute/path/to/it.toml (or put it in
+# ~/.heretto-ccms-mcp/profiles/<name>.toml and use the name). The built-in copy
+# is selected by name alone.
+# Built-in profile "researcher": reads and searches, changes nothing.
+# This is also what the server does when no profile is selected.
+name = "Researcher"
+description = "Claude reads and searches everything the account can read, and changes nothing."
+
+[settings]
+access = "read"
+enable_tools = ["analyze_impact"]

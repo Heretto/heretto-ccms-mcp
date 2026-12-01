@@ -421,6 +421,51 @@ async def test_transient_failures_are_not_cached_as_unavailable(
         await run("edit_untracked", manager, fake, doc)
 
 
+@pytest.mark.parametrize(
+    "editor_config", [{"statuses": {"in_review": {}}}, {"states": []}, []]
+)
+async def test_configuration_in_an_unexpected_form_fails_closed(
+    manager, fake, doc_with, monkeypatch, editor_config
+):
+    """Audit 2026-12-01 #6: an answer that is JSON but not in the expected
+    form was cached as "unavailable", skipping the per-status rules for the
+    whole unit of work. It now refuses writes to documents with a status, like
+    a failed request, and is tried again next time."""
+    doc = doc_with("in_review")
+    plain = doc_with(name="plain.dita")  # no status: no rule to check
+    real = fake._config
+
+    def odd(rest):
+        if rest == ["editor-config"]:
+            return httpx.Response(200, json=editor_config)
+        return real(rest)
+
+    monkeypatch.setattr(fake, "_config", odd)
+    work = await begin(manager)
+    assert "couldn't be loaded just now" in work["configuration"]
+    with pytest.raises(ContentError, match="form this server doesn't expect"):
+        await run("edit_untracked", manager, fake, doc)
+    with pytest.raises(ContentError, match="form this server doesn't expect"):
+        await manager.update_metadata(doc, {"status": "draft"}, reason="r")
+    assert fake.writes() == []
+    result = await run("edit_untracked", manager, fake, plain)
+    assert result["status"] == "committed"
+    monkeypatch.setattr(fake, "_config", real)
+    with pytest.raises(PolicyDenied, match="In Review"):
+        await run("edit_untracked", manager, fake, doc)
+
+
+async def test_configuration_listing_no_statuses_skips_the_rules(
+    manager, fake, doc_with
+):
+    doc = doc_with("in_review")
+    fake.statuses = []
+    work = await begin(manager)
+    assert "listed no statuses" in work["configuration"]
+    result = await run("edit_untracked", manager, fake, doc)
+    assert result["status"] == "committed"
+
+
 async def test_refused_sign_in_stops_everything(manager, fake, doc_with):
     doc = doc_with("in_review")
     fake.config_status = 401
@@ -682,11 +727,30 @@ def test_unknown_editing_mode_is_strictest():
             "statuses": [
                 {"name": "a", "settingsMap": {"editing.max-editing-mode": "reading"}},
                 {"name": "b", "displayName": "B", "settingsMap": None},
-                {"displayName": "no name"},
             ]
         }
     )
     assert statuses == (Status("a", "a", "viewing"), Status("b", "B", "full"))
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {},
+        {"statuses": None},
+        {"statuses": {"draft": {}}},
+        {"statuses": [{"displayName": "no name"}]},
+        {"statuses": ["draft"]},
+    ],
+)
+def test_statuses_in_an_unexpected_form_are_an_error(data):
+    """Never read as "no statuses", which would skip the editing rules."""
+    with pytest.raises(ValueError):
+        parse_editor_config(data)
+
+
+def test_no_statuses_listed_is_fine():
+    assert parse_editor_config({"statuses": []}) == ((), ())
 
 
 def test_template_lookup():
