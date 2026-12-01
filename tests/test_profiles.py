@@ -510,8 +510,7 @@ def test_build_for_the_reviewer_profile():
         "api_token",
         "agent_id",
         "style_guide",
-        "upload_dir",
-    }
+    }  # no upload folder: suggestions only refuses uploads
     # Every variable refers to a field that's still there.
     for value in env.values():
         if "user_config." in value:
@@ -630,6 +629,7 @@ async def test_server_refuses_to_widen_a_profile(profile_server, monkeypatch, tm
 
 
 def test_a_suggestions_only_build_asks_for_no_upload_folder():
+    build = build_module()
     m = build.profile_manifest(
         base_manifest(), read_profile(BUILT_IN / "reviewer.toml")
     )
