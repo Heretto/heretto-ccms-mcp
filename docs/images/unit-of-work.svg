@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 800 584" role="img" aria-labelledby="title desc">
+  <title id="title">A unit of work, from begin_work to review</title>
+  <desc id="desc">The agent starts with begin_work: it names the work and its ticket, one branch is chosen, and it gets the rules in force. Then, for each change: lock the document, write (a direct edit or a suggestion), commit with the reason, release the lock. A document that someone else has locked is skipped. The work can be paused with suspend_work (beta) and continued with resume_work. finish_work commits what is open, releases every lock and returns the work report. Then a person reviews the work in Heretto: commits and reasons in the document's history, and suggestions as cards in the Review panel, to accept, reject or reply to.</desc>
+  <defs>
+    <style>
+      text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #111827; }
+      .h { font-size: 14px; fill: #6B7280; }
+      .t { font-size: 16px; font-weight: 600; }
+      .s { font-size: 14px; font-weight: 600; }
+      .d { font-size: 14px; fill: #4B5563; }
+      .l { font-size: 13px; fill: #6B7280; }
+      .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .mid { text-anchor: middle; }
+      .end { text-anchor: end; }
+      .accent { fill: #1D4ED8; }
+      .box { fill: #FFFFFF; stroke: #D1D5DB; }
+      .pill { fill: #FFFFFF; stroke: #BFD0F8; }
+      .arrow { stroke: #6B7280; stroke-width: 1.5; fill: none; }
+      .dash { stroke-dasharray: 4 4; }
+    </style>
+    <marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#6B7280"/>
+    </marker>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="799" height="583" rx="12" fill="#FFFFFF" stroke="#E5E7EB"/>
+
+  <text class="h" x="28" y="42">Like a pull request: one branch, one set of related changes, one review.</text>
+
+  <!-- begin_work -->
+  <rect class="box" x="28" y="64" width="186" height="264" rx="8"/>
+  <text class="t m" x="48" y="96">begin_work</text>
+  <text class="d" x="48" y="128">Names the work</text>
+  <text class="d" x="48" y="148">and its ticket</text>
+  <text class="d" x="48" y="178">Works on one branch</text>
+  <text class="d" x="48" y="208">Gets the rules</text>
+  <text class="d" x="48" y="228">in force</text>
+
+  <!-- For each change -->
+  <rect x="246" y="64" width="296" height="264" rx="8" fill="#EFF4FF" stroke="#2563EB" stroke-width="1.5"/>
+  <text class="t accent" x="266" y="96">For each change</text>
+  <text class="l end" x="522" y="96">repeats</text>
+
+  <rect class="pill" x="266" y="116" width="256" height="32" rx="6"/>
+  <text class="d mid" x="394" y="137">Lock the document</text>
+  <rect class="pill" x="266" y="162" width="256" height="32" rx="6"/>
+  <text class="d mid" x="394" y="183">Write: direct edit or suggestion</text>
+  <rect class="pill" x="266" y="208" width="256" height="32" rx="6"/>
+  <text class="d mid" x="394" y="229">Commit, with the reason</text>
+  <rect class="pill" x="266" y="254" width="256" height="32" rx="6"/>
+  <text class="d mid" x="394" y="275">Release the lock</text>
+  <g class="arrow">
+    <path d="M394 148 V160" marker-end="url(#head)"/>
+    <path d="M394 194 V206" marker-end="url(#head)"/>
+    <path d="M394 240 V252" marker-end="url(#head)"/>
+  </g>
+  <text class="l" x="266" y="314">Locked by others: skipped by default</text>
+
+  <!-- finish_work -->
+  <rect class="box" x="574" y="64" width="198" height="264" rx="8"/>
+  <text class="t m" x="594" y="96">finish_work</text>
+  <text class="d" x="594" y="128">Commits what is open</text>
+  <text class="d" x="594" y="158">Releases every lock</text>
+  <text class="d" x="594" y="188">Returns the work report:</text>
+  <text class="d" x="594" y="208">commits, skipped</text>
+  <text class="d" x="594" y="228">documents, open</text>
+  <text class="d" x="594" y="248">suggestions</text>
+
+  <!-- Main flow -->
+  <g class="arrow">
+    <path d="M214 196 H244" marker-end="url(#head)"/>
+    <path d="M542 196 H572" marker-end="url(#head)"/>
+    <path d="M673 328 V454" marker-end="url(#head)"/>
+  </g>
+
+  <!-- Pause and resume -->
+  <rect x="270" y="368" width="248" height="56" rx="8" fill="#FFFFFF" stroke="#9CA3AF" stroke-dasharray="4 4"/>
+  <text class="s mid" x="394" y="391">Pause (beta) and resume</text>
+  <text class="l m mid" x="394" y="411">suspend_work · resume_work</text>
+  <g class="arrow dash">
+    <path d="M362 328 V366" marker-end="url(#head)"/>
+    <path d="M426 368 V330" marker-end="url(#head)"/>
+  </g>
+  <text class="l end" x="352" y="352">pause</text>
+  <text class="l" x="436" y="352">resume</text>
+
+  <!-- Review -->
+  <rect x="28" y="456" width="744" height="100" rx="8" fill="#F9FAFB" stroke="#D1D5DB"/>
+  <text class="t" x="48" y="488">A person reviews the work in Heretto</text>
+  <text class="d" x="48" y="516">Direct edits: each commit and its reason</text>
+  <text class="d" x="48" y="536">are in the document's history.</text>
+  <text class="d" x="410" y="516">Suggestions: each has a card in the Review</text>
+  <text class="d" x="410" y="536">panel. Accept, reject or reply.</text>
+</svg>

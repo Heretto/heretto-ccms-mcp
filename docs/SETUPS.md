@@ -69,6 +69,8 @@ The simplest way is a **built-in profile**. A profile is a file that sets all th
 
 A profile is a limit: other settings can only narrow it. Each setup also shows the separate settings, if you prefer to set them yourself. With separate settings, you can also combine features freely (see [Mix and match](#mix-and-match)).
 
+![Nested boxes: the Heretto permissions of the agent's account contain the profile, which contains the settings file and extension form, which contain the access picker. Each layer can only narrow the one outside it, and Heretto's own rules apply inside every layer.](images/setup-limits.svg)
+
 After a change, restart your client: in Claude Code, start a new session; in Claude Desktop, quit it completely and open it again.
 
 ---

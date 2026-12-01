@@ -210,6 +210,8 @@ A profile cannot have `account`, `api_token` (these belong to each person), `pol
 
 The profile is a limit. Your other settings (environment variables, the settings file, the extension form) can make it narrower. They cannot make it wider. A setting that would make it wider stops the server, with a message such as `Profile 'Reviewer': HERETTO_SUGGEST_ONLY=false would turn off suggestions-only mode; your settings can only narrow a profile, never widen it`.
 
+![Nested boxes: the Heretto permissions of the agent's account contain the profile, which contains the settings file and extension form, which contain the access picker. Each layer can only narrow the one outside it, and Heretto's own rules apply inside every layer.](images/setup-limits.svg)
+
 | Your setting | With a profile |
 |---|---|
 | `HERETTO_ACCESS` | Can lower the profile's access (for example `read`), not raise it |

@@ -87,6 +87,8 @@ All changes happen inside a **unit of work**. A unit of work is like a pull requ
 2. The agent makes its changes. Each change is attributed to the unit of work.
 3. The agent ends it with `finish_work`. This commits anything that is open, releases every lock, and gives the [work report](#the-work-report).
 
+![A unit of work: begin_work; then, for each change, lock the document, write, commit with the reason and release the lock; then finish_work returns the work report, and a person reviews the work in Heretto. Work can be paused and resumed.](images/unit-of-work.svg)
+
 Only one unit of work can be active at a time. The agent cannot start a second one until it finishes or pauses the first.
 
 If the agent stops early, it must still call `finish_work`. Ask it to do this before you close the client.
@@ -146,6 +148,8 @@ The agent can change an existing document in two ways:
 1. **You ask for it.** For example: "Propose your changes as tracked changes" or "Suggest the changes; don't edit directly".
 2. **The document's status requires it.** In Heretto, an administrator can set a status (for example In Review) to allow only suggestions. The agent follows the same rule. See [Heretto's statuses and editing rules](#herettos-statuses-and-editing-rules).
 3. **Suggestions-only mode is on.** See the next section.
+
+![A decision flow. If the session is read-only, nothing changes. If suggestions-only mode is on, the document's status allows only suggestions, or you asked for tracked changes, the edit is a tracked change with a Review panel card. Otherwise it is a direct edit.](images/edits-direct-or-tracked.svg)
 
 The agent changes XML documents (topics and maps) with `edit_document`. It changes only the elements that it names. Everything else stays exactly as it was, byte for byte. All operations in one call happen together, or none happen.
 

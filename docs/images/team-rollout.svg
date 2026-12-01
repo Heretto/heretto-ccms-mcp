@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 800 456" role="img" aria-labelledby="title desc">
+  <title id="title">Rolling out one setup to a team</title>
+  <desc id="desc">The administrator, once: prepares agent accounts in Heretto, one for each author; writes and tests a profile; builds the extension with build.py --profile. The result is one .mcpb file with the profile built in. It goes to every author, and each author installs it with their own agent account, such as sam-agent@acme.com. The profile fixes the setup, Allow changes and beta features, and the form hides them. Each author enters the organization, the agent's account email and its API token, and folders or a branch if the profile needs them. Each author can still narrow access in the access picker.</desc>
+  <defs>
+    <style>
+      text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #111827; }
+      .h { font-size: 14px; fill: #6B7280; }
+      .s { font-size: 15px; font-weight: 600; }
+      .d { font-size: 14px; fill: #4B5563; }
+      .l { font-size: 13px; fill: #6B7280; }
+      .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .mid { text-anchor: middle; }
+      .accent { fill: #1D4ED8; }
+      .box { fill: #FFFFFF; stroke: #D1D5DB; }
+      .num { fill: #FFFFFF; stroke: #9CA3AF; }
+      .numt { font-size: 12px; font-weight: 600; fill: #4B5563; text-anchor: middle; }
+      .arrow { stroke: #6B7280; stroke-width: 1.5; fill: none; }
+    </style>
+    <marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#6B7280"/>
+    </marker>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="799" height="455" rx="12" fill="#FFFFFF" stroke="#E5E7EB"/>
+
+  <text class="h" x="28" y="42">Administrator, once</text>
+  <text class="h" x="520" y="42">Each author installs it</text>
+
+  <!-- Administrator -->
+  <rect class="box" x="28" y="64" width="260" height="216" rx="8"/>
+  <circle class="num" cx="54" cy="99" r="11"/>
+  <text class="numt" x="54" y="103">1</text>
+  <text class="s" x="76" y="104">Prepare agent accounts</text>
+  <text class="d" x="76" y="125">One for each author</text>
+  <circle class="num" cx="54" cy="165" r="11"/>
+  <text class="numt" x="54" y="169">2</text>
+  <text class="s" x="76" y="170">Write and test a profile</text>
+  <text class="d" x="76" y="191">The team's setup</text>
+  <circle class="num" cx="54" cy="231" r="11"/>
+  <text class="numt" x="54" y="235">3</text>
+  <text class="s" x="76" y="236">Build the extension</text>
+  <text class="l m" x="76" y="257">build.py --profile</text>
+
+  <!-- The extension file -->
+  <path d="M354 128 H400 L418 146 V216 H354 Z" fill="#EFF4FF" stroke="#2563EB" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M400 128 V146 H418" fill="none" stroke="#2563EB" stroke-width="1.5" stroke-linejoin="round"/>
+  <text class="s m accent mid" x="386" y="180">.mcpb</text>
+  <text class="l mid" x="386" y="240">Profile built in</text>
+
+  <g class="arrow">
+    <path d="M288 172 H350" marker-end="url(#head)"/>
+    <path d="M420 172 C 458 172, 462 96, 500 96 H516" marker-end="url(#head)"/>
+    <path d="M420 172 H516" marker-end="url(#head)"/>
+    <path d="M420 172 C 458 172, 462 248, 500 248 H516" marker-end="url(#head)"/>
+  </g>
+
+  <!-- Authors -->
+  <rect class="box" x="520" y="64" width="252" height="64" rx="8"/>
+  <text class="s" x="540" y="91">Sam Writer</text>
+  <text class="l m" x="540" y="111">sam-agent@acme.com</text>
+  <rect class="box" x="520" y="140" width="252" height="64" rx="8"/>
+  <text class="s" x="540" y="167">Lee Editor</text>
+  <text class="l m" x="540" y="187">lee-agent@acme.com</text>
+  <rect class="box" x="520" y="216" width="252" height="64" rx="8"/>
+  <text class="s" x="540" y="243">Ana Writer</text>
+  <text class="l m" x="540" y="263">ana-agent@acme.com</text>
+
+  <!-- Who decides what -->
+  <rect x="28" y="312" width="744" height="116" rx="8" fill="#F9FAFB" stroke="#D1D5DB"/>
+  <line x1="276" y1="332" x2="276" y2="408" stroke="#E5E7EB"/>
+  <line x1="524" y1="332" x2="524" y2="408" stroke="#E5E7EB"/>
+
+  <text class="s accent" x="48" y="342">Fixed by the profile</text>
+  <text class="d" x="48" y="368">Setup, Allow changes and</text>
+  <text class="d" x="48" y="388">beta features. The form</text>
+  <text class="d" x="48" y="408">does not show them.</text>
+
+  <text class="s" x="296" y="342">Each author enters</text>
+  <text class="d" x="296" y="368">Organization, the agent's</text>
+  <text class="d" x="296" y="388">account email and its token.</text>
+  <text class="d" x="296" y="408">Folders or a branch, if needed.</text>
+
+  <text class="s" x="544" y="342">Each author can still</text>
+  <text class="d" x="544" y="368">Narrow access, in a chat,</text>
+  <text class="d" x="544" y="388">with the access picker.</text>
+</svg>

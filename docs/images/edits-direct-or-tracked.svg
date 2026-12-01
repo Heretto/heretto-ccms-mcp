@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 800 600" role="img" aria-labelledby="title desc">
+  <title id="title">When the agent's edits are direct, and when they are tracked changes</title>
+  <desc id="desc">Four questions, asked in order; the first Yes decides. Is the session read-only? Yes: nothing changes. Is suggestions-only mode on? Does the document's status allow only suggestions? Did you ask for tracked changes? A Yes to any of these three makes the edit a tracked change (a suggestion) with a card in the Review panel. If all answers are No, the edit is direct. The server refuses a direct edit when suggestions-only mode or the status requires suggestions; it never converts an edit itself.</desc>
+  <defs>
+    <style>
+      text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #111827; }
+      .h { font-size: 14px; fill: #6B7280; }
+      .t { font-size: 16px; font-weight: 600; }
+      .d { font-size: 14px; fill: #4B5563; }
+      .l { font-size: 13px; fill: #6B7280; }
+      .mid { text-anchor: middle; }
+      .accent { fill: #1D4ED8; }
+      .q { fill: #FFFFFF; stroke: #D1D5DB; }
+      .o { fill: #F3F4F6; stroke: #D1D5DB; }
+      .arrow { stroke: #6B7280; stroke-width: 1.5; fill: none; }
+    </style>
+    <marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#6B7280"/>
+    </marker>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="799" height="599" rx="12" fill="#FFFFFF" stroke="#E5E7EB"/>
+
+  <text class="h" x="28" y="42">Asked in order. The first Yes decides.</text>
+
+  <!-- Questions -->
+  <rect class="q" x="28" y="64" width="372" height="60" rx="8"/>
+  <text class="t" x="48" y="90">Is the session read-only?</text>
+  <text class="d" x="48" y="111">The default: Allow changes is off</text>
+
+  <rect class="q" x="28" y="156" width="372" height="60" rx="8"/>
+  <text class="t" x="48" y="182">Is suggestions-only mode on?</text>
+  <text class="d" x="48" y="203">For example, the Reviewer setup</text>
+
+  <rect class="q" x="28" y="248" width="372" height="60" rx="8"/>
+  <text class="t" x="48" y="274">Does the status allow only suggestions?</text>
+  <text class="d" x="48" y="295">Set in Heretto, for example for In Review</text>
+
+  <rect class="q" x="28" y="340" width="372" height="60" rx="8"/>
+  <text class="t" x="48" y="366">Did you ask for tracked changes?</text>
+  <text class="d" x="48" y="387">“Propose these as tracked changes”</text>
+
+  <!-- No: down -->
+  <g class="arrow">
+    <path d="M214 124 V154" marker-end="url(#head)"/>
+    <path d="M214 216 V246" marker-end="url(#head)"/>
+    <path d="M214 308 V338" marker-end="url(#head)"/>
+    <path d="M214 400 V430" marker-end="url(#head)"/>
+  </g>
+  <text class="l" x="224" y="145">No</text>
+  <text class="l" x="224" y="237">No</text>
+  <text class="l" x="224" y="329">No</text>
+  <text class="l" x="224" y="421">No</text>
+
+  <!-- Yes: right -->
+  <g class="arrow">
+    <path d="M400 94 H474" marker-end="url(#head)"/>
+    <path d="M400 186 H474" marker-end="url(#head)"/>
+    <path d="M400 278 H474" marker-end="url(#head)"/>
+    <path d="M400 370 H474" marker-end="url(#head)"/>
+  </g>
+  <text class="l mid" x="436" y="86">Yes</text>
+  <text class="l mid" x="436" y="178">Yes</text>
+  <text class="l mid" x="436" y="270">Yes</text>
+  <text class="l mid" x="436" y="362">Yes</text>
+
+  <!-- Outcomes -->
+  <rect class="o" x="476" y="64" width="296" height="60" rx="8"/>
+  <text class="t" x="496" y="90">Nothing changes</text>
+  <text class="d" x="496" y="111">The agent has no tools that edit</text>
+
+  <rect x="476" y="156" width="296" height="244" rx="8" fill="#EFF4FF" stroke="#2563EB" stroke-width="1.5"/>
+  <text class="t accent mid" x="624" y="252">Tracked change</text>
+  <text class="d mid" x="624" y="274">(a suggestion)</text>
+  <text class="d mid" x="624" y="306">Shows in Heretto's editor, with</text>
+  <text class="d mid" x="624" y="326">a card in the Review panel.</text>
+  <text class="d mid" x="624" y="346">A person accepts or rejects it.</text>
+
+  <rect class="o" x="28" y="432" width="372" height="60" rx="8"/>
+  <text class="t" x="48" y="458">Direct edit</text>
+  <text class="d" x="48" y="479">Changes the content at once, as a commit</text>
+
+  <!-- Note -->
+  <line x1="28" y1="524" x2="772" y2="524" stroke="#E5E7EB"/>
+  <text class="d" x="28" y="553">In the second and third cases, the server refuses a direct edit and tells the agent to suggest it.</text>
+  <text class="d" x="28" y="573">A status that allows only comments, or only viewing, refuses every edit.</text>
+</svg>

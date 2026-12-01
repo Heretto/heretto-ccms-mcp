@@ -3,7 +3,7 @@
 This folder holds the screenshots and diagrams for the user docs. This page lists the images to make, in priority order. Readers are technical writers and documentation managers first, administrators second. An image is on this list only if a reader would otherwise get stuck or misunderstand.
 
 - **Must-have for v1.0:** 7 images (M1 to M7).
-- **Nice-to-have:** 10 images (N1 to N10).
+- **Nice-to-have:** 12 images (N1 to N12).
 - **Considered and left out:** at the end, with the reason.
 
 ## Conventions
@@ -82,6 +82,7 @@ This folder holds the screenshots and diagrams for the user docs. This page list
 
 ### M7. `setup-limits.svg` (diagram)
 
+- **Status: done.** Embedded in all three places. Besides the four boxes, it has a column that says what happens when something goes wider at each layer, and a footer: Heretto's own rules (status editing rules, locks) apply inside every layer.
 - **Goes in:** [SETUPS.md](../SETUPS.md), "How to configure a setup", after "A profile is a limit: other settings can only narrow it". Also [REFERENCE.md](../REFERENCE.md), "How a profile combines with other settings", and [DEPLOYING.md](../DEPLOYING.md), "What authors cannot change".
 - **Alt text:** "Nested boxes: the agent account's Heretto permissions contain the profile, which contains the settings and extension form, which contain the access picker's choice. Each layer can only narrow the one outside it."
 - **Why:** "only narrows" is in six places in the docs, and it is the rule that admins and authors get wrong (for example, expecting the form to widen a reviewer profile, or the picker to add a folder). One picture replaces a lot of repetition.
@@ -151,6 +152,7 @@ This folder holds the screenshots and diagrams for the user docs. This page list
 
 ### N7. `unit-of-work.svg` (diagram)
 
+- **Status: done.** Embedded after the numbered list. The review step is a strip under the flow: direct edits in the history, suggestions as Review panel cards.
 - **Goes in:** [HOW-IT-WORKS.md](../HOW-IT-WORKS.md), "Units of work", after the numbered list.
 - **Alt text:** "A unit of work: begin_work, then for each change lock, write, commit with a reason and release, then finish_work and the report, then a person reviews."
 - **Why:** ties together three sections (units of work, commits, locks) into the pull-request picture. The prose is clear on its own, so this is a nice-to-have.
@@ -183,6 +185,20 @@ This folder holds the screenshots and diagrams for the user docs. This page list
 - **Setup:** with the server: `edit_document` with `track_changes` and `track_attributes_as: "element_replacement"` on, for example, an `audience` or `platform` attribute of a sandbox topic.
 - **Privacy:** as M3.
 
+### N11. `edits-direct-or-tracked.svg` (diagram)
+
+- **Status: done.**
+- **Goes in:** [HOW-IT-WORKS.md](../HOW-IT-WORKS.md), "Direct edits and tracked changes", after the numbered list.
+- **Alt text:** "A decision flow. If the session is read-only, nothing changes. If suggestions-only mode is on, the document's status allows only suggestions, or you asked for tracked changes, the edit is a tracked change with a Review panel card. Otherwise it is a direct edit."
+- **Why:** "edits are direct by default" surprises people, and the three cases are in three places. The flow also shows what the prose does not: the server refuses a direct edit in two of the cases, and never converts one itself.
+
+### N12. `team-rollout.svg` (diagram)
+
+- **Status: done.**
+- **Goes in:** [DEPLOYING.md](../DEPLOYING.md), "The steps", after the numbered list.
+- **Alt text:** "The administrator prepares agent accounts, writes and tests a profile, and builds one .mcpb file. Each author installs it with their own agent account. The profile fixes the setup; each author enters the connection details and can still narrow access in the access picker."
+- **Why:** the steps are linear, but who decides what is not: the profile fixes the setup, each author enters their own agent account and token, and can still narrow access. The picture shows the one-to-many shape and that split.
+
 ---
 
 ## Considered and left out
@@ -193,6 +209,5 @@ This folder holds the screenshots and diagrams for the user docs. This page list
 - **Resolved versus archived comments, and statuses that allow only suggestions.** These are Heretto's own UI and configuration; Heretto's documentation covers them. The server's side is the refusal message (N3).
 - **A locked document being skipped.** Shown as part of N1 (the report's skipped entry); a separate shot adds nothing.
 - **The five setups as a spectrum.** The two tables in SETUPS "Which setup do I need?" already do this well.
-- **Team rollout flow** (DEPLOYING). The five numbered steps are short and linear; a diagram would repeat them.
 - **Agent identity model** (agent account versus person account). The prose list of what goes wrong is clearer than a picture; M3 and M6 show the agent's name in practice.
 - **ChatGPT and other clients.** The docs do not describe them, so there is nothing to illustrate.

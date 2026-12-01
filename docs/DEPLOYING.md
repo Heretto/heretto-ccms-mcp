@@ -22,6 +22,8 @@ Read [SETUPS.md](SETUPS.md) first, to choose the setup that your team needs.
 4. Send the extension file to your authors.
 5. Each author installs it, and enters their organization, account and token.
 
+![The administrator prepares agent accounts, writes and tests a profile, and builds one .mcpb file. Each author installs it with their own agent account. The profile fixes the setup; each author enters the connection details and can still narrow access in the access picker.](images/team-rollout.svg)
+
 ## 1. Prepare Heretto
 
 - **Agent accounts, never personal accounts.** Each agent works as a Heretto account of its own, never as an author's own login. See [Agent identity](HOW-IT-WORKS.md#agent-identity) for why. For a team, choose one of these models:
@@ -124,6 +126,8 @@ Give each build a clear name, or keep a list, so that you know which setup each 
 - An author can limit the agent further, for example to one folder, in the [access picker](HOW-IT-WORKS.md#the-access-picker) or in a settings file.
 - An author cannot widen it. For example, with a reviewer profile, nothing can turn off suggestions-only mode. A settings file cannot turn on a tool that the profile does not turn on.
 - A setting that would widen the profile stops the server, with a message that names the setting. The full rules are in [How a profile combines with other settings](REFERENCE.md#how-a-profile-combines-with-other-settings).
+
+![Nested boxes: the Heretto permissions of the agent's account contain the profile, which contains the settings file and extension form, which contain the access picker. Each layer can only narrow the one outside it, and Heretto's own rules apply inside every layer.](images/setup-limits.svg)
 
 **This is a guardrail, not a security boundary.** The server runs on the author's computer, with the token. An author or an agent with shell access could run a different server. The real limit is the account's permissions in Heretto. See [SECURITY.md](SECURITY.md#trust-boundary).
 

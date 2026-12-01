@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 800 528" role="img" aria-labelledby="title desc">
+  <title id="title">How the limits on the agent combine</title>
+  <desc id="desc">Four nested boxes, outermost first: the Heretto permissions of the agent's account, the profile (Setup), the settings file and extension form, and the access picker. Each layer can only narrow the one outside it. On the right, what happens when something goes wider than each layer. Below: inside every layer, Heretto's own rules, such as status editing rules and locks, still apply.</desc>
+  <defs>
+    <style>
+      text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #111827; }
+      .h { font-size: 14px; fill: #6B7280; }
+      .t { font-size: 16px; font-weight: 600; }
+      .d { font-size: 14px; fill: #4B5563; }
+      .accent { fill: #1D4ED8; }
+      .lead { stroke: #9CA3AF; stroke-width: 1; stroke-dasharray: 2 3; fill: none; }
+      .dot { fill: #9CA3AF; }
+    </style>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="799" height="527" rx="12" fill="#FFFFFF" stroke="#E5E7EB"/>
+
+  <text class="h" x="28" y="42">Outermost first. Each layer can only narrow the one outside it.</text>
+  <text class="h" x="568" y="42">When something goes wider</text>
+
+  <!-- Nested layers -->
+  <rect x="28" y="64" width="504" height="334" rx="8" fill="#F9FAFB" stroke="#D1D5DB"/>
+  <rect x="50" y="132" width="460" height="248" rx="8" fill="#F3F4F6" stroke="#D1D5DB"/>
+  <rect x="72" y="200" width="416" height="162" rx="8" fill="#ECEEF1" stroke="#C9CDD3"/>
+  <rect x="94" y="268" width="372" height="76" rx="8" fill="#EFF4FF" stroke="#2563EB" stroke-width="1.5"/>
+
+  <text class="t" x="48" y="94">Heretto permissions of the agent's account</text>
+  <text class="d" x="48" y="116">The real limit. Set in Heretto.</text>
+
+  <text class="t" x="70" y="162">Profile (Setup)</text>
+  <text class="d" x="70" y="184">The team's setup. Optional.</text>
+
+  <text class="t" x="92" y="230">Settings file and extension form</text>
+  <text class="d" x="92" y="252">In the form, Allow changes off means read-only.</text>
+
+  <text class="t accent" x="114" y="298">Access picker</text>
+  <text class="d" x="114" y="320">Chosen by you in a chat. Optional.</text>
+
+  <!-- Leaders to the notes -->
+  <g class="lead">
+    <path d="M532 89 H556"/>
+    <path d="M510 157 H556"/>
+    <path d="M488 225 H556"/>
+    <path d="M466 293 H556"/>
+  </g>
+  <g class="dot">
+    <circle cx="556" cy="89" r="2"/>
+    <circle cx="556" cy="157" r="2"/>
+    <circle cx="556" cy="225" r="2"/>
+    <circle cx="556" cy="293" r="2"/>
+  </g>
+
+  <text class="d" x="568" y="94">Heretto refuses the request.</text>
+  <text class="d" x="568" y="162">A setting that would widen</text>
+  <text class="d" x="568" y="181">the profile stops the server,</text>
+  <text class="d" x="568" y="200">with a message.</text>
+  <text class="d" x="568" y="230">A wider choice in the picker</text>
+  <text class="d" x="568" y="249">has no effect.</text>
+  <text class="d" x="568" y="298">The server refuses the</text>
+  <text class="d" x="568" y="317">request, and says why.</text>
+
+  <!-- Heretto's own rules -->
+  <line x1="28" y1="426" x2="772" y2="426" stroke="#E5E7EB"/>
+  <text class="t" x="28" y="458">Inside every layer, Heretto's own rules still apply</text>
+  <text class="d" x="28" y="482">A document's status can allow only suggestions, only comments or only viewing.</text>
+  <text class="d" x="28" y="502">A document that someone else has locked is skipped.</text>
+</svg>
