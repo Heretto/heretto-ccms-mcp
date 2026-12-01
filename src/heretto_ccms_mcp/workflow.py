@@ -2290,19 +2290,21 @@ class WorkManager:
                 self._record_change(document_id)
             except PartialCreateError as e:
                 created = True
-                # The document exists but is empty: record it so it isn't lost.
-                self._record_change(e.document_id)
-                self._work["validation_issues"].append(
-                    {
-                        "document_id": e.document_id,
-                        "path": None,
-                        "commit_id": commit_id,
-                        "error": f"Content upload failed: {e.__cause__}",
-                        "broken_links": False,
-                    }
-                )
+                # The document exists (empty, or without its metadata or
+                # history entry): record it so it isn't lost.
+                for stored_id in e.document_ids:
+                    self._record_change(stored_id)
+                    self._work["validation_issues"].append(
+                        {
+                            "document_id": stored_id,
+                            "path": None,
+                            "commit_id": commit_id,
+                            "error": f"Content upload failed: {e.__cause__}",
+                            "broken_links": False,
+                        }
+                    )
+                    self._audit("partial_create", document_id=stored_id, error=str(e))
                 self._save_work()
-                self._audit("partial_create", document_id=e.document_id, error=str(e))
                 raise
             stored_info = await self.client.get_document_info(document_id)
             metadata = _flat_metadata(stored_info)

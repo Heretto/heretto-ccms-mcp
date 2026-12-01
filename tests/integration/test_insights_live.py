@@ -3,6 +3,7 @@
 import pytest
 
 from heretto_ccms_mcp.client import KEY_KINDS, SCOPED_REPORTS
+from heretto_ccms_mcp.policy import PolicyDenied
 
 pytestmark = pytest.mark.integration
 
@@ -20,3 +21,14 @@ async def test_key_reports_answer(live_client, run_folder, kind):
         "reuse_keys", run_folder[0], "FOLDER", kind=kind
     )
     assert "content" in result
+
+
+async def test_reports_while_reads_are_scoped(scoped_client, run_folder):
+    # Content rows are checked file by file; the reuse reports, which can
+    # name content from elsewhere, are refused.
+    detail = await scoped_client.insights_report(
+        "content_detail", run_folder[0], "FOLDER"
+    )
+    assert detail["resultsScopedByPolicy"] is True
+    with pytest.raises(PolicyDenied, match="reuse reports"):
+        await scoped_client.insights_report("reuse_pairs", run_folder[0], "FOLDER")

@@ -1591,7 +1591,8 @@ TOOLS: list[types.Tool] = [
             "get_content_overview\n"
             "- reuse_fragments, reuse_pairs, reuse_rankings, reuse_topics, "
             "reuse_scope: what's reused, and what could be\n"
-            "- reuse_keys: keys, with kind LINK, TEXT or UNUSED"
+            "- reuse_keys: keys, with kind LINK, TEXT or UNUSED\n"
+            "The reuse reports aren't available while reads are limited by path"
         ),
         inputSchema={
             "type": "object",

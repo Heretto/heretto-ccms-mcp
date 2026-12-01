@@ -9,6 +9,8 @@ import zlib
 import mcp.types as types
 import pytest
 
+from heretto_ccms_mcp.client import PartialCreateError
+
 from .harness import ToolError, eventually
 
 # Heretto keeps each distinct content once, with the type it was first stored
@@ -221,6 +223,23 @@ async def test_replace_file_corrects_an_octet_stream_image(sandbox, tools, uploa
         what="old-upload.png re-indexed",
     )
     assert hits["old-upload.png"] == "image/png"
+
+
+async def test_an_upload_to_a_taken_name_is_left_as_heretto_stored_it(sandbox):
+    # As after a race with the duplicate check: Heretto's web upload stores
+    # the file as dup_1.png. Nothing more is written to it, the caller gets
+    # its ID to record, and the existing file is untouched.
+    client = sandbox.client
+    first = await client.create_document(
+        sandbox.folder_id, "dup.png", png(shade=10), "image/png"
+    )
+    with pytest.raises(PartialCreateError, match="dup_1.png") as e:
+        await client.create_document(
+            sandbox.folder_id, "dup.png", png(shade=99), "image/png"
+        )
+    info = await client.get_document_info(e.value.document_id)
+    assert info["name"]["_text"] == "dup_1.png"
+    assert await client.get_document_content(first) == png(shade=10)
 
 
 async def test_topics_can_reference_uploaded_images(sandbox, tools, uploads):

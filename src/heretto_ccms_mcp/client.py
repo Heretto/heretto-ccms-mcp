@@ -156,6 +156,9 @@ MAX_JOBS_LISTED = 200
 # build's own log; ot-runner-log.txt repeats it with a prefix on every line.
 PUBLISH_LOGS = ("log.txt", "ot-runner-log.txt")
 MAX_LOG_BYTES = 20 * 1024 * 1024
+# How far back a map's publishing history is searched for a job.
+HISTORY_PAGE_SIZE = 100
+MAX_HISTORY_PAGES = 5
 
 
 def _millis(value: Any) -> Optional[str]:
@@ -177,15 +180,32 @@ REPORT_READS = ("get_quality_report", "get_document_content")
 class PartialCreateError(RuntimeError):
     """The document was created but its content couldn't be uploaded."""
 
-    def __init__(self, document_id: str, cause: Exception, empty: bool = True):
+    def __init__(
+        self,
+        document_id: str,
+        cause: Exception,
+        empty: bool = True,
+        also: tuple[str, ...] = (),
+    ):
         self.document_id = document_id
+        # Every file stored, when an upload stored more than one.
+        self.document_ids = (document_id, *also)
         super().__init__(
             f"Document {document_id} was created but its content upload failed "
             f"({cause}); it is empty. Retry with update_document_content."
             if empty
-            else f"File {document_id} was uploaded, but recording it in the commit "
-            f"failed ({cause}): its content is there without a history entry"
+            else f"File {document_id} was uploaded, but finishing it failed "
+            f"({cause}): it is there, possibly without its metadata or a history "
+            "entry, and is listed in the work report"
         )
+
+
+class UploadStoredError(ContentError):
+    """A web upload failed, but Heretto stored the files in ``stored``."""
+
+    def __init__(self, message: str, stored: tuple[str, ...]):
+        self.stored = stored
+        super().__init__(f"{message} (stored: {', '.join(stored)})")
 
 
 # Names Heretto's web upload keeps as they are; it rewrites any others.
@@ -636,8 +656,18 @@ class HerettoCCMSClient:
         application/octet-stream. Then the metadata and the same content are
         written over REST, attached to the commit, which keeps the type."""
         folder = await self._resource_path(folder_id)
-        doc_id = await self._web_upload(decision, folder, name, content, mime_type)
         try:
+            doc_id = await self._web_upload(decision, folder, name, content, mime_type)
+        except UploadStoredError as e:
+            raise PartialCreateError(e.stored[0], e, False, e.stored[1:]) from e
+        try:
+            # A name taken since the caller's check is stored as name_1.ext
+            # (seen live): don't write to a file under a name nobody asked for.
+            stored = await self._resource_path(doc_id)
+            if stored != folder + (name,):
+                raise ContentError(
+                    f"the name was taken, so Heretto stored it as {stored[-1]!r}"
+                )
             if metadata:
                 await self._put_metadata(decision, doc_id, metadata, commit_params)
             await self._request(
@@ -743,7 +773,16 @@ class HerettoCCMSClient:
         refused = body.get("exceptions") or {}
         if refused or len(uploaded) != 1 or not isinstance(uploaded[0], str):
             detail = json.dumps(refused)[:300] if refused else "no file id returned"
-            raise ContentError(f"Heretto refused the upload of {name!r}: {detail}")
+            if not refused and uploaded:
+                detail = f"{len(uploaded)} files stored"
+            message = f"Heretto refused the upload of {name!r}: {detail}"
+            stored = tuple(
+                i for i in uploaded if isinstance(i, str) and _RESOURCE_ID.fullmatch(i)
+            )
+            if stored:
+                # Something was stored anyway: say what, so it's recorded.
+                raise UploadStoredError(message, stored)
+            raise ContentError(message)
         _check_id(uploaded[0])
         return uploaded[0]
 
@@ -1499,7 +1538,13 @@ class HerettoCCMSClient:
         page: int = 0,
         size: int = 25,
     ) -> Dict[str, Any]:
-        """One page of an insights report on a folder or map."""
+        """One page of an insights report on a folder or map.
+
+        While reads are scoped, content_detail rows are filtered to readable
+        files (as quality report rows are), and the reuse reports are refused:
+        they compare the scope's content with content wherever it is reused,
+        and their rows can't be checked one by one.
+        """
         if not 1 <= size <= MAX_REPORT_PAGE:
             raise ValueError(f"size must be 1 to {MAX_REPORT_PAGE}")
         if report not in SCOPED_REPORTS:
@@ -1509,7 +1554,13 @@ class HerettoCCMSClient:
             if kind not in KEY_KINDS:
                 raise ValueError(f"kind must be one of {sorted(KEY_KINDS)}")
             path = f"{path}/{kind}"
-        decision, _ = await self._report_target(resource_id, scope)
+        decision, scoped = await self._report_target(resource_id, scope)
+        if scoped and report != "content_detail":
+            raise PolicyDenied(
+                "The reuse reports can name and quote content from outside the "
+                "folder or map, so they aren't available while reads are "
+                "limited by path"
+            )
         response = await self._request(
             decision,
             "POST",
@@ -1518,7 +1569,22 @@ class HerettoCCMSClient:
             params={"page": str(page), "size": str(size)},
             json_data={"context": {"type": scope, "id": resource_id}},
         )
-        return response.json()
+        result = response.json()
+        if scoped:
+            # A second check, as for quality rows: each row's file must be
+            # readable on its own.
+            rows = result.get("content") if isinstance(result, dict) else None
+            if not isinstance(rows, list):
+                raise PolicyDenied("The report has no rows to check against the policy")
+            rows = [r for r in rows if isinstance(r, dict)]
+            readable = await self._readable_ids(
+                r["resourceUuid"]
+                for r in rows
+                if isinstance(r.get("resourceUuid"), str)
+            )
+            result["content"] = [r for r in rows if r.get("resourceUuid") in readable]
+            result["resultsScopedByPolicy"] = True
+        return result
 
     async def _quality_session(self, decision, resource_id: str, scope: str) -> dict:
         response = await self._request(
@@ -1967,8 +2033,45 @@ class HerettoCCMSClient:
         )
         return _check_id(response.json().get("jobId"), "job id")
 
+    async def _check_job(self, decision: Decision, map_id: str, job_id: str) -> None:
+        """Refuse a job that isn't in the map's own publishing history.
+
+        Heretto finds a job by its ID alone: under any file ID in the URL, a
+        job's status, log and output are returned (seen live, 2026-12-01), so
+        authorizing the map in the URL proves nothing about the job.
+        """
+        checked = getattr(self, "_map_jobs", None)
+        if checked is None:
+            checked = self._map_jobs = set()
+        if (map_id, job_id) in checked:
+            return
+        url = self._publish_url("files", _check_id(map_id), "publishes")
+        for page in range(MAX_HISTORY_PAGES):
+            response = await self._request(
+                decision,
+                "GET",
+                url,
+                headers={"Accept": "application/json"},
+                params={"page": str(page), "size": str(HISTORY_PAGE_SIZE)},
+            )
+            data = response.json()
+            rows = data.get("content") if isinstance(data, dict) else None
+            if not isinstance(rows, list):
+                break
+            if any(isinstance(r, dict) and r.get("jobId") == job_id for r in rows):
+                checked.add((map_id, job_id))
+                return
+            total = data.get("totalPages")
+            if not rows or not isinstance(total, int) or page + 1 >= total:
+                break
+        raise PolicyDenied(
+            f"{job_id} isn't a publishing job of map {map_id} (or is older than "
+            f"its last {MAX_HISTORY_PAGES * HISTORY_PAGE_SIZE} jobs)"
+        )
+
     async def get_publish_job(self, map_id: str, job_id: str) -> Dict[str, Any]:
         decision = await self._authorize("get_publish_job", map_id)
+        await self._check_job(decision, map_id, _check_id(job_id, "job id"))
         response = await self._request(
             decision,
             "GET",
@@ -1988,6 +2091,7 @@ class HerettoCCMSClient:
         and at most MAX_LOG_BYTES of it (TooLarge beyond that).
         """
         decision = await self._authorize("get_publish_job", map_id)
+        await self._check_job(decision, map_id, _check_id(job_id, "job id"))
         job_url = self._publish_url(
             "files", _check_id(map_id), "publishes", _check_id(job_id, "job id")
         )
@@ -2043,6 +2147,7 @@ class HerettoCCMSClient:
                 "by path: it can include content from outside the readable scope"
             )
         decision = await self._authorize("download_publish_output", map_id)
+        await self._check_job(decision, map_id, _check_id(job_id, "job id"))
         response = await self._request(
             decision,
             "GET",

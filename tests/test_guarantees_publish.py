@@ -23,6 +23,7 @@ JOB_READS = ["get_publish_job", "download_publish_output"]
 
 
 def job_responses(api):
+    api.add("GET", f"{V2}/files/{MAP}/publishes", json=test_publish.history(JOB))
     api.add("GET", f"{V2}/files/{MAP}/publishes/{JOB}", json=job("DONE", "SUCCESS"))
     api.add(
         "GET",

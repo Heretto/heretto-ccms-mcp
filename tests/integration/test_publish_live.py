@@ -101,3 +101,12 @@ async def test_a_failed_job_says_why(sandbox, tools, publishing):
     assert any("c-bad.dita" in e for e in errors), errors
     assert any("BUILD FAILED" in e for e in errors), errors
     assert not any("/home/" in e or " at org." in e for e in errors), errors
+
+    # Heretto answers for the job under any file ID, so a job is checked
+    # against the map's own history: under another map it is refused.
+    other = await sandbox.client.create_document(
+        sandbox.folder_id, "other.ditamap", BAD_MAP
+    )
+    for tool in ("get_publish_job", "download_publish_output"):
+        with pytest.raises(ToolError, match="isn't a publishing job of map"):
+            await tools.call(tool, map_id=other, job_id=job["job_id"])

@@ -11,7 +11,7 @@ import stat
 import httpx
 import pytest
 
-from heretto_ccms_mcp.client import HerettoCCMSClient
+from heretto_ccms_mcp.client import SCOPED_REPORTS, HerettoCCMSClient
 from heretto_ccms_mcp.policy import Access, Policy, PolicyDenied, Scope
 
 from .fake_heretto import FakeHeretto
@@ -399,6 +399,42 @@ async def test_a_folder_readable_throughout_is_reported(scoped, fake):
     assert report["resultsScopedByPolicy"] is True
     # Defence in depth: rows for files that can't be read are left out.
     assert [r["resourceUuid"] for r in report["issues"]] == [scoped.readable]
+
+
+async def test_content_rows_are_filtered_too(scoped, fake):
+    fake.content_detail = [
+        {"resourceUuid": scoped.readable, "fileName": "a.dita"},
+        {"resourceUuid": scoped.hidden, "fileName": "b.dita"},
+        {"fileName": "no-id.dita"},
+    ]
+    report = await scoped.client.insights_report(
+        "content_detail", scoped.open, "FOLDER"
+    )
+    assert report["resultsScopedByPolicy"] is True
+    assert [r["fileName"] for r in report["content"]] == ["a.dita"]
+
+
+# Reuse reports compare a scope's content with content wherever it is
+# reused, and their rows' shape isn't known (empty on the test account), so
+# they can't be checked row by row: refused while reads are scoped.
+@pytest.mark.parametrize(
+    "report, kind",
+    [
+        (r, "TEXT" if r == "reuse_keys" else None)
+        for r in sorted(SCOPED_REPORTS)
+        if r != "content_detail"
+    ]
+    + [("reuse_keys", "LINK"), ("reuse_keys", "UNUSED")],
+)
+@pytest.mark.parametrize("scope", ["FOLDER", "MAP"])
+async def test_reuse_reports_are_refused_while_reads_are_scoped(
+    scoped, fake, report, kind, scope
+):
+    target = scoped.open if scope == "FOLDER" else scoped.map
+    fake.dependencies[scoped.map] = ["a.dita"]
+    with pytest.raises(PolicyDenied, match="reuse reports"):
+        await scoped.client.insights_report(report, target, scope, kind=kind)
+    assert report_requests(fake) == []
 
 
 async def test_exported_rows_are_filtered_too(scoped, fake):

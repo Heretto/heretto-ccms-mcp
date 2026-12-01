@@ -67,7 +67,17 @@ def publishing(server, settings, api, tmp_path):
     settings.heretto_state_dir = str(tmp_path / "state")
     api.add("GET", f"{V2}/publishes/scenarios", json=SCENARIOS)
     api.add("GET", f"{V2}/publishes/scenarios/500009/parameters", json=PARAMETERS)
+    api.add("GET", f"{V2}/files/{MAP}/publishes", json=history(JOB))
     return server
+
+
+def history(*job_ids, page=0, pages=1):
+    """A page of a map's publishing history, as Heretto lists it."""
+    return {
+        "content": [{"jobId": j, "scenarioId": 500009} for j in job_ids],
+        "number": page,
+        "totalPages": pages,
+    }
 
 
 async def test_publishing_tools_are_listed_only_with_allowed_scenarios(
@@ -193,6 +203,40 @@ async def test_get_publish_job_can_wait(publishing, api, monkeypatch):
     )
     assert (result["done"], result["result"]) == (True, "FAIL")
     assert len(sleeps) == 2
+    # The job is checked against the map's history once, not on every poll.
+    assert len(history_reads(api)) == 1
+
+
+# A job is fetched by its ID alone: Heretto answers for any file ID in the
+# URL (seen live, 2026-12-01), so the job must be in the map's own history.
+
+OTHER_JOB = "11111111-2222-4333-8444-555555555555"
+
+
+def history_reads(api):
+    return [r for r in api.requests if r.url.path == f"{V2}/files/{MAP}/publishes"]
+
+
+@pytest.mark.parametrize("tool", ["get_publish_job", "download_publish_output"])
+async def test_a_job_of_another_map_is_refused(publishing, api, tool):
+    failed_job_with_log(api)
+    api.add("GET", f"{V2}/files/{MAP}/publishes", json=history(OTHER_JOB))
+    result = await call(tool, {"map_id": MAP, "job_id": JOB})
+    assert "isn't a publishing job of map" in result["error"], result
+    assert not [r for r in api.requests if JOB in r.url.path]
+
+
+async def test_the_maps_history_is_read_page_by_page(publishing, api):
+    api.add("GET", JOB_URL, json=job("DONE", "SUCCESS"))
+    api.add_sequence(
+        "GET",
+        f"{V2}/files/{MAP}/publishes",
+        [history(OTHER_JOB, page=0, pages=2), history(JOB, page=1, pages=2)],
+    )
+    result = await call("get_publish_job", {"map_id": MAP, "job_id": JOB})
+    assert result["result"] == "SUCCESS", result
+    pages = [r.url.params["page"] for r in history_reads(api)]
+    assert pages == ["0", "1"]
 
 
 # Why a job failed: error lines from its log

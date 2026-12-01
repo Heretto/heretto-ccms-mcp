@@ -902,6 +902,62 @@ async def test_failed_content_upload_on_create_is_recorded(manager, fake, folder
     assert report["validation_issues"][0]["error"].startswith("Content upload failed")
 
 
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+
+
+async def test_a_web_upload_stored_under_another_name_is_recorded(
+    manager, fake, folder
+):
+    # The name was taken after the duplicate check (a race): Heretto's web
+    # upload then stores the file as panel_1.png (seen live, 2026-12-01).
+    taken = fake.add_doc(folder, "panel.png", PNG + b"theirs", "image/png")
+
+    async def no_check(folder_id, name):
+        return None
+
+    manager._check_unique = no_check
+    await begin(manager)
+    with pytest.raises(Exception, match="panel_1.png") as e:
+        await manager.create_document(
+            folder,
+            "panel.png",
+            PNG,
+            reason="r",
+            mime_type="image/png",
+            metadata={"audience": "installers"},
+        )
+    [stored] = [d for d in fake.docs.values() if d.path.endswith("/panel_1.png")]
+    assert stored.id in str(e.value)
+    # Nothing more is written to it, and the existing file is untouched.
+    assert "audience" not in stored.meta
+    assert fake.docs[taken].content == PNG + b"theirs"
+    report = await manager.finish_work("done")
+    assert stored.id in report["documents_changed"]
+    assert taken not in report["documents_changed"]
+
+
+async def test_a_web_upload_that_stores_and_refuses_records_what_was_stored(
+    manager, fake, folder
+):
+    original = fake._web_upload
+
+    def stored_and_refused(request, user):
+        body = original(request, user).json()
+        body["exceptions"] = {"panel.png": {"exception": "partly refused"}}
+        return httpx.Response(200, json=body)
+
+    fake._web_upload = stored_and_refused
+    await begin(manager)
+    with pytest.raises(Exception, match="partly refused") as e:
+        await manager.create_document(
+            folder, "panel.png", PNG, reason="r", mime_type="image/png"
+        )
+    [stored] = [d for d in fake.docs.values() if d.path.endswith("/panel.png")]
+    assert stored.id in str(e.value)
+    report = await manager.finish_work("done")
+    assert stored.id in report["documents_changed"]
+
+
 @pytest.mark.parametrize("field", ["Status", " status", "status "])
 async def test_metadata_field_variants_are_validated(manager, fake, folder, field):
     a = fake.add_doc(folder, "a.dita")

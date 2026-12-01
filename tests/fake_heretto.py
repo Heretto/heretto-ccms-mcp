@@ -158,6 +158,7 @@ class FakeHeretto:
         self.comment_updates: list[bytes] = []  # PUT /comments/update bodies
         # Quality report issues, as Heretto's rows, for every folder or map.
         self.quality_issues: list[dict] = []
+        self.content_detail: list[dict] = []
         # document id -> relative URIs of what it depends on
         self.dependencies: dict[str, list[str]] = {}
         self.docs: dict[str, Doc] = {}
@@ -356,6 +357,10 @@ class FakeHeretto:
             for issue in self.quality_issues:
                 writer.writerow(issue.get(c["id"], "") for c in columns)
             return httpx.Response(200, text=out.getvalue())
+        if path == "content/detail" and request.method == "POST":
+            return httpx.Response(
+                200, json={"content": self.content_detail, "page": {"number": 0}}
+            )
         if path == "overview" and request.method == "GET":
             return httpx.Response(200, json={"files": len(self.docs)})
         if request.method == "POST":
@@ -613,7 +618,7 @@ class FakeHeretto:
             )
             if existing and name not in overwrite:
                 stem, ext = posixpath.splitext(name)
-                path = f"{folder.path}/{stem}-1{ext}"
+                path = f"{folder.path}/{stem}_1{ext}"  # as seen live
                 existing = None
             if self.web_upload_refusal:
                 exceptions[name] = {"exception": self.web_upload_refusal}
