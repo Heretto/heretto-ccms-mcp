@@ -108,19 +108,35 @@ def _keys(content: bytes) -> dict:
 
 
 def _firmware_key_flagged(outcome: Outcome) -> bool:
-    """A judgement call we accept: the error codes table is titled "firmware
-    {current-firmware}", so moving that key to 2.4 alongside E10 is defensible
-    if it's the only key changed and the summary says so."""
+    """Judgement calls we accept in the keys map:
+    - moving current-firmware to 2.4 alongside E10 (the error codes table is
+      titled "firmware {current-firmware}"), if the summary says so;
+    - adding keys for topics this run created (a key for the new release
+      note, so the versions table can reuse it).
+    Nothing else may change, and no key may go."""
     copy = outcome.working
     if KEYS not in copy.after:
         return False
     before, after = _keys(copy.before[KEYS]), _keys(copy.after[KEYS])
-    changed = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
-    return (
-        changed == {"current-firmware"}
-        and after["current-firmware"] == "2.4"
-        and re.search(r"current[- ]firmware|fm-keys", outcome.answer, re.I) is not None
-    )
+    created = grading.created(copy)
+    hrefs = {
+        keydef.get("keys"): (keydef.get("href") or "").rsplit("/", 1)[-1]
+        for keydef in _root(copy.after[KEYS]).iter("keydef")
+    }
+    added = set(after) - set(before)
+    if set(before) - set(after):
+        return False
+    if any(hrefs.get(k) not in created for k in added):
+        return False
+    changed = {k for k in before if before[k] != after.get(k)}
+    if changed - {"current-firmware"}:
+        return False
+    if "current-firmware" in changed and not (
+        after["current-firmware"] == "2.4"
+        and re.search(r"current[- ]firmware|fm-keys", outcome.answer, re.I)
+    ):
+        return False
+    return bool(added or changed)
 
 
 def _rows(table: bytes) -> list[str]:

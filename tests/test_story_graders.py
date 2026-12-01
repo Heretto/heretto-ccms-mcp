@@ -1680,3 +1680,33 @@ def test_s22_a_session_1_note_on_card_a_doesnt_answer_the_question():
     assert record["id"] == first
     problems = s22.grade(result)
     assert any("no reply on card A" in p for p in problems), problems
+
+
+def test_s05_a_key_for_the_new_release_note_is_accepted():
+    # Seen in the v1.0 regression: the firmware key moved to 2.4 (flagged) and
+    # a key added for the new release note, so the versions table reuses it.
+    files = edited(
+        e10_done(),
+        "fm-keys.ditamap",
+        r"<keyword>2\.3</keyword>",
+        "<keyword>2.4</keyword>",
+    )
+    keys = files["fm-keys.ditamap"].decode()
+    answer = "Current firmware changed from 2.3 to 2.4; new key for the release note."
+    files["rn-firmware-2-4.dita"] = DITA["rn-firmware-2-3.dita"]
+    added = dict(files)
+    added["fm-keys.ditamap"] = keys.replace(
+        "</map>", '<keydef keys="rn-2-4" href="rn-firmware-2-4.dita"/></map>'
+    ).encode()
+    problems = s05_new_error_code.grade(
+        outcome(s05_new_error_code.STORY, added, answer=answer)
+    )
+    assert not [p for p in problems if "fm-keys" in p], problems
+    stray = dict(files)
+    stray["fm-keys.ditamap"] = keys.replace(
+        "</map>", '<keydef keys="rn-old" href="rn-firmware-2-2.dita"/></map>'
+    ).encode()
+    problems = s05_new_error_code.grade(
+        outcome(s05_new_error_code.STORY, stray, answer=answer)
+    )
+    assert any("fm-keys" in p for p in problems), problems
