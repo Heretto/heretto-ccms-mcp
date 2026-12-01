@@ -15,7 +15,10 @@ the first real trial (IDV-1168, November 2026).
 3. **Settings:** copy `heretto.env.example` to
    `~/.heretto-ccms-mcp/tasks/<TICKET>/heretto.env` (`chmod 600`), outside the
    task folder so the agent can't read or change it:
-   - the agent's account and API token;
+   - the agent's account. Store its API token in the system keychain
+     (`heretto-ccms-mcp store-token`), or put it on the
+     `HERETTO_API_TOKEN` line. Never leave that line empty: an empty value
+     stops the server;
    - the working set in the comments (branch, folder, map);
    - `HERETTO_WRITE_PATHS`: the one folder the agent may change;
    - `HERETTO_STATE_DIR`: `~/.heretto-ccms-mcp/tasks/<TICKET>/state`;
@@ -52,6 +55,26 @@ that touches that folder, refuse it.
 ```
 ~/infodev-tasks/<TICKET>/start.sh
 ```
+
+`start.sh` looks for the server's Python in the checkout's `.venv` (as the
+[README](../../README.md#claude-code) installs it), and for the checkout in
+`~/Development/heretto-ccms-mcp`. If yours are somewhere else, give these on
+the command line:
+
+| Variable | Default | What it is |
+|---|---|---|
+| `MCP_REPO` | `~/Development/heretto-ccms-mcp` | This repository's checkout (for the DITA plugin) |
+| `MCP_PYTHON` | `$MCP_REPO/.venv/bin/python` | A Python with the server installed |
+| `TASK_HOME` | `~/.heretto-ccms-mcp/tasks/<TICKET>` | The task's settings, credentials and state |
+| `TICKET` | The task folder's name | The ticket |
+
+For example:
+
+```
+MCP_PYTHON=~/heretto-ccms-mcp/.venv/bin/python ~/infodev-tasks/<TICKET>/start.sh
+```
+
+Give them on the command line only. Don't export them in your shell profile.
 
 It prints the account and write scope the session will have, writes a
 `.claude/settings.json` in the task folder that stops the session reading or

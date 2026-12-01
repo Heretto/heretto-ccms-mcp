@@ -1,0 +1,135 @@
+# Troubleshooting
+
+Find the symptom, then read what to do.
+
+- [The agent has no Heretto tools, or the server shows as failed](#the-agent-has-no-heretto-tools-or-the-server-shows-as-failed)
+- [The agent can read but can't make changes](#the-agent-can-read-but-cant-make-changes)
+- [A change was refused](#a-change-was-refused)
+- [A document was skipped: blocked](#a-document-was-skipped-blocked)
+- [The agent asks if it must wait or skip: needs_decision](#the-agent-asks-if-it-must-wait-or-skip-needs_decision)
+- [The client closed during a task](#the-client-closed-during-a-task)
+- [The DITA plugin on Windows](#the-dita-plugin-on-windows)
+- [Reporting a problem](#reporting-a-problem)
+
+## The agent has no Heretto tools, or the server shows as failed
+
+If a setting is wrong, the server does not start. It writes a message that tells you why. It does not start with weaker protection.
+
+### See the message
+
+- **Claude Desktop:** the log is `~/Library/Logs/Claude/mcp-server-heretto-ccms.log` on macOS, and in `%APPDATA%\Claude\logs` on Windows. If there is no log, check that the configuration file is valid JSON (a missing comma is the usual cause), and that you quit Claude Desktop completely.
+- **Claude Code:** run `/mcp` to see if `heretto-ccms` connected or failed.
+- **Run the server yourself** in a terminal, with the same settings. Close the client first.
+
+  macOS and Linux:
+
+  ```bash
+  HERETTO_ENV_FILE=~/.heretto-ccms-mcp/.env ~/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp
+  ```
+
+  Windows (PowerShell):
+
+  ```powershell
+  $env:HERETTO_ENV_FILE="$HOME\.heretto-ccms-mcp\.env"; & "$HOME\heretto-ccms-mcp\.venv\Scripts\heretto-ccms-mcp.exe"
+  ```
+
+  If the settings are correct, it shows `Configured for organization: ...` and waits. Press Ctrl+C to stop it. If not, it shows `Configuration error:` and the reason.
+
+### What the message means
+
+| The message contains | What to do |
+|---|---|
+| `Unknown variable(s): HERETTO_...` | A setting name is spelled wrong, in the settings file or in your environment. Check your shell profile (such as `~/.zshrc`) for a `HERETTO_` variable that another program uses |
+| `is set but empty` | A setting has nothing after `=`. Delete the line, or give a value. For `HERETTO_API_TOKEN`: if the token is in the keychain, delete the line |
+| `names unknown tool(s)` | A tool name in `HERETTO_ENABLE_TOOLS` or `HERETTO_DISABLE_TOOLS` is spelled wrong. The message lists the valid names |
+| `HERETTO_ENV_FILE must name an existing file` | The path to the settings file is wrong. Use the full path |
+| `Writing requires HERETTO_AGENT_ID` | Add `HERETTO_AGENT_ID` (in the extension: **Name recorded on changes**) |
+| `No API token` | The token is not in the keychain for this account. Run `store-token` (see the [quick start](../README.md#claude-code)). If you changed `HERETTO_ACCOUNT` or `HERETTO_BASE_URL`, store it again: the keychain keeps one token for each account and address |
+| `There's no system keychain available here` | On Linux without a desktop: put `HERETTO_API_TOKEN` in the settings file |
+| `HERETTO_POLICY_FILE cannot be combined with` | Use a policy file or the simple settings, not both |
+| `Scope ...: branch ... doesn't exist` or `repository ... doesn't exist` | A path in `HERETTO_WRITE_PATHS` or the policy is wrong. Find it again (see [Finding paths and IDs](REFERENCE.md#finding-paths-and-ids)) |
+| A message that names a profile | The profile cannot be found or read, or another setting contradicts it. Other settings can only narrow a profile. See [Profiles](REFERENCE.md#profiles) |
+| `Heretto refused this account's credentials` (`401`) | The account or the token is wrong, or the token was replaced. After one refusal, the server stops contacting Heretto, because 5 failed sign-ins lock the account for 30 minutes (also for the correct token). Correct the token in every place that uses it, wait 30 minutes if the account is locked, then restart |
+| `403` | Heretto does not let the account do this. Ask your Heretto administrator |
+| `is not supported` | Your Heretto instance is older than version 2026 |
+| `Agent journal ... is corrupt` | Report it (see below). Do not delete the file: it can list changes that must be finished. Examine it, then move it to a different place |
+
+Other reasons why the server does not start:
+
+- `HERETTO_BASE_URL` is not a plain `https://` address.
+- A path setting is not absolute, or `HERETTO_UPLOAD_DIRS` or `HERETTO_STYLE_GUIDE` names something that does not exist.
+- The policy is not valid, or names an unknown operation.
+- The access picker's saved choice cannot be read. Delete `<account>.access.json` in the state folder to go back to the settings.
+
+Settings in your environment win over the settings file. If a setting seems to have no effect, check your shell profile.
+
+## The agent can read but can't make changes
+
+The server started read-only. This is the default.
+
+- **Claude Desktop extension:** turn on **Allow changes**. (Allow changes off is always read-only.)
+- **Settings file:** add `HERETTO_ACCESS=write` and `HERETTO_AGENT_ID`, or a profile that allows changes. See [SETUPS.md](SETUPS.md).
+
+Then restart the client. Ask "Which Heretto tools do you have?" The list must now include `begin_work`, `edit_document` and `finish_work`.
+
+If the agent has these tools but refuses a direct edit, see [A change was refused](#a-change-was-refused): the setup or the document's status can allow only suggestions.
+
+## A change was refused
+
+A refusal is a normal result. Nothing in Heretto changed. Do not ask the agent to work around it. The message says why:
+
+| The message contains | Meaning |
+|---|---|
+| `Policy does not allow '...' on ...` | The document is outside the places where the agent may make changes. The message ends with the account and where changes are allowed. If that is not the setup you expect, the session has the wrong settings |
+| `Suggestions-only mode is on` | The setup allows only tracked changes and comments. Ask for a suggestion or a comment instead |
+| `is a beta tool and isn't turned on` | Turn the tool on (see [Beta tools](REFERENCE.md#beta-tools)), if you want it |
+| `is turned off by the administrator` | `HERETTO_DISABLE_TOOLS` turns the tool off |
+| `edit_document's comment operation is off` (or `resolve_comment`, `resolve_suggestion`) | Adding or resolving draft comments, or accepting suggestions, needs the matching review tool |
+| `is protected` | The document has a protected status |
+| `which in Heretto allows only suggestions` (or `only comments`, `no changes at all`) | Your organization's settings for the document's status limit editing in Heretto (for example, if In Review allows only suggestions), and the agent follows the same rule. Ask for tracked changes or comments, or change the status first |
+| `Heretto has no such status` | The agent tried to set a status that your organization does not have. The message lists the statuses it has |
+| `Choose the branch this work changes` | The agent can change more than one branch. Tell it which branch |
+| `Another Claude session on this computer is working with this Heretto account` | Another chat, Cowork or Code session has a unit of work active with the same account. Let it finish (or ask it to pause), then try again |
+| `Heretto isn't responding, so calls are paused` | Heretto did not answer. Wait for the time in the message |
+
+## A document was skipped: blocked
+
+The agent reports `blocked` with a reason when it cannot lock a document:
+
+| Reason | Meaning |
+|---|---|
+| `being_edited` | A person (maybe you) has the topic open in Heretto's editor. Close it there and ask again |
+| `locked_by_other` | Another person holds a lock on it |
+| `locked_by_another_session_of_this_account` | The agent's account holds a lock that this session did not take: another Claude session, another computer, or a person who signed in as the agent's account |
+
+## The agent asks if it must wait or skip: needs_decision
+
+The settings say to ask you when a document is locked. Answer "wait" or "skip". The agent then tries again with your answer.
+
+## The client closed during a task
+
+The work is not lost. When the server starts again, it pauses the unfinished work and marks it `interrupted`. Ask:
+
+> List my Heretto work, resume the interrupted one, and finish it.
+
+The agent calls `list_work`, then `resume_work`, which tells it which documents another person changed in the meantime, and then `finish_work`.
+
+## The DITA plugin on Windows
+
+The plugin runs Python as `python3`, unless `DITA_PLUGIN_PYTHON` is set. On Windows, set it to the server's Python, `C:\Users\<you>\heretto-ccms-mcp\.venv\Scripts\python.exe`. See the [plugin README](../dita-plugin/README.md#install).
+
+## Reporting a problem
+
+Open an issue at [github.com/Heretto/heretto-ccms-mcp/issues](https://github.com/Heretto/heretto-ccms-mcp/issues). Include:
+
+- **What you asked** the agent, what you expected, and what happened.
+- **Your client and its version:** Claude Code (`claude --version`) or Claude Desktop (**About Claude**), and your operating system.
+- **The server's version.** For the extension, see **Settings**, then **Extensions**. For an installed server, run `~/heretto-ccms-mcp/.venv/bin/python -c "import heretto_ccms_mcp; print(heretto_ccms_mcp.__version__)"` (Windows: `.venv\Scripts\python`).
+- **Your settings, without the `HERETTO_API_TOKEN` line.**
+- **The `finish_work` report,** if there is one.
+- **The work's audit log,** `~/.heretto-ccms-mcp/work/<work-id>.jsonl`.
+- **The server's error output:** the terminal output or Claude Desktop's log (see [See the message](#see-the-message)).
+
+Everyone with access to the repository can read issues. Audit logs and reports contain document IDs, paths and the agent's reasons. Remove what you cannot share. Never post your token.
+
+To report a security problem, do not open an issue. Follow [SECURITY.md](SECURITY.md#reporting-a-problem).

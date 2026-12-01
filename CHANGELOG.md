@@ -11,9 +11,26 @@ and recorded.
 - **Claude Desktop:** the extension (`heretto-ccms-1.0.0.mcpb`), with a
   settings form. Claude Desktop installs Python and the dependencies.
 - **Claude Code and other clients:** install the package and register the
-  server (see [docs/TESTING.md](docs/TESTING.md) and the README).
+  server (see the [README](README.md#quick-start)).
 - The API token can be kept in the system keychain (macOS Keychain, Windows
   Credential Manager, Linux Secret Service) instead of a settings file.
+
+### Setups and profiles
+- Five documented setups, from the least access to the most: Researcher
+  (the default, read-only), Reviewer, Sandbox author, Branch author and
+  Trusted maintainer ([docs/SETUPS.md](docs/SETUPS.md)).
+- **Profiles:** one TOML file defines a whole setup (`HERETTO_PROFILE`, or
+  the extension's Setup field). The five setups are built-in profiles, with
+  copies in `examples/profiles/`. Other settings can only narrow a profile.
+- **A team's own extension:** `desktop-extension/build.py --profile ...
+  --name ...` builds a Claude Desktop extension with a profile built in, so
+  authors enter only their organization, account and token
+  ([docs/DEPLOYING.md](docs/DEPLOYING.md)).
+- **Suggestions-only mode** (`HERETTO_SUGGEST_ONLY`, `suggest_only` in a
+  policy file, or "Suggestions only" in the extension): every change is a
+  tracked change or a comment for a person to accept. Direct edits, new
+  documents, uploads, metadata changes, resolving suggestions, publishing and
+  localization jobs are refused.
 
 ### Reading and research
 - Search one branch or folder by keywords, metadata and dates; read
@@ -45,15 +62,37 @@ and recorded.
   allowed or denied, protected statuses, and allowed metadata values. Tools
   can be switched off, and beta tools are off by default.
 - Heretto's own rules are followed: each status's editing mode (for example,
-  In Review allows only suggestions), configured statuses only.
+  if your organization sets In Review to allow only suggestions, the agent can
+  only suggest there), and configured statuses only.
 - Locks are respected (skip, ask or wait), review markup and others' changes
   can't be dropped, malformed XML and missing DOCTYPEs are refused, and every
   write is read back (validation and broken links).
 - The agent's connection (account, settings, where it may write) is shown at
   the start of work and in every refusal. After a refused sign-in, no further
   request is sent, so a stale token can't lock the account.
+- In the Claude Desktop extension, "Allow changes" off is read-only, whatever
+  the settings file says.
+- Settings with an empty value (including `HERETTO_API_TOKEN`) stop the
+  server, so an empty token is never sent.
 - See [docs/SECURITY.md](docs/SECURITY.md) for the threat model and the known
   limits.
+
+### Documentation
+- Rewritten in Simplified English and arranged from overview to reference:
+  README, [docs/SETUPS.md](docs/SETUPS.md),
+  [docs/DEPLOYING.md](docs/DEPLOYING.md),
+  [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md),
+  [docs/REFERENCE.md](docs/REFERENCE.md) (every setting and tool),
+  [docs/TESTING.md](docs/TESTING.md) (a short trial for writers) and
+  [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md). `docs/QUICKSTART.md` is
+  folded into the README.
+- Corrected: edits are direct by default (tracked only when asked, when a
+  status requires it, or in suggestions-only mode); one complete list of
+  beta tools; a second session on the same account starts normally (only one
+  can have work open); the token belongs in the keychain or the file, never
+  an empty line; `open_reviews` includes Review panel comments; `search`
+  defaults to the work's branch; begin_work's `connection`; and argument
+  references for the publishing, localization and style tools.
 
 ### Claude Code plugin (`dita-plugin/`)
 DITA authoring and review skills, a reviewer agent, validation of new DITA
@@ -65,10 +104,11 @@ plugin's own server or one you connect.
   ticket with its own settings and a headless browser, built from two real
   trials. **For supervised use:** the browser acts outside the server's
   guardrails (see its README).
-- `examples/policy.toml`, `examples/style-guide.md`.
+- `examples/profiles/` (the five built-in profiles), `examples/policy.toml`,
+  `examples/style-guide.md`.
 
 ### Known limits
 - Heretto's editor doesn't create Review panel cards for suggestions written
   through the API; the server creates them itself.
 - Identical file bytes keep the type Heretto first stored them with.
-- See docs/SECURITY.md and the README for the full list.
+- See [docs/SECURITY.md](docs/SECURITY.md#known-limits) for the full list.

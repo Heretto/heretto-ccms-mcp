@@ -1,12 +1,14 @@
 # Example safety policy for the Heretto CCMS MCP server.
 # Use it with: HERETTO_POLICY_FILE=/path/to/policy.toml
-# It can't be combined with HERETTO_ACCESS and the other simple policy variables.
+# It can't be combined with HERETTO_ACCESS and the other simple policy
+# variables (HERETTO_SUGGEST_ONLY is the exception). A profile can hold the same
+# tables under [policy]. Format: docs/REFERENCE.md, "Policy file".
 #
 # Replace every placeholder before using it: the folder UUID, the paths and the
 # branch names below are examples. The server checks them at startup and won't
 # start with a folder that can't be found or a branch or repository that doesn't
 # exist. (A deeper path that doesn't exist isn't detected: it matches nothing.)
-# See README "Finding paths and IDs".
+# See docs/REFERENCE.md, "Finding paths and IDs".
 #
 # Unknown keys are errors, so a typo can never silently widen access.
 
@@ -19,11 +21,16 @@ access = "write"
 # Access for any path that no scope matches. "none" limits reads to the scopes.
 default_access = "none"
 
+# Suggestions-only mode: every change is a tracked change or a comment for a
+# person to accept (no direct edits, new documents, uploads or metadata
+# changes). HERETTO_SUGGEST_ONLY=true also turns it on.
+# suggest_only = true
+
 # Policy operations disabled everywhere. These are operation names, not tool
 # names: one operation can cover several tools (update_document_content covers
-# edit_document and all the review tools). Valid names are listed in README
-# "Operations"; an unknown name stops the server. To turn off a single tool,
-# use HERETTO_DISABLE_TOOLS instead.
+# edit_document and all the review tools). Valid names are listed in
+# docs/REFERENCE.md, "Operations"; an unknown name stops the server. To turn
+# off a single tool, use HERETTO_DISABLE_TOOLS instead.
 # Use `allow = [...]` instead for an allowlist. Writes need get_document,
 # get_lock, add_lock, remove_lock, open_commit and finalize_commit: don't deny
 # them, and include them in an allow list.
@@ -67,12 +74,13 @@ locking.when_locked = "wait"
 locking.wait_timeout = 1800
 
 # Values agents may set, per metadata field (stored values, not UI labels);
-# anything else is rejected. Replaces the built-in default for the fields
-# listed. ["*"] allows anything. Leaving approved/published out keeps agents
-# from approving their own work.
+# anything else is rejected. Default: status may be only draft or in_review.
+# A field listed here replaces that default. ["*"] allows anything. Leaving
+# approved/published out keeps agents from approving their own work.
 [metadata.allowed]
 status = ["draft", "in_review"]
 
-# Documents whose metadata has these values are never changed.
+# Documents whose metadata has these values are never changed (stored values,
+# matched without regard to capital letters). Default: nothing is protected.
 [protect]
 status = ["approved", "published"]

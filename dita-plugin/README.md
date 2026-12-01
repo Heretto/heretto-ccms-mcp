@@ -14,14 +14,13 @@ This plugin makes Claude a stronger DITA author and reviewer in Heretto CCMS. It
 
 ## Install
 
-You need Claude Code, and the MCP server installed in its virtual environment as described in the [main README](../README.md#installation) (or [`docs/TESTING.md`](../docs/TESTING.md) for a step-by-step guide). The plugin uses that environment's Python to run the server and its own checks, so use it rather than installing into your system Python (which Homebrew's Python refuses with `externally-managed-environment`).
+You need Claude Code, and the MCP server installed in its virtual environment, as the [quick start](../README.md#claude-code) describes. The plugin uses that environment's Python to run the server and its own checks, so use it rather than installing into your system Python (which Homebrew's Python refuses with `externally-managed-environment`).
 
-**1. Create an env file** for the server, for example `~/.heretto-ccms-mcp/.env`, readable only by you (`chmod 600` on macOS and Linux). For authoring and review in a sandbox folder, it needs at least:
+**1. Create a settings file** for the server, for example `~/.heretto-ccms-mcp/.env`, readable only by you (`chmod 600` on macOS and Linux). Store the API token in the system keychain with `heretto-ccms-mcp store-token` (see the [quick start](../README.md#claude-code)). For authoring and review in a sandbox folder, the file needs at least:
 
 ```env
 HERETTO_ORG=acme
 HERETTO_ACCOUNT=agent-account@example.com
-HERETTO_API_TOKEN=the-api-token
 
 # Write only in the sandbox folder
 HERETTO_ACCESS=write
@@ -35,7 +34,9 @@ HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,reso
 HERETTO_STYLE_GUIDE=/Users/you/style-guide.md
 ```
 
-Leave out `HERETTO_STYLE_GUIDE` if you don't have one: it must name a file that exists. Add `suspend_work` and `analyze_impact` to `HERETTO_ENABLE_TOOLS` if you want them; the skills use them when they're available. See the [main README](../README.md#configuration) for every setting.
+Leave out `HERETTO_STYLE_GUIDE` if you don't have one: it must name a file that exists. On Linux without a desktop there is no keychain: add a `HERETTO_API_TOKEN=` line with the token instead (never an empty one).
+
+`HERETTO_ENABLE_TOOLS` above turns on the review tools that the skills use. It is not every beta tool: add `card_suggestions`, `suspend_work` and `analyze_impact` if you want them (the skills use them when they're available). The complete list is in [Beta tools](../docs/REFERENCE.md#beta-tools), and every setting is in [REFERENCE.md](../docs/REFERENCE.md#all-settings). For other setups, such as suggestions only or a working branch, see [SETUPS.md](../docs/SETUPS.md).
 
 **2. Set two variables in your shell profile** (`~/.zshrc` on macOS, `~/.bashrc` on most Linux), so every Claude Code session gets them:
 
@@ -63,7 +64,7 @@ claude --plugin-dir /Users/you/heretto-ccms-mcp/dita-plugin
 
 **4. Check it loaded.** In Claude Code, `/mcp` should show `plugin:heretto-dita:heretto-ccms` as connected, and `/agents` should list `dita-reviewer`.
 
-The plugin starts its own copy of the MCP server, and its tools are named `mcp__plugin_heretto-dita_heretto-ccms__<tool>`. The skills, the reviewer agent and the hooks also work with a server you connect yourself under the name `heretto-ccms` (tools named `mcp__heretto-ccms__<tool>`), for example a task's own server started with `claude --strict-mcp-config --mcp-config mcp.json --plugin-dir ...`, which keeps every other server out. With writes allowed, the server allows one writer per account on a machine at a time, so don't run two copies with the same account for the same work.
+The plugin starts its own copy of the MCP server, and its tools are named `mcp__plugin_heretto-dita_heretto-ccms__<tool>`. The skills, the reviewer agent and the hooks also work with a server you connect yourself under the name `heretto-ccms` (tools named `mcp__heretto-ccms__<tool>`), for example a task's own server started with `claude --strict-mcp-config --mcp-config mcp.json --plugin-dir ...`, which keeps every other server out. Several sessions can use the same account on one computer, but only one of them at a time can have a unit of work open; the others' `begin_work` is refused until it finishes. Use one account per agent.
 
 ## Using it
 
