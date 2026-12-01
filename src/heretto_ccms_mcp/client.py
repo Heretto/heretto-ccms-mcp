@@ -1,5 +1,6 @@
 """Heretto CCMS API Client."""
 
+import asyncio
 import csv
 import io
 import json
@@ -54,6 +55,10 @@ from .policy import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Web uploads refused as "too many open requests": retries, and seconds to wait.
+UPLOAD_BUSY_RETRIES = 3
+UPLOAD_BUSY_WAIT = 1.0
 
 
 class CredentialsRefused(RuntimeError):
@@ -691,24 +696,43 @@ class HerettoCCMSClient:
         multipart = httpx.Request(
             "POST", "http://upload", files={"files": (name, content, mime_type)}
         )
-        response = await self._request(
-            decision,
-            "POST",
-            f"{self.settings.base_url}/ezdnxtgen/database-upload",
-            headers={
-                "Content-Type": multipart.headers["Content-Type"],
-                "Accept": "application/json",
-            },
-            data=multipart.read(),
-            params={
-                "location": location,
-                "manifest": "false",
-                "forceUnzip": "[]",
-                "overwrite": f"[{name}]" if overwrite else "[]",
-                "client-upload-id": str(uuid.uuid4()),
-                "commit": "false",
-            },
-        )
+        body_bytes = multipart.read()
+        # Heretto allows only a few uploads at once per session and refuses
+        # the rest with 412 "too many open requests" before doing anything
+        # (seen live, 2026-11-30): send one at a time, and retry only that
+        # refusal, briefly. Any other 412 is the upload failing: not retried.
+        if getattr(self, "_upload_turn", None) is None:
+            self._upload_turn = asyncio.Lock()
+        async with self._upload_turn:
+            for attempt in range(UPLOAD_BUSY_RETRIES + 1):
+                try:
+                    response = await self._request(
+                        decision,
+                        "POST",
+                        f"{self.settings.base_url}/ezdnxtgen/database-upload",
+                        headers={
+                            "Content-Type": multipart.headers["Content-Type"],
+                            "Accept": "application/json",
+                        },
+                        data=body_bytes,
+                        params={
+                            "location": location,
+                            "manifest": "false",
+                            "forceUnzip": "[]",
+                            "overwrite": f"[{name}]" if overwrite else "[]",
+                            "client-upload-id": str(uuid.uuid4()),
+                            "commit": "false",
+                        },
+                    )
+                    break
+                except httpx.HTTPStatusError as e:
+                    busy = (
+                        e.response.status_code == 412
+                        and "too many open requests" in e.response.text
+                    )
+                    if not busy or attempt == UPLOAD_BUSY_RETRIES:
+                        raise
+                    await asyncio.sleep(UPLOAD_BUSY_WAIT * (attempt + 1))
         try:
             body = response.json()
         except ValueError:

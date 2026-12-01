@@ -149,6 +149,8 @@ class Commit:
 class FakeHeretto:
     def __init__(self):
         self.comments: dict[str, list[dict]] = {}  # document id -> records
+        self.upload_busy = 0  # web uploads to refuse as "too many open requests"
+        self.upload_error = ""  # a 412 failure message for every web upload
         # How comment writes answer: "normal"; "swallowed", an empty 200 and no
         # change, as the real API does when a write fails; or "quiet", an empty
         # 200 for a write that did land.
@@ -276,6 +278,15 @@ class FakeHeretto:
                 return httpx.Response(200, text="")
             return response
         if parts == ["ezdnxtgen", "database-upload"] and request.method == "POST":
+            # Heretto refuses uploads beyond a few at once per session, and
+            # answers 412 with the reason for any other failure.
+            if self.upload_busy > 0:
+                self.upload_busy -= 1
+                return httpx.Response(
+                    412, json={"message": "too many open requests [3] in progress"}
+                )
+            if self.upload_error:
+                return httpx.Response(412, json={"message": self.upload_error})
             return self._web_upload(request, user)
         if parts[:2] == ["rest", "commits"]:
             return self._commits(request, parts[2:])

@@ -1659,3 +1659,72 @@ async def test_current_work_points_to_paused_work(tools):
     assert current["paused"] == [
         {"work_id": work["work_id"], "title": "Paused", "interrupted": False}
     ]
+
+
+async def test_an_upload_refused_as_busy_is_retried(tools, fake, uploads, monkeypatch):
+    # Heretto refuses uploads beyond a few at once with 412 "too many open
+    # requests" before doing anything (seen live): retried, briefly.
+    from heretto_ccms_mcp import client as client_module
+
+    monkeypatch.setattr(client_module, "UPLOAD_BUSY_WAIT", 0)
+    fake.upload_busy = 2
+    folder = fake.add_folder()
+    (uploads / "panel.png").write_bytes(PNG)
+    await tools("begin_work", title="t", intent="i")
+    result = await tools(
+        "upload_file", folder_id=folder, path=str(uploads / "panel.png"), reason="r"
+    )
+    assert result["status"] == "committed"
+    assert len(_web_uploads(fake)) == 3
+
+
+async def test_other_upload_failures_are_not_retried(tools, fake, uploads, monkeypatch):
+    from heretto_ccms_mcp import client as client_module
+
+    monkeypatch.setattr(client_module, "UPLOAD_BUSY_WAIT", 0)
+    fake.upload_error = "Disk quota exceeded"
+    folder = fake.add_folder()
+    (uploads / "panel.png").write_bytes(PNG)
+    await tools("begin_work", title="t", intent="i")
+    result = await tools(
+        "upload_file", folder_id=folder, path=str(uploads / "panel.png"), reason="r"
+    )
+    assert "error" in result
+    assert len(_web_uploads(fake)) == 1
+
+
+async def test_uploads_go_one_at_a_time(settings, fake):
+    # Several uploads started together are sent one after another.
+    import asyncio
+
+    import httpx
+
+    from heretto_ccms_mcp.client import HerettoCCMSClient
+
+    in_flight, most = 0, 0
+
+    async def handler(request):
+        nonlocal in_flight, most
+        upload = request.url.path == "/ezdnxtgen/database-upload"
+        if upload:
+            in_flight += 1
+            most = max(most, in_flight)
+            await asyncio.sleep(0.01)
+        try:
+            return fake.handler(request)
+        finally:
+            if upload:
+                in_flight -= 1
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    ccms = HerettoCCMSClient(
+        settings, http_client=http, policy=Policy(Access.WRITE, Access.WRITE)
+    )
+    folder = fake.add_folder()
+    await asyncio.gather(
+        *(
+            ccms.create_document(folder, f"p{i}.png", PNG + bytes([i]), "image/png")
+            for i in range(4)
+        )
+    )
+    assert most == 1
