@@ -3,7 +3,7 @@
 # ~/.heretto-ccms-mcp/profiles/<name>.toml and use the name). The built-in copy
 # is selected by name alone.
 # Built-in profile "researcher": reads and searches, changes nothing.
-# This is also what the server does when no profile is selected.
+# Without a profile, the server is also read-only, but analyze_impact is off.
 name = "Researcher"
 description = "Claude reads and searches everything the account can read, and changes nothing."
 

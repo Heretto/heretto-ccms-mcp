@@ -1,5 +1,5 @@
 # Built-in profile "researcher": reads and searches, changes nothing.
-# This is also what the server does when no profile is selected.
+# Without a profile, the server is also read-only, but analyze_impact is off.
 name = "Researcher"
 description = "Claude reads and searches everything the account can read, and changes nothing."
 

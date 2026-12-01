@@ -4,7 +4,7 @@
   "display_name": "Heretto CCMS",
   "version": "1.0.0",
   "description": "Read, write and review DITA content in Heretto CCMS.",
-  "long_description": "Lets Claude search and read your Heretto CCMS content and, if you allow it, edit, review and publish it. Every change is attributed to a unit of work and committed with a reason, so a reviewer can see what changed and why. Changes are off until you turn them on in these settings.\n\nTo choose which branches and folders Claude works in, don't use these settings: start a chat and ask Claude to \"limit where you can work\". A panel opens where you can browse your Heretto folders and pick them.\n\nGuide for testers: https://github.com/Heretto/heretto-ccms-mcp/blob/main/docs/TESTING.md\nReport a problem: https://github.com/Heretto/heretto-ccms-mcp/issues",
+  "long_description": "Lets Claude search and read your Heretto CCMS content and, if you allow it, edit, review and publish it. Every change is attributed to a unit of work and committed with a reason, so a reviewer can see what changed and why. Changes are off until you turn them on in these settings.\n\nTo choose which branches and folders Claude works in, don't use these settings: start a chat and ask Claude to \"limit where you can work\". A panel opens where you can browse your Heretto folders and pick them.\n\nChoose a setup: https://github.com/Heretto/heretto-ccms-mcp/blob/main/docs/SETUPS.md\nTry it (guide for writers): https://github.com/Heretto/heretto-ccms-mcp/blob/main/docs/TESTING.md\nReport a problem: https://github.com/Heretto/heretto-ccms-mcp/issues",
   "author": {
     "name": "Heretto"
   },
@@ -13,7 +13,7 @@
     "url": "https://github.com/Heretto/heretto-ccms-mcp"
   },
   "homepage": "https://github.com/Heretto/heretto-ccms-mcp",
-  "documentation": "https://github.com/Heretto/heretto-ccms-mcp/blob/main/docs/TESTING.md",
+  "documentation": "https://github.com/Heretto/heretto-ccms-mcp/blob/main/docs/SETUPS.md",
   "support": "https://github.com/Heretto/heretto-ccms-mcp/issues",
   "server": {
     "type": "uv",
@@ -63,7 +63,7 @@
     "account": {
       "type": "string",
       "title": "Account email",
-      "description": "The Heretto account Claude works as. Your administrator may give you an account just for Claude.",
+      "description": "The Heretto account Claude works as: an account just for Claude, never your own. Then its changes and comments are clearly Claude's, and its permissions fit its job.",
       "required": true
     },
     "api_token": {
@@ -76,7 +76,7 @@
     "setup": {
       "type": "string",
       "title": "Setup",
-      "description": "Optional. A ready-made setup: researcher (read only), reviewer (suggestions and comments only), sandbox (changes only in the folders in the first advanced field below), branch (changes only in the branch in the second advanced field), or maintainer. Or the full path of a setup file from your administrator. A setup is a limit: the settings below can narrow it, never widen it, and Allow changes must still be on for any change. Blank: the settings below decide.",
+      "description": "Optional. A ready-made setup: researcher (read only), reviewer (suggestions and comments only), sandbox (changes only in the folders in the first advanced field below), branch (changes only in the branch in the second advanced field), or maintainer (changes anywhere the account can, except published documents). Or the full path of a setup file from your administrator. A setup is a limit: the settings below can narrow it, never widen it, and Allow changes must still be on for any change. Blank: the settings below decide.",
       "required": false
     },
     "setup_file": {
@@ -88,13 +88,13 @@
     "allow_changes": {
       "type": "boolean",
       "title": "Allow changes",
-      "description": "Off: Claude can only read, whatever any other settings say. On: Claude can also edit, review and create content, and each change is recorded with a reason. On, with the advanced field below left blank, Claude can change content anywhere this Heretto account can, until you limit it: ask Claude in a chat to \"limit where you can work\" and pick the folders it may change. Your choice is saved for this account; it can narrow what these settings allow, never widen it.",
+      "description": "Off: Claude can only read, whatever other settings say. On: Claude can also change content. Each change is recorded with a reason. With no limit set, Claude can change content anywhere the account can. To limit it, ask Claude in a chat to \"limit where you can work\".",
       "default": false
     },
     "suggest_only": {
       "type": "boolean",
       "title": "Suggestions only",
-      "description": "On: Claude proposes every change as a suggestion (tracked change) or comment for a person to accept; it can't change content directly, create documents or set metadata. Off: Claude can also edit directly where changes are allowed.",
+      "description": "On: Claude proposes every change as a suggestion (tracked change) or comment for a person to accept. It can't edit directly, create documents or folders, upload files, set metadata, accept suggestions, publish or start translation jobs. Off: the setup or settings file decides.",
       "default": false
     },
     "write_paths": {

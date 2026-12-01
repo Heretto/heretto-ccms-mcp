@@ -17,7 +17,7 @@ If a setting is wrong, the server does not start. It writes a message that tells
 
 ### See the message
 
-- **Claude Desktop:** the log is `~/Library/Logs/Claude/mcp-server-heretto-ccms.log` on macOS, and in `%APPDATA%\Claude\logs` on Windows. If there is no log, check that the configuration file is valid JSON (a missing comma is the usual cause), and that you quit Claude Desktop completely.
+- **Claude Desktop:** the log is `~/Library/Logs/Claude/mcp-server-heretto-ccms.log` on macOS, and in `%APPDATA%\Claude\logs` on Windows. If there is no log, check that the configuration file is valid JSON. A missing comma is the usual cause. Also check that you quit Claude Desktop completely.
 - **Claude Code:** run `/mcp` to see if `heretto-ccms` connected or failed.
 - **Run the server yourself** in a terminal, with the same settings. Close the client first.
 
@@ -48,6 +48,8 @@ If a setting is wrong, the server does not start. It writes a message that tells
 | `There's no system keychain available here` | On Linux without a desktop: put `HERETTO_API_TOKEN` in the settings file |
 | `HERETTO_POLICY_FILE cannot be combined with` | Use a policy file or the simple settings, not both |
 | `Scope ...: branch ... doesn't exist` or `repository ... doesn't exist` | A path in `HERETTO_WRITE_PATHS` or the policy is wrong. Find it again (see [Finding paths and IDs](REFERENCE.md#finding-paths-and-ids)) |
+| `needs HERETTO_WRITE_PATHS` or `needs HERETTO_WRITE_BRANCHES` | The profile needs the folders or the branch that Claude may change. In the extension, fill in **Advanced: hard limit on changes** (folders) or **Advanced: branches Claude may change**. In the settings file, add the setting |
+| `Choose a setup by name ("Setup") or by file ("Setup file"), not both` | In the extension, clear one of the two fields |
 | A message that names a profile | The profile cannot be found or read, or another setting contradicts it. Other settings can only narrow a profile. See [Profiles](REFERENCE.md#profiles) |
 | `Heretto refused this account's credentials` (`401`) | The account or the token is wrong, or the token was replaced. After one refusal, the server stops contacting Heretto, because 5 failed sign-ins lock the account for 30 minutes (also for the correct token). Correct the token in every place that uses it, wait 30 minutes if the account is locked, then restart |
 | `403` | Heretto does not let the account do this. Ask your Heretto administrator |
@@ -72,7 +74,7 @@ The server started read-only. This is the default.
 
 Then restart the client. Ask "Which Heretto tools do you have?" The list must now include `begin_work`, `edit_document` and `finish_work`.
 
-If the agent has these tools but refuses a direct edit, see [A change was refused](#a-change-was-refused): the setup or the document's status can allow only suggestions.
+The agent may have these tools but refuse a direct edit. Then the setup or the document's status allows only suggestions. See [A change was refused](#a-change-was-refused).
 
 ## A change was refused
 

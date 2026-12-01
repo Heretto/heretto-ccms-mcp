@@ -211,5 +211,6 @@ def test_form_text():
     fields = manifest()["user_config"]
     assert fields["suggest_only"]["title"] == "Suggestions only"
     assert fields["suggest_only"]["default"] is False
-    assert "anywhere this Heretto account can" in fields["allow_changes"]["description"]
+    assert "anywhere the account can" in fields["allow_changes"]["description"]
+    assert "never your own" in fields["account"]["description"]
     assert "limit where you can work" in fields["allow_changes"]["description"]

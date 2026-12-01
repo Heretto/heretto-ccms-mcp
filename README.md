@@ -1,6 +1,6 @@
 # Heretto CCMS MCP server
 
-This server connects AI agents to [Heretto CCMS](https://www.heretto.com). Agents such as Claude Desktop, Claude Code and other MCP clients can then research and change your DITA content in Heretto, within limits that an administrator sets. With it, an agent can:
+This server connects AI agents to [Heretto CCMS](https://www.heretto.com). Claude Desktop, Claude Code and other MCP clients can use it. The agent can then research and change your DITA content in Heretto, within limits that an administrator sets. With it, an agent can:
 
 - **find and read** topics, maps and folders, and answer questions about them;
 - **trace reuse**: what a topic uses, what uses it, and what a change would affect;
@@ -24,7 +24,9 @@ These are guardrails against mistakes. The real limit is the agent's Heretto acc
 
 ### What you need
 
-- **A Heretto account for the agent**, not your own login, with an API token. Ask your Heretto administrator for the account. See [Getting your API token](#getting-your-api-token).
+> **Important: give the agent its own Heretto account. Never connect it to your own account.** The agent is a team member, so it needs its own name, role and permissions. Otherwise nobody can tell your work from the agent's, and the agent treats your comments as its own. See [Agent identity](docs/HOW-IT-WORKS.md#agent-identity).
+
+- **A Heretto account for the agent**, with an API token. Ask your Heretto administrator for the account. Give it only the permissions that its setup needs. See [Getting your API token](#getting-your-api-token).
 - **Your organization name:** the first part of your Heretto address, `acme` in `acme.heretto.com`.
 - **Heretto version 2026 or later.** The server checks this when it starts.
 - **Claude Desktop** (macOS or Windows) or **Claude Code** (macOS, Windows or Linux). Other MCP clients also work.
@@ -38,7 +40,7 @@ These are guardrails against mistakes. The real limit is the agent's Heretto acc
 
 An account can have several tokens. Give each place its own token. With single sign-on, a token is the only way to use the API.
 
-> **Do not lock the account.** Heretto locks an account for 30 minutes after 5 failed sign-ins, also after you correct the token. When you replace a token, update every place that uses it (the settings file, the keychain, the Claude Desktop extension) before you use any of them. After one refused sign-in, the server stops contacting Heretto until it starts again.
+> **Do not lock the account.** Heretto locks an account for 30 minutes after 5 failed sign-ins, also after you correct the token. When you replace a token, first update every place that uses it: the settings file, the keychain and the Claude Desktop extension. Then use them again. After one refused sign-in, the server stops contacting Heretto until it starts again.
 
 ### Claude Desktop: install the extension
 
@@ -77,7 +79,7 @@ py -3.12 -m venv .venv
 .venv\Scripts\pip install .
 ```
 
-Without `git`, download the repository from GitHub as a ZIP file (**Code**, then **Download ZIP**), unzip it in your home folder, and rename the folder to `heretto-ccms-mcp`.
+Without `git`, download the repository as a ZIP file from GitHub (**Code**, then **Download ZIP**). Unzip it in your home folder, and rename the folder to `heretto-ccms-mcp`.
 
 The server is now at `~/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp` (Windows: `C:\Users\<you>\heretto-ccms-mcp\.venv\Scripts\heretto-ccms-mcp.exe`).
 
@@ -167,14 +169,16 @@ By default, **the agent can only read.** It can read everything that its account
 
 When you turn changes on, know these defaults:
 
-- **Edits are direct.** The agent makes tracked changes only when you ask for them, when a document's status in Heretto allows only suggestions, or in suggestions-only mode.
+- **Edits are direct.** The agent makes a tracked change (a suggestion) only in three cases: you ask for it, the document's status in Heretto allows only suggestions, or suggestions-only mode is on.
 - **The agent can change content anywhere the account can**, until you limit it to folders or branches.
-- **The beta tools are off**: Review panel comments, pausing work, impact analysis, publishing and translation jobs.
+- **The beta tools are off.** These include the review tools (suggestions, comments, accepting suggestions), pausing work, impact analysis, publishing and translation jobs.
+
+The details are in [What the default does](docs/SETUPS.md#what-the-default-does).
 
 To turn changes on:
 
 - **Claude Desktop extension:** turn on **Allow changes**. Then, in a chat, ask Claude to "limit where you can work", and choose the folders (see below).
-- **Settings file:** choose a setup in [SETUPS.md](docs/SETUPS.md), and add its lines.
+- **Settings file:** choose a setup in [SETUPS.md](docs/SETUPS.md), and add its lines to the file.
 
 ### Choosing where Claude works: the access picker
 
@@ -192,7 +196,9 @@ In Claude Desktop, ask Claude to "limit where you can work". A panel opens in th
 | 4. Branch author | Do a ticket on a working branch, which a person reviews before the merge |
 | 5. Trusted maintainer | Bulk maintenance across the documentation, publishing and translation jobs |
 
-Each setup is also a built-in profile. To give one setup to a whole team, see [DEPLOYING.md](docs/DEPLOYING.md).
+Each setup is also a built-in profile: a file that holds all the settings of the setup. To use one, type its name in the extension's **Setup** field, or set `HERETTO_PROFILE` in the settings file.
+
+To make one setup the default for every author, build it into your own Claude Desktop extension. See [DEPLOYING.md](docs/DEPLOYING.md).
 
 ## Documentation
 
@@ -210,7 +216,13 @@ Each setup is also a built-in profile. To give one setup to a whole team, see [D
 
 ## DITA plugin for Claude Code
 
-[`dita-plugin/`](dita-plugin/README.md) is a Claude Code plugin that uses this server. It adds DITA authoring and review skills, a DITA language reference, a read-only reviewer agent, a gate that needs the reviewer's approval before `finish_work`, and DTD checks of new topics and maps before they are written. See [its README](dita-plugin/README.md#install).
+[`dita-plugin/`](dita-plugin/README.md) is a Claude Code plugin that uses this server. It adds:
+
+- DITA authoring and review skills, and a DITA language reference;
+- a read-only reviewer agent, and a gate that needs the reviewer's approval before `finish_work`;
+- DTD checks of new topics and maps before they are written.
+
+See [its README](dita-plugin/README.md#install).
 
 ## For developers
 

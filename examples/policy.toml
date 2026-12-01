@@ -23,7 +23,7 @@ default_access = "none"
 
 # Suggestions-only mode: every change is a tracked change or a comment for a
 # person to accept (no direct edits, new documents, uploads or metadata
-# changes). HERETTO_SUGGEST_ONLY=true also turns it on.
+# changes). HERETTO_SUGGEST_ONLY=true also turns it on; either one is enough.
 # suggest_only = true
 
 # Policy operations disabled everywhere. These are operation names, not tool

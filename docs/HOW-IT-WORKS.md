@@ -3,6 +3,7 @@
 This page tells how the agent works in Heretto: how it reads, how it makes changes, and what you see in Heretto afterwards. It is for writers, documentation managers and administrators. For the settings, see [REFERENCE.md](REFERENCE.md). For the safety model and its limits, see [SECURITY.md](SECURITY.md).
 
 - [The parts](#the-parts)
+- [Agent identity](#agent-identity)
 - [Reading and research](#reading-and-research)
 - [Units of work](#units-of-work)
 - [Branches](#branches)
@@ -21,7 +22,7 @@ This page tells how the agent works in Heretto: how it reads, how it makes chang
 - [Publishing](#publishing)
 - [Localization](#localization)
 - [The access picker](#the-access-picker)
-- [Agent identity, sessions and local files](#agent-identity-sessions-and-local-files)
+- [Sessions and local files](#sessions-and-local-files)
 - [What the agent is told](#what-the-agent-is-told)
 
 ## The parts
@@ -33,6 +34,35 @@ There are three parts:
 3. **Heretto** keeps the content. The agent signs in with its own Heretto account. Heretto's permissions for that account are the real limit. The server's policy can only make them narrower.
 
 The policy protects against an agent that makes a mistake. It is not a security boundary against an agent that tries to do harm. See [Trust boundary](SECURITY.md#trust-boundary).
+
+## Agent identity
+
+**The agent must have its own Heretto account. Never connect it to a person's own account.** The agent is a member of the team. Like each person, it needs its own name, role and permissions.
+
+### Why the agent needs its own account
+
+If the agent uses your account, these things go wrong:
+
+- **Nobody can tell your work from the agent's.** Commits, the document history, locks and Review panel cards all show one name.
+- **The agent treats your comments and suggestions as its own.** The server keeps other people's comments and suggestions safe. It knows them by their account. With your account, your comments are not "other people's", so the agent can change or remove them. It also cannot tell the comments that are for it from the comments that you wrote for a colleague.
+- **The permissions do not fit the job.** A person's account can usually do much more than the agent's job needs.
+- **The agent can lock you out.** Heretto locks an account for 30 minutes after 5 failed sign-ins. An old token in the agent's settings can lock your own account.
+- **The audit trail is mixed.** Your work and the agent's work are in one history.
+
+### What the agent's account should be
+
+- **A dedicated Heretto user**, for example `docs-agent@acme.com`. Your Heretto administrator creates it.
+- **A role that fits the setup.** Give the account the least permission that the setup needs:
+  - [Researcher](SETUPS.md#1-researcher-the-default): read permission only.
+  - Other setups: read permission, and edit permission only in the folders or branches where the setup changes content.
+- **One account for each agent.** For a team, see [DEPLOYING.md](DEPLOYING.md#1-prepare-heretto).
+
+### How the agent's name appears
+
+- **The account** is the author of every commit, lock, tracked change, Review panel card and comment that the agent makes. Commits also have an `Accountable-User` line with the account.
+- **The agent ID** (`HERETTO_AGENT_ID`, or **Name recorded on changes** in the extension) is a short name on every commit, in the `Agent` line. Writing needs it. It tells you which agent or which person's agent made the change, also when several agents share an account.
+
+See [Commits and reasons](#commits-and-reasons) for an example commit message.
 
 ## Reading and research
 
@@ -133,7 +163,13 @@ For several edits with one intent, the agent can declare the targets once with `
 
 In suggestions-only mode, the agent cannot change content directly. Every change is a tracked change or a comment, for a person to accept. Use it when people must approve every word.
 
-The administrator turns it on with `HERETTO_SUGGEST_ONLY=true`, `suggest_only = true` in a policy file, or **Suggestions only** in the Claude Desktop extension (with **Allow changes** on).
+The administrator turns it on in one of these places:
+
+- `HERETTO_SUGGEST_ONLY=true` in the settings;
+- `suggest_only = true` in a policy file or in a profile (the built-in `reviewer` profile does this);
+- **Suggestions only** in the Claude Desktop extension, with **Allow changes** on.
+
+If any one of them turns it on, it is on. `HERETTO_SUGGEST_ONLY=false` does not turn off a policy file's setting. With a profile that turns it on, `HERETTO_SUGGEST_ONLY=false` stops the server.
 
 | Allowed | Refused |
 |---|---|
@@ -153,7 +189,7 @@ People find suggestions in Heretto's Review panel. Each suggestion has a card th
 - **Each suggestion that the agent makes gets a card**, in the agent's account's name. The card has the editor's label (such as `Add:`, `Delete:`, `Change Attribute:`) and the editor's excerpt of the changed text.
 - **You use the card as usual.** Accept, reject or reply on it in the Review panel. The agent can read your replies with `list_comments`.
 - **The card follows the agent's later edits.** If the agent changes its own suggestion, the server updates the card. If the agent removes its own suggestion, the server archives the card. The server never changes other people's cards.
-- **Cards come by default.** The review beta tools do not need to be on. Only the administrator can stop cards, by turning off `add_comment` with `HERETTO_DISABLE_TOOLS`.
+- **Cards come by default.** The review beta tools do not need to be on. Only the administrator can stop cards: by turning off `add_comment` with `HERETTO_DISABLE_TOOLS`, or by denying the `add_comment` [operation](REFERENCE.md#operations).
 - **If a card cannot be made,** the agent still makes the suggestion, without a card, and says why (`cards_note`). `card_suggestions` can add the cards later.
 
 **Attribute changes.** Heretto's editor cannot accept or reject a tracked attribute change. Only the `resolve_suggestion` tool can. If a person must resolve the change in the editor, the agent can record it as an element replacement instead (`track_attributes_as: "element_replacement"`). The editor can resolve that.
@@ -298,10 +334,9 @@ In Claude Desktop, and other clients that show [MCP Apps](https://modelcontextpr
 
 In clients without MCP Apps, such as Claude Code, `choose_access` describes the current access. The settings are the only way to change it.
 
-## Agent identity, sessions and local files
+## Sessions and local files
 
-- **Agent ID.** Writing needs an agent ID (`HERETTO_AGENT_ID`). It is a short name, recorded on every commit.
-- **Use one Heretto account for each agent.** The server cannot tell two sessions with the same account apart. It treats a lock as its own only if it recorded taking it.
+- **Locks and sessions.** The server cannot tell two sessions with the same account apart. It treats a lock as its own only if it recorded taking it. See [Agent identity](#agent-identity).
 - **One unit of work per account on a computer.** Several sessions can use the same account on one computer. (For example, Claude Desktop starts the server once for chat and once for Cowork and Code.) But only one of them can have a unit of work active. The others' `begin_work` is refused with "Another Claude session on this computer is working with this Heretto account". Work that one session paused can be resumed in another. The server cannot detect an account shared between computers.
 - **Local files.** The server keeps its files in `~/.heretto-ccms-mcp` (on Windows, `C:\Users\<you>\.heretto-ccms-mcp`). On macOS and Linux, only you can read them. On Windows, your user profile's permissions protect them. The files are:
   - a journal of open commits and held locks. After a crash, the next start finalizes the commits and then releases the locks. A commit that Heretto reports as missing, or still refuses after three starts, is abandoned and reported.

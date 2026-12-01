@@ -23,11 +23,11 @@ and recorded.
   the extension's Setup field). The five setups are built-in profiles, with
   copies in `examples/profiles/`. Other settings can only narrow a profile.
 - **A team's own extension:** `desktop-extension/build.py --profile ...
-  --name ...` builds a Claude Desktop extension with a profile built in, so
-  authors enter only their organization, account and token
-  ([docs/DEPLOYING.md](docs/DEPLOYING.md)).
+  --name ...` builds a Claude Desktop extension with a profile built in. The
+  profile is always selected, and authors cannot choose another setup in the
+  form ([docs/DEPLOYING.md](docs/DEPLOYING.md)).
 - **Suggestions-only mode** (`HERETTO_SUGGEST_ONLY`, `suggest_only` in a
-  policy file, or "Suggestions only" in the extension): every change is a
+  policy file or profile, or "Suggestions only" in the extension): every change is a
   tracked change or a comment for a person to accept. Direct edits, new
   documents, uploads, metadata changes, resolving suggestions, publishing and
   localization jobs are refused.
@@ -91,7 +91,8 @@ and recorded.
   beta tools; a second session on the same account starts normally (only one
   can have work open); the token belongs in the keychain or the file, never
   an empty line; `open_reviews` includes Review panel comments; `search`
-  defaults to the work's branch; begin_work's `connection`; and argument
+  defaults to the work's branch; begin_work's `connection`; the agent's own
+  account (never a person's) as a stated requirement; and argument
   references for the publishing, localization and style tools.
 
 ### Claude Code plugin (`dita-plugin/`)

@@ -15,6 +15,8 @@ What Claude can and cannot do, and why, is in [SETUPS.md](SETUPS.md#what-the-def
 
 Follow the [quick start](../README.md#quick-start) in the README. It tells you how to get the agent's account and API token, and how to install for Claude Desktop (the extension) or Claude Code.
 
+**Use an account for the agent, not your own Heretto login.** Ask your Heretto administrator for it. With your own account, Heretto cannot show which changes are yours and which are the agent's, and the agent treats your comments as its own. See [Agent identity](HOW-IT-WORKS.md#agent-identity).
+
 Leave **Allow changes** off for now (Claude Desktop), or put only your organization and account in the settings file (Claude Code). Then ask Claude:
 
 > Which Heretto tools do you have?

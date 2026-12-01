@@ -2,7 +2,7 @@
 
 A template for having an agent do one documentation ticket in Heretto, with
 its own settings, its own browser, and a record of how it went. Built from
-the first real trial (IDV-1168, November 2026).
+the first real trial (November 2026).
 
 ## Set up a task
 
@@ -92,7 +92,7 @@ minutes.
 
 ## Afterwards
 
-- Read `friction-log.md` and its retrospective; add what matters to the
-  trial record.
+- Read `friction-log.md` and its retrospective. Keep what matters in your
+  own notes.
 - Delete `~/.heretto-ccms-mcp/tasks/<TICKET>/` (settings, credentials,
   browser data, audit logs) when you no longer need its records.

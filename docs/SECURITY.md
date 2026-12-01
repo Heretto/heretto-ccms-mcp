@@ -11,12 +11,24 @@ So:
 - **Shell access matters.** Don't run agents that have shell access with a token they shouldn't hold.
 - **The hosted server will change this.** A hosted MCP server, where credentials never reach the agent's machine, is planned, and will turn these rules into a real boundary.
 
+## Requirement: the agent has its own account
+
+The safety model assumes that **each agent works as a Heretto account of its own, never as a person's account.** The server cannot check this. If it is not true:
+
+- **Attribution fails.** Commits, history, locks, Review panel cards and comments cannot show what a person did and what the agent did.
+- **Review protection fails for that person.** The server protects other people's comments and suggestions by their account. The person's own comments and suggestions look like the agent's, so the agent can change or remove them. The agent also cannot tell comments meant for it from the person's own.
+- **Least privilege fails.** A person's account can usually do much more than the agent's task needs. Heretto's permissions are the real limit (see above).
+- **Lockout spreads.** A stale agent token counts toward the account's lock (5 failed sign-ins, 30 minutes), so it can lock the person out of Heretto.
+- **Audit trails mix.** The audit log and Heretto's history no longer separate human and agent work.
+
+Several authors can share one agent account, each with their own `HERETTO_AGENT_ID`. Then only the `Agent` line of each commit tells their work apart. See [Agent identity](HOW-IT-WORKS.md#agent-identity) and [DEPLOYING.md](DEPLOYING.md#1-prepare-heretto).
+
 ## What the server enforces
 
 ### Access
-- **Read-only by default.** Writing must be enabled explicitly, and also requires an agent identity (`HERETTO_AGENT_ID`). Once enabled, writes go wherever the policy allows: with `HERETTO_ACCESS=write` and no write paths or branches, that's anywhere the account can write, so always set them. In the Claude Desktop extension, Allow changes off is read-only whatever the settings file says.
-- **Suggestions-only mode** (`HERETTO_SUGGEST_ONLY`, `suggest_only` in a policy file) refuses direct edits, whole-content replacement, uploads, new documents and folders, metadata changes, resolving suggestions, publishing and localization jobs, before anything is sent. Tracked changes and comments stay allowed. It can't be expressed with operation deny lists, because tracked and untracked edits are the same operation.
-- **Profiles only narrow.** Settings given alongside a profile can narrow it, never widen it; a contradiction stops the server.
+- **Read-only by default.** Writing must be turned on explicitly. It also needs an agent identity (`HERETTO_AGENT_ID`). Once it is on, writes go wherever the policy allows. With `HERETTO_ACCESS=write` and no write paths or branches, that is anywhere the account can write, so always set them. In the Claude Desktop extension, Allow changes off is read-only, whatever the settings file or the profile says.
+- **Suggestions-only mode** (`HERETTO_SUGGEST_ONLY`, `suggest_only` in a policy file or a profile, or Suggestions only in the extension; any one turns it on) refuses direct edits, whole-content replacement, uploads, new documents and folders, metadata changes, resolving suggestions, publishing and localization jobs, before anything is sent. Tracked changes and comments stay allowed. It can't be expressed with operation deny lists, because tracked and untracked edits are the same operation.
+- **Profiles only narrow.** Settings given with a profile can narrow it, never widen it. A setting that would widen it stops the server.
 - **The safety policy** (global ceiling, per-branch/folder scopes, operation deny and allow lists) is checked before every request. Deny and allow lists take policy operation names, such as `update_document_content`, not tool names; one operation can cover several tools (see [Operations](REFERENCE.md#operations)).
   - Writes are checked against the target's **current** location, looked up fresh each time.
   - Requests the policy didn't approve are refused at the HTTP layer as well.

@@ -1,6 +1,6 @@
 # Rolling out to a team
 
-This page is for administrators and documentation managers who give the agent to a whole team. You write one profile, build it into a Claude Desktop extension, and send the extension to your authors. Each author installs it and enters only their organization, account and token.
+This page is for administrators and documentation managers who give the agent to a whole team. You write one profile, build it into a Claude Desktop extension, and send the extension to your authors. The profile is then the setup for every author who installs it. Each author enters their organization, account and token. They cannot choose a different setup in the form.
 
 Read [SETUPS.md](SETUPS.md) first, to choose the setup that your team needs.
 
@@ -20,14 +20,16 @@ Read [SETUPS.md](SETUPS.md) first, to choose the setup that your team needs.
 2. Write a profile for the team, and test it yourself.
 3. Build a Claude Desktop extension with the profile in it.
 4. Send the extension file to your authors.
-5. Each author installs it and enters their organization, account and token.
+5. Each author installs it, and enters their organization, account and token.
 
 ## 1. Prepare Heretto
 
-- **One Heretto account for each agent.** Give each author's agent its own account, not the author's own login. Then the agent's changes are clearly the agent's, and its permissions can be small. The server cannot tell two sessions with the same account apart. See [Agent identity](HOW-IT-WORKS.md#agent-identity-sessions-and-local-files).
-- **Permissions.** Give each account only the permissions that the setup needs. Heretto's permissions are the outer limit: the profile can only narrow them.
+- **Agent accounts, never personal accounts.** Each agent works as a Heretto account of its own, never as an author's own login. See [Agent identity](HOW-IT-WORKS.md#agent-identity) for why. For a team, choose one of these models:
+  - **Recommended: one agent account for each author**, for example "Jane's agent" (`jane-agent@acme.com`). You can then see which author's agent did what. You can give each account its own permissions. Each author has their own token, so there is no shared token to replace everywhere.
+  - **If that is not practical: one shared agent account for the team**, with a different **Name recorded on changes** for each author (for example `claude-jane`). This has costs. Only the recorded name tells whose agent made a change. When the token changes, every author must update it at the same time. Failed sign-ins from every author count toward the same account lock (5 failures lock it for 30 minutes). Only one session on each computer can have work active with the account, and the server cannot tell sessions on different computers apart.
+- **Permissions.** Give each agent account a role with only the permissions that the setup needs: read only for a Researcher, and edit permission only where the setup changes content. Heretto's permissions are the outer limit: the profile can only narrow them.
 - **API tokens.** Each author creates a token for their agent's account. See [Getting your API token](../README.md#getting-your-api-token).
-- **Stored status values.** If the profile protects statuses or allows status values, find your organization's stored values. In a test setup with writing on (for example the [Sandbox author](SETUPS.md#3-sandbox-author) setup), ask the agent to start a unit of work and show the statuses. The result lists each status's stored name.
+- **Stored status values.** If the profile protects statuses or allows status values, find your organization's stored values. Use a test setup with writing on, for example the [Sandbox author](SETUPS.md#3-sandbox-author) setup. Ask the agent to start a unit of work and show the statuses. The result lists each status's stored name.
 
 ## 2. Write and test the profile
 
@@ -73,9 +75,19 @@ python desktop-extension/build.py --profile acme-reviewers.toml --name "Heretto 
 - `--profile` is your profile file. It is built into the extension, and is always selected.
 - `--name` is optional: the name that authors see in Claude Desktop. The default is "Heretto CCMS (<the profile's name>)".
 
+To roll out a built-in setup without changes, give its copy, for example `--profile examples/profiles/reviewer.toml`.
+
 The script checks the profile as the server does, then writes one file, `dist/heretto-ccms-<profile-name>-<version>.mcpb`, and prints its path. This file is the extension.
 
-The extension's form is smaller than the standard one. It never shows **Setup**, **Allow changes** or **Turn on beta features**: the profile decides these. It shows the organization, the account and the token; a field for the folders or the branch, if the profile `needs` one; and the other fields that the profile does not set (for example the agent name, the style guide, the images folder, and **Suggestions only** for a profile that allows direct edits).
+The extension's form is smaller than the standard one:
+
+- **Never shown:** **Setup**, **Setup file**, **Allow changes** and **Turn on beta features**. The profile decides these.
+- **Always shown:** **Organization**, **Account email** and **API token**.
+- **Shown if the profile needs it:** a required field for the folders (`write_paths`) or the branch (`write_branches`).
+- **Shown if the profile does not set it:** **Heretto address**, **Style guide** and **Images folder**.
+- **Shown only if the profile allows changes:** **Name recorded on changes** (unless the profile sets `agent_id`), and **Suggestions only** (unless the profile already turns it on).
+
+The **Advanced** limit fields are not shown, except a field that the profile needs. Authors narrow access in the [access picker](HOW-IT-WORKS.md#the-access-picker) instead.
 
 Without `--profile` and `--name`, the script builds the standard extension, in which each author chooses a setup.
 
@@ -90,7 +102,7 @@ Send the `.mcpb` file by the usual means for internal software, for example a sh
 ## 5. What authors do
 
 1. **Install:** double-click the `.mcpb` file, or drag it into **Settings**, then **Extensions**, in Claude Desktop. Click **Install**.
-2. **Fill in the form:** organization, account email and API token. If the profile needs folders or a branch, they also enter them.
+2. **Fill in the form:** organization, account email and API token. If the profile needs folders or a branch, they also enter them. The other fields are optional.
 3. **Enable** the extension and open a new chat.
 4. **Check:** ask "Which Heretto tools do you have, and where can you make changes?"
 
@@ -103,14 +115,14 @@ Claude Desktop installs Python and what the server needs. Authors do not need a 
 - **New server version:** build again from the new release, with the same profile.
 - **Changes take effect** when Claude Desktop starts the server again. Tell authors to quit Claude Desktop completely and open it again.
 
-Give each build a clear name or keep a list, so that you know which setup each author has. The `connection` in the agent's `begin_work` result names the profile. Thus an author can check it.
+Give each build a clear name, or keep a list, so that you know which setup each author has. An author can check the profile: the `connection` in the agent's `begin_work` result names it.
 
 ## What authors cannot change
 
 **The profile is the limit.** Other settings can only narrow it:
 
 - An author can limit the agent further, for example to one folder, in the [access picker](HOW-IT-WORKS.md#the-access-picker) or in a settings file.
-- An author cannot widen it. For example, with a reviewer profile, nothing can turn off suggestions-only mode, and a settings file cannot turn on a tool that the profile does not turn on.
+- An author cannot widen it. For example, with a reviewer profile, nothing can turn off suggestions-only mode. A settings file cannot turn on a tool that the profile does not turn on.
 - A setting that would widen the profile stops the server, with a message that names the setting. The full rules are in [How a profile combines with other settings](REFERENCE.md#how-a-profile-combines-with-other-settings).
 
 **This is a guardrail, not a security boundary.** The server runs on the author's computer, with the token. An author or an agent with shell access could run a different server. The real limit is the account's permissions in Heretto. See [SECURITY.md](SECURITY.md#trust-boundary).

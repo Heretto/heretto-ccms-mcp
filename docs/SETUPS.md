@@ -28,9 +28,9 @@ If you did not install the server yet, start with the [quick start](../README.md
 |---|---|---|---|
 | Researcher | Everything the account can read | Nothing | — |
 | Reviewer | Everything the account can read | Suggestions and comments only | Tracked changes with Review panel cards, and comments |
-| Sandbox author | Everything the account can read | One folder | Direct edits, or tracked changes when you ask |
-| Branch author | Everything the account can read | One branch; published documents protected | Direct edits, or tracked changes when you ask |
-| Trusted maintainer | Everything the account can read | Anywhere the account can; published documents protected | Direct edits, or tracked changes when you ask |
+| Sandbox author | Everything the account can read | One folder | Direct edits. Tracked changes when you ask, or when a status requires them |
+| Branch author | Everything the account can read | One branch; published documents protected | Direct edits. Tracked changes when you ask, or when a status requires them |
+| Trusted maintainer | Everything the account can read | Anywhere the account can; published documents protected | Direct edits. Tracked changes when you ask, or when a status requires them |
 
 In all setups, Heretto's permissions for the agent's account are the outer limit. The agent cannot do more than the account can do.
 
@@ -38,6 +38,7 @@ In all setups, Heretto's permissions for the agent's account are the outer limit
 
 If you set only the organization, the account and the API token, you get these defaults:
 
+- **The agent works as its own Heretto account.** Never connect it to a person's own account. Give the account only the permissions that the setup needs. Each setup below says which. See [Agent identity](HOW-IT-WORKS.md#agent-identity).
 - **The agent is read-only.** It can read everything that the account can read. It cannot change anything. The tools that change content are not in its list. This is why the agent may tell you "I can't make changes".
 - **Once writing is on, edits are direct by default.** The agent does *not* use tracked changes for every change. It makes a tracked change (a suggestion) only in these cases:
   - you ask it to, for example "propose these as tracked changes";
@@ -59,7 +60,12 @@ Each setup below shows two ways to configure it:
 - **Claude Desktop extension:** fields in the extension's settings form. Open **Settings**, then **Extensions**, then **Heretto CCMS**.
 - **Settings file:** lines in your settings file, `~/.heretto-ccms-mcp/.env` (Claude Code, or Claude Desktop without the extension). See the [quick start](../README.md#quick-start).
 
-The simplest way is a **built-in profile**: type its name in the extension's **Setup** field (and turn on **Allow changes** for a setup that makes changes), or set `HERETTO_PROFILE` in the settings file. A profile sets all the settings of a setup at once. It is a limit: other settings can only narrow it. Each setup also shows the separate settings, if you prefer to set them yourself.
+The simplest way is a **built-in profile**. A profile is a file that sets all the settings of a setup at once. To use one:
+
+- In the extension, type its name in the **Setup** field. For a setup that makes changes, also turn on **Allow changes**.
+- In the settings file, set `HERETTO_PROFILE` to its name.
+
+A profile is a limit: other settings can only narrow it. Each setup also shows the separate settings, if you prefer to set them yourself. With separate settings, you can also combine features freely (see [Mix and match](#mix-and-match)).
 
 After a change, restart your client: in Claude Code, start a new session; in Claude Desktop, quit it completely and open it again.
 
@@ -97,6 +103,8 @@ Nothing changes. The agent's account appears only as a reader.
 
 ### Configuration
 
+**The agent's Heretto account:** its own account, never a person's. Give it read permission only. Then even a wrong setting cannot change content.
+
 **Claude Desktop extension:** set **Setup** to `researcher` (or leave it blank), and leave **Allow changes** off.
 
 **Settings file:**
@@ -123,7 +131,7 @@ enable_tools = ["analyze_impact"]
 ### Moving up
 
 - To let the agent propose changes for writers to accept, use [2. Reviewer](#2-reviewer).
-- To let it see how a change spreads (which topics reuse, include or link to a document) without the profile, turn on the beta tool `analyze_impact`. It reads only. See [Mix and match](#mix-and-match).
+- Without the profile, you can still turn on the beta tool `analyze_impact`. It shows which topics reuse, include or link to a document. It reads only. See [Mix and match](#mix-and-match).
 
 ---
 
@@ -168,13 +176,15 @@ Close a topic in Heretto's editor before you ask the agent to review it. While i
 
 ### Configuration
 
+**The agent's Heretto account:** its own account, never a person's. It needs read permission, and edit permission where it reviews: suggestions and comment anchors are written into the document. Its name is on every suggestion and comment, so writers know which ones are the agent's.
+
 **Claude Desktop extension:**
 
 - **Setup:** `reviewer`
 - **Allow changes:** on
 - **Style guide:** your house style guide, if you have one in the [right format](HOW-IT-WORKS.md#style-guide).
 
-(Without a profile: **Allow changes** on, **Suggestions only** on, and **Turn on beta features** on. This also turns on `resolve_suggestion`, but suggestions-only mode refuses it.)
+(Without a profile: turn on **Allow changes**, **Suggestions only** and **Turn on beta features**. The beta switch turns on all beta tools. Suggestions-only mode still refuses `resolve_suggestion`, `publish` and `create_localization_job`.)
 
 **Settings file:**
 
@@ -236,7 +246,7 @@ People who want to try the agent's editing safely, or draft new content away fro
 
 ### What the agent can do
 
-- Everything in **one folder** (or a few folders that you choose): create topics, maps and folders, edit directly or with tracked changes, set metadata, and comment.
+- Change content in **one folder**, or in a few folders that you choose. It can create topics, maps and folders, edit directly or with tracked changes, set metadata, and comment.
 - Read everything else that the account can read.
 
 ### What the agent can't do
@@ -254,7 +264,13 @@ People who want to try the agent's editing safely, or draft new content away fro
 
 ### Configuration
 
-First, create the folder in Heretto and give the agent's account permission to edit there. Then find the folder's path: ask the agent "Find the folder named agent-sandbox (search with search_type FOLDERS_ONLY) and tell me its repository path." The path looks like `master/docs/documents/agent-sandbox`.
+**The agent's Heretto account:** its own account, never a person's. Give it read permission, and edit permission only in the sandbox folder.
+
+First, create the folder in Heretto. Give the agent's account permission to edit there. Then ask the agent for the folder's path:
+
+> Find the folder named agent-sandbox (search with search_type FOLDERS_ONLY) and tell me its repository path.
+
+The path looks like `master/docs/documents/agent-sandbox`.
 
 **Claude Desktop extension:**
 
@@ -321,13 +337,13 @@ Teams that use working branches, and want the agent to do a ticket from start to
 - "DOC-1432: update the docs for the new export feature on the `export-2026` branch. Update the affected tasks, add a concept topic, add it to the user guide map, and add screenshots."
 - "Rename *Workspace* to *Project* in the admin guide on the release branch."
 
-(We ran a real trial like the first example: the agent updated one feature's documentation on a working branch, and a writer reviewed it before the merge.)
+(A real trial was like the first example. The agent updated one feature's documentation on a working branch. A writer reviewed it before the merge.)
 
 ### What the agent can do
 
 - Change content anywhere on **one branch**: edit, create documents and folders, set metadata, comment.
 - Read everything else, including the production branch, to compare.
-- Publish or start translation jobs only if you also turn those on (see [Mix and match](#mix-and-match)).
+- It cannot publish or start translation jobs. The `branch` profile does not turn on those tools, and other settings cannot add them. To allow them, use the settings without a profile, or write [your own profile](#your-own-setup-profiles).
 
 ### What the agent can't do
 
@@ -340,9 +356,11 @@ Teams that use working branches, and want the agent to do a ticket from start to
 - **Direct edits** on the branch, each with a commit that has the agent's reason, the ticket and the branch.
 - **Tracked changes with Review panel cards**, if you ask for them. Many teams want direct edits for new content and tracked changes for existing content. Say so in your request, for example: "Create new topics directly. Make changes to existing topics as tracked changes." The agent then sets `track_changes` on edits to existing topics. (Settings cannot require this for existing content only. Suggestions-only mode would also stop the agent from creating topics.)
 - **Skipped documents**: if a writer has a topic open in Heretto's editor, the agent skips it and lists it in the report.
-- **A work report** in the chat: every commit, every changed document, the skipped documents, validation problems, open suggestions and comments, and, if `analyze_impact` is on, what else uses the changed content.
+- **A work report** in the chat. It lists every commit, every changed document, the skipped documents, validation problems, and open suggestions and comments. If `analyze_impact` is on, it also lists what else uses the changed content.
 
 ### Configuration
+
+**The agent's Heretto account:** its own account, never a person's. Give it read permission, and edit permission only on the working branch, if your Heretto roles allow that.
 
 First, create the working branch in Heretto.
 
@@ -369,7 +387,7 @@ HERETTO_AGENT_ID=claude-doc-1432
 HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,resolve_suggestion,add_comment,reply_to_comment,set_comment_status,card_suggestions,suspend_work,analyze_impact
 ```
 
-To limit the agent to one folder on the branch instead, use `HERETTO_WRITE_PATHS=export-2026/docs/documents/export` in place of `HERETTO_WRITE_BRANCHES`.
+Without a profile, you can limit the agent to one folder on the branch. Use `HERETTO_WRITE_PATHS=export-2026/docs/documents/export` in place of `HERETTO_WRITE_BRANCHES`. With the profile, narrow to a folder in the [access picker](HOW-IT-WORKS.md#the-access-picker).
 
 The built-in profile ([`examples/profiles/branch.toml`](../examples/profiles/branch.toml)). `needs` means that you must give the branch in `HERETTO_WRITE_BRANCHES`:
 
@@ -443,6 +461,8 @@ Documentation managers and experienced teams with large, repeated maintenance wo
 
 ### Configuration
 
+**The agent's Heretto account:** its own account, never a person's. Give it read and edit permission where it maintains content. If it publishes or starts translation jobs, it also needs those permissions in Heretto.
+
 **Claude Desktop extension:**
 
 - **Setup:** `maintainer`. **Allow changes:** on.
@@ -509,7 +529,7 @@ See [`examples/policy.toml`](../examples/policy.toml) and [Policy file](REFERENC
 
 ## Mix and match
 
-These switches are independent. You can add them to any setup that allows changes:
+You can add these features to any setup that allows changes:
 
 | Switch | Setting | Extension form |
 |---|---|---|
@@ -523,7 +543,9 @@ These switches are independent. You can add them to any setup that allows change
 | Waiting for locks | `HERETTO_WHEN_LOCKED=wait` | Settings file only |
 | Read limits | `HERETTO_READ_PATHS`, `HERETTO_READ_BRANCHES` | Settings file only |
 
-The style guide, the read-only tools and impact analysis are also useful in the Researcher setup.
+The style guide and impact analysis are also useful in the Researcher setup.
+
+**With a profile, you can add only what narrows it.** You can add suggestions-only mode, protected statuses, read limits, a style guide, an images folder and lock waiting. You cannot turn on a beta tool that the profile does not turn on: the server does not start. For example, the `branch` profile cannot get publishing. Without a profile, or with your own profile, you can combine everything.
 
 Every setting is in [REFERENCE.md](REFERENCE.md#all-settings).
 

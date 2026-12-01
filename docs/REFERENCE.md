@@ -61,7 +61,7 @@ In the settings file, each line is `NAME=value`, with no spaces around `=` and n
 | `HERETTO_WRITE_PATHS` | `[[scope]]` with `path` and `access = "write"` | Advanced: hard limit on changes | None | Folders where the agent may change content. **If you set `HERETTO_ACCESS=write` and no write paths or write branches, the agent can change content anywhere the account can** |
 | `HERETTO_WRITE_BRANCHES` | `[[scope]]` with `branch` and `access = "write"` | Advanced: branches Claude may change | None | Branches where the agent may change content |
 | `HERETTO_READ_PATHS`, `HERETTO_READ_BRANCHES` | `[[scope]]` with `access = "read"`, and `default_access = "none"` | — | None: the agent can read everything the account can read | If set, the agent can read only these places (and the write paths and branches). With `HERETTO_ACCESS=write`, you must then also set a write path or write branch |
-| `HERETTO_SUGGEST_ONLY` | `suggest_only` (top level) | Suggestions only | `false` | Suggestions-only mode: the agent can propose changes and comment, but cannot change content directly. See [Suggestions-only mode](HOW-IT-WORKS.md#suggestions-only-mode). You can use this variable together with a policy file: if either one turns the mode on, it is on |
+| `HERETTO_SUGGEST_ONLY` | `suggest_only` (top level) | Suggestions only | `false` | Suggestions-only mode: the agent can propose changes and comment, but cannot change content directly. See [Suggestions-only mode](HOW-IT-WORKS.md#suggestions-only-mode). You can use this variable together with a policy file or a profile: if either one turns the mode on, it is on |
 | `HERETTO_PROTECT_STATUS` | `[protect]` `status = [...]` | — | None | The agent cannot change documents that have one of these status values, for example `approved,published`. Use the stored values |
 | `HERETTO_DENY_OPERATIONS` | `[operations]` `deny = [...]` | — | None | [Operations](#operations) that are not allowed anywhere |
 | `HERETTO_WHEN_LOCKED` | `[locking]` `when_locked` | — | `skip` | What a write does when another person holds an exclusive lock: `skip`, `ask` or `wait` |
@@ -93,8 +93,8 @@ The extension's settings form sets some of the settings above:
 | Organization, Heretto address, Account email, API token | `HERETTO_ORG`, `HERETTO_BASE_URL`, `HERETTO_ACCOUNT`, `HERETTO_API_TOKEN`. Claude Desktop keeps the token encrypted. It is not in a file |
 | Setup | `HERETTO_PROFILE`: a built-in profile name, or the full path of a profile file |
 | Setup file | `HERETTO_PROFILE`: a profile file that you choose. Use Setup or Setup file, not both |
-| Allow changes | On: Claude may make changes (`HERETTO_ACCESS=write`, or as the settings file's policy file allows). Off: read-only, whatever the settings file says |
-| Suggestions only | `HERETTO_SUGGEST_ONLY=true`. It has an effect only when Allow changes is on |
+| Allow changes | On: Claude may make changes as the profile allows, or without a profile as the settings file's policy file allows, or else with `HERETTO_ACCESS=write`. Off: read-only, whatever the settings file or the profile says |
+| Suggestions only | On: `HERETTO_SUGGEST_ONLY=true`. Off: the settings file or the profile decides. It has an effect only when Allow changes is on |
 | Advanced: hard limit on changes | `HERETTO_WRITE_PATHS`. Most people leave it blank and choose folders in the [access picker](HOW-IT-WORKS.md#the-access-picker) |
 | Advanced: branches Claude may change | `HERETTO_WRITE_BRANCHES`. Leave it blank unless your setup needs a branch (the `branch` profile does) |
 | Name recorded on changes | `HERETTO_AGENT_ID` (default `claude-desktop`) |
@@ -104,7 +104,7 @@ The extension's settings form sets some of the settings above:
 
 Blank fields are ignored.
 
-**The extension also reads the settings file** `~/.heretto-ccms-mcp/.env`, if it exists. Use it for settings that the form does not have, such as `HERETTO_PUBLISH_SCENARIOS`, `HERETTO_PROTECT_STATUS`, `HERETTO_WRITE_BRANCHES` or `HERETTO_POLICY_FILE`. The form wins over the file:
+**The extension also reads the settings file** `~/.heretto-ccms-mcp/.env`, if it exists. Use it for settings that the form does not have, such as `HERETTO_PUBLISH_SCENARIOS`, `HERETTO_PROTECT_STATUS`, `HERETTO_READ_PATHS` or `HERETTO_POLICY_FILE`. The form wins over the file:
 
 - **Allow changes off is read-only**, whatever the settings file says.
 - **Allow changes on** lets Claude make changes as the settings file allows: by its policy file, if it names one, or else by its simple settings (with `HERETTO_ACCESS` taken as `write`). **With nothing in the file and a blank hard limit, Claude can change content anywhere the account can**, until you narrow it in the access picker.
