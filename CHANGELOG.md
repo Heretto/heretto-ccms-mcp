@@ -1,0 +1,74 @@
+# Changelog
+
+## 1.0.0 (2026-12)
+
+The first release: an MCP server that lets AI agents (Claude Code, Claude
+Desktop, and other MCP clients) research and change content in Heretto CCMS,
+within limits an administrator sets, with every change attributed, reviewed
+and recorded.
+
+### Install
+- **Claude Desktop:** the extension (`heretto-ccms-1.0.0.mcpb`), with a
+  settings form. Claude Desktop installs Python and the dependencies.
+- **Claude Code and other clients:** install the package and register the
+  server (see [docs/TESTING.md](docs/TESTING.md) and the README).
+- The API token can be kept in the system keychain (macOS Keychain, Windows
+  Credential Manager, Linux Secret Service) instead of a settings file.
+
+### Reading and research
+- Search one branch or folder by keywords, metadata and dates; read
+  documents by element handle, as an outline, or by XPath or text.
+- Trace reuse and impact: dependencies, inbound links, `analyze_impact`
+  (beta), and a "used by" note in every edit to shared content.
+- Review panel comments and suggestions (as threads, with replies), Heretto's
+  quality and insights reports, localization status and jobs, templates, and
+  the organization's statuses and content types.
+
+### Changing content
+- **Units of work** (`begin_work` … `finish_work`) on a named branch: every
+  write is attributed to the work, committed with its reason, and listed in a
+  report for the reviewer. Work can be paused and resumed (beta).
+- **Atomic edits** (`edit_document`): insert, replace, move or remove
+  elements, text and attributes by handle, confined to declared targets,
+  directly or as tracked changes. Attribute changes can be proposed as an
+  element replacement that reviewers can resolve in Heretto's editor.
+- **Review, as in Heretto's editor:** suggestions get Review panel cards;
+  agents comment, reply on suggestions, and resolve, reopen or archive
+  comments; accepting or rejecting a suggestion closes its card.
+- New documents (from content or from the organization's templates),
+  metadata, folders, and files: images, PDFs and video keep their real type.
+- Publishing with allowed scenarios (beta), with the build's error lines when
+  a job fails.
+
+### Safety
+- A safety policy: read and write scopes by path and branch, operations
+  allowed or denied, protected statuses, and allowed metadata values. Tools
+  can be switched off, and beta tools are off by default.
+- Heretto's own rules are followed: each status's editing mode (for example,
+  In Review allows only suggestions), configured statuses only.
+- Locks are respected (skip, ask or wait), review markup and others' changes
+  can't be dropped, malformed XML and missing DOCTYPEs are refused, and every
+  write is read back (validation and broken links).
+- The agent's connection (account, settings, where it may write) is shown at
+  the start of work and in every refusal. After a refused sign-in, no further
+  request is sent, so a stale token can't lock the account.
+- See [docs/SECURITY.md](docs/SECURITY.md) for the threat model and the known
+  limits.
+
+### Claude Code plugin (`dita-plugin/`)
+DITA authoring and review skills, a reviewer agent, validation of new DITA
+before it's written, and a review gate before work can finish. Works with the
+plugin's own server or one you connect.
+
+### Examples
+- `examples/infodev-task/`: a kit for having an agent do one documentation
+  ticket with its own settings and a headless browser, built from two real
+  trials. **For supervised use:** the browser acts outside the server's
+  guardrails (see its README).
+- `examples/policy.toml`, `examples/style-guide.md`.
+
+### Known limits
+- Heretto's editor doesn't create Review panel cards for suggestions written
+  through the API; the server creates them itself.
+- Identical file bytes keep the type Heretto first stored them with.
+- See docs/SECURITY.md and the README for the full list.

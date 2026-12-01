@@ -27,7 +27,7 @@ Every change Claude makes is a commit in the document's history, with Claude's r
 ## What you need
 
 - **A computer running macOS, Windows or Linux.**
-- **Python 3.11 or later.** See [Check Python](#check-python).
+- **Python 3.11 or later**, unless you use the Claude Desktop extension. See [Check Python](#check-python).
 - **Claude Code or Claude Desktop.** Claude Desktop runs on macOS and Windows. Claude Code runs on all three.
 - **A Heretto agent account and API token.** This is a separate Heretto account for Claude, not your own login, so its changes are clearly Claude's and its permissions can be kept small. Ask your Heretto administrator to create the account and to give it permission to read the content you'll test with and edit your sandbox folder. To create its API token, sign in to Heretto as that account and open `https://<organization>.heretto.com/tools/token-management/tokens.xql`: name the token (for example "Claude testing"), click **create token**, and copy it. Use one token everywhere you set up this account, and when you replace it, update every place before using any of them: 5 failed sign-ins lock the account for 30 minutes.
 - **Your organization name.** It's the first part of your Heretto web address: `acme` in `acme.heretto.com`.
@@ -50,9 +50,29 @@ If Python is missing or older:
 - **Windows:** install the latest Python from [python.org](https://www.python.org/downloads/). Keep the option to install the `py` launcher.
 - **Linux:** install `python3` (3.11 or later) and its `venv` module with your package manager.
 
+## Claude Desktop: install the extension (recommended)
+
+If you use Claude Desktop (macOS or Windows), install the extension and skip Steps 1 to 4. You don't need Python: Claude Desktop installs what the server needs.
+
+1. **Download** `heretto-ccms-1.0.0.mcpb` from the release page of the GitHub repository.
+2. **Install it:** double-click the file, or in Claude Desktop go to **Settings**, then **Extensions**, and drag the file in. Click **Install**.
+3. **Fill in the settings form:**
+   - **Organization**, **Account email** and **API token**: the agent account from [What you need](#what-you-need).
+   - **Heretto address**: leave blank unless your address isn't `https://<organization>.heretto.com`.
+   - **Allow changes**: leave off for now. Claude can then only read.
+   - **Turn on beta features**: on, for the review tools and comments.
+   - **Name recorded on changes**: for example `claude-yourname`.
+   - Leave **Advanced: hard limit on changes** blank.
+4. **Enable** the extension, then open a new chat.
+5. Do [Step 2](#step-2-set-up-a-sandbox-folder-in-heretto) and [Step 5](#step-5-check-it-works-and-find-your-sandbox-path).
+6. **To let Claude write in your sandbox:** turn on **Allow changes** in the extension's settings, then ask Claude in a chat to "limit where you can work". A panel opens: choose your sandbox folder. Claude can then change content only there.
+7. Continue with [Step 7](#step-7-three-first-tasks).
+
+To change a setting later, open **Settings**, then **Extensions**, then **Heretto CCMS**. To update, install the new `.mcpb` file over the old one.
+
 ## Step 1: Install the server
 
-You install the server once, into its own folder.
+This step and Steps 3, 4 and 6 are for Claude Code, or for Claude Desktop without the extension. You install the server once, into its own folder.
 
 ### macOS and Linux
 
