@@ -88,6 +88,8 @@ Values in lists are separated by commas.
 
 The extension's settings form sets some of the settings above:
 
+<img src="images/claude-desktop-more-settings.png" alt="The lower part of the Claude Desktop extension's form: Name recorded on changes, Turn on beta features, Style guide and Images folder" width="460">
+
 | Field | What it sets |
 |---|---|
 | Organization, Heretto address, Account email, API token | `HERETTO_ORG`, `HERETTO_BASE_URL`, `HERETTO_ACCOUNT`, `HERETTO_API_TOKEN`. Claude Desktop keeps the token encrypted. It is not in a file |

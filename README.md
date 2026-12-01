@@ -49,6 +49,8 @@ This is the easiest way. You do not need Python or a terminal.
 1. **Download** `heretto-ccms-1.0.0.mcpb` from the [releases page](https://github.com/Heretto/heretto-ccms-mcp/releases). (Your administrator may give you a different file, made for your team. See [DEPLOYING.md](docs/DEPLOYING.md).)
 2. **Install it:** double-click the file, or open **Settings**, then **Extensions**, in Claude Desktop, and drag the file in. Click **Install**.
 3. **Fill in the form:** **Organization**, **Account email** and **API token**. Leave **Heretto address** blank, unless your address is not `https://<organization>.heretto.com`. Leave **Setup** blank and **Allow changes** off for now.
+
+   <img src="docs/images/claude-desktop-settings-form.png" alt="The Heretto CCMS extension's settings form in Claude Desktop, with the organization, Heretto address, the agent's account email and a hidden API token filled in" width="420">
 4. **Enable** the extension, then open a new chat.
 
 To change a setting later, open **Settings**, then **Extensions**, then **Heretto CCMS**.
@@ -166,6 +168,8 @@ If it has no Heretto tools, see [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 ## What you get by default
 
 By default, **the agent can only read.** It can read everything that its account can read, and it changes nothing. If the agent says "I can't make changes", this is why.
+
+<img src="docs/images/claude-desktop-allow-changes.png" alt="The Allow changes and Suggestions only switches in the Claude Desktop extension's form, both off" width="480">
 
 When you turn changes on, know these defaults:
 

@@ -65,6 +65,8 @@ The simplest way is a **built-in profile**. A profile is a file that sets all th
 - In the extension, type its name in the **Setup** field, for example `reviewer`. Case does not matter. For a setup that makes changes, also turn on **Allow changes**. (The field is a text field because Claude Desktop extension forms cannot have dropdown lists. This is a Claude Desktop limit, not a limit of this server.)
 - In the settings file, set `HERETTO_PROFILE` to its name.
 
+<img src="images/claude-desktop-setup-field.png" alt="The Setup field in the Claude Desktop extension's form, with researcher typed in" width="480">
+
 A profile is a limit: other settings can only narrow it. Each setup also shows the separate settings, if you prefer to set them yourself. With separate settings, you can also combine features freely (see [Mix and match](#mix-and-match)).
 
 After a change, restart your client: in Claude Code, start a new session; in Claude Desktop, quit it completely and open it again.
@@ -370,6 +372,8 @@ First, create the working branch in Heretto.
 - **Setup:** `branch`. **Allow changes:** on.
 - **Advanced: branches Claude may change:** the branch, for example `export-2026`. The profile needs it: without it, the server does not start.
 
+  <img src="images/claude-desktop-branches-field.png" alt="The Advanced: branches Claude may change field in the Claude Desktop extension's form, with branch names separated by commas" width="480">
+
 **Settings file:**
 
 ```env
@@ -597,6 +601,8 @@ enable_tools = [
 ### Share it
 
 - **A few people:** send them the file. Each person saves it in `~/.heretto-ccms-mcp/profiles/` and sets `HERETTO_PROFILE` to its name, or chooses the file in the extension's **Setup file** field.
+
+  <img src="images/claude-desktop-setup-file.png" alt="The Setup file field in the Claude Desktop extension's form, with a profile file chosen" width="480">
 - **A whole team:** build the profile into a Claude Desktop extension for your team. Then authors enter only their organization, account and token. See [DEPLOYING.md](DEPLOYING.md).
 
 **Other settings can only narrow a profile.** A person can limit a profile further, for example to one folder. They cannot widen it: for example, they cannot turn a reviewer profile into direct editing from the extension form. A setting that contradicts the profile stops the server, with a message. See [Profiles](REFERENCE.md#profiles).
