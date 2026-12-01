@@ -1985,7 +1985,7 @@ class WorkManager:
         reason = _require_reason(reason)
         if not isinstance(text, str) or not text.strip():
             raise ContentError("The reply must not be empty")
-        await self._check_editing_rule(document_id, "comment")
+        await self._document(document_id, "comment")
         result: dict = {"status": "done"}
         records = await self.client.get_comments(document_id)
         if not any(r["id"] == comment_id for r in records):
@@ -2101,7 +2101,7 @@ class WorkManager:
             raise ContentError(
                 f"Unknown status {status!r}: use one of {', '.join(STATUS_CHOICES)}"
             )
-        await self._check_editing_rule(document_id, "comment")
+        await self._document(document_id, "comment")
         record = await self.client.get_comment(
             document_id, comment_id, "set_comment_status"
         )
@@ -2792,12 +2792,6 @@ class WorkManager:
             f"{where} has {shown}, which in Heretto allows {allowed}, so this "
             f"isn't allowed." + (f" {hint}." if hint else "")
         )
-
-    async def _check_editing_rule(self, document_id: str, action: str) -> None:
-        """The editing rule alone, for writes that aren't to the content."""
-        info = await self.client.get_document_info(document_id)
-        path = (info.get("xmldb-uri") or {}).get("_text")
-        await self._editing_rule(path or document_id, _flat_metadata(info), action)
 
     # Locks
 

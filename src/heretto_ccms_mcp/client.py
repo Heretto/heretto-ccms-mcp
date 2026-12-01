@@ -1346,11 +1346,13 @@ class HerettoCCMSClient:
 
         The server follows these rules whatever the agent's policy, so they're
         read like the policy's own lookups, not as an agent operation. An
-        endpoint that answers 4xx (an older or restricted account) or with
-        something unreadable leaves the configuration unavailable, and the
-        rules that need it are skipped. A refused sign-in (401) stops
-        everything, as for any request; other failures (no connection, 5xx)
-        are raised and nothing is cached, so the next use tries again.
+        endpoint that answers 403 or 404 (a restricted account or an older
+        instance) leaves the configuration unavailable, and the rules that need
+        it are skipped. A refused sign-in (401) stops everything, as for any
+        request. Other failures (no connection, 5xx, other 4xx such as 429 or
+        408, an answer that isn't JSON) are raised and nothing is cached, so
+        the write that needed the configuration is refused and the next use
+        tries again.
         """
         if self._org_config is not None and not refresh:
             return self._org_config
@@ -1361,7 +1363,7 @@ class HerettoCCMSClient:
                 self._store_url("config", name),
                 headers={**self.headers, "Accept": "application/json"},
             )
-            if 400 <= response.status_code < 500:
+            if response.status_code in (403, 404):
                 self._org_config = OrgConfig(
                     unavailable=(
                         f"Heretto's {name} answered HTTP {response.status_code}"
@@ -1372,7 +1374,9 @@ class HerettoCCMSClient:
             try:
                 loaded.append(response.json())
             except ValueError:
-                loaded.append(None)
+                raise ContentError(
+                    f"Heretto's {name} answered with something that isn't JSON"
+                ) from None
         try:
             statuses, types = parse_editor_config(loaded[0])
             templates = parse_create_files_config(loaded[1])

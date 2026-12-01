@@ -2,6 +2,7 @@
 
 import base64
 import json
+from urllib.parse import urlparse
 from xml.etree import ElementTree as ET
 
 import httpx
@@ -1604,20 +1605,36 @@ async def test_refusal_by_status_through_the_tools(tools, fake):
 # session with the wrong settings only showed up as a puzzling refusal).
 
 
-async def test_begin_and_current_work_name_the_connection(tools, settings):
+async def test_begin_and_current_work_name_the_connection(tools, settings, monkeypatch):
+    monkeypatch.setattr(server_module, "settings_source", lambda: SETTINGS_PATH)
     started = await tools("begin_work", title="t", intent="i")
     connection = started["connection"]
     assert connection["account"] == settings.heretto_account
     assert connection["instance"] == settings.base_url
-    assert connection["settings"]  # a file path, or "environment variables only"
+    assert connection["settings"] == SETTINGS_PATH  # the full block, in full
     assert connection["changes"] == "anywhere the account can"
     assert (await tools("current_work"))["connection"] == connection
     assert "api_token" not in json.dumps(connection).lower()
 
 
-async def test_policy_refusals_name_the_connection(tools, fake, settings):
+SETTINGS_PATH = "/Users/someone/.heretto-ccms-mcp/.env"
+
+
+def assert_minimal_connection(message, settings):
+    """Security scan 2026-11-30 B8: refusals name the account, where changes
+    are allowed and the settings file's name, but not the instance or the
+    file's full path (which names the user's home folder)."""
+    assert f"Connected as {settings.heretto_account}" in message
+    assert "settings from .env;" in message
+    assert SETTINGS_PATH not in message and "/Users/someone" not in message
+    assert settings.base_url not in message
+    assert urlparse(settings.base_url).hostname not in message
+
+
+async def test_policy_refusals_name_the_connection(tools, fake, settings, monkeypatch):
     from heretto_ccms_mcp.policy import Scope
 
+    monkeypatch.setattr(server_module, "settings_source", lambda: SETTINGS_PATH)
     folder = fake.add_folder()
     doc = fake.add_doc(folder, "a.txt", content=b"x", mime_type="text/plain")
     await tools("begin_work", title="t", intent="i")
@@ -1630,13 +1647,16 @@ async def test_policy_refusals_name_the_connection(tools, fake, settings):
         "update_document_content", document_id=doc, content="y", reason="r"
     )
     message = refused["error"]
-    assert f"Connected as {settings.heretto_account}" in message
+    assert_minimal_connection(message, settings)
     assert "changes allowed only in dev/docs/documents/elsewhere" in message
 
 
-async def test_a_branch_refusal_names_the_connection(tools, fake, settings):
+async def test_a_branch_refusal_names_the_connection(
+    tools, fake, settings, monkeypatch
+):
     from heretto_ccms_mcp.policy import Scope
 
+    monkeypatch.setattr(server_module, "settings_source", lambda: SETTINGS_PATH)
     fake.add_folder()
     fake.extra_branches = ["other"]
     server_module.client.policy = Policy(
@@ -1647,7 +1667,7 @@ async def test_a_branch_refusal_names_the_connection(tools, fake, settings):
     server_module.manager.identity = server_module._identity
     refused = await tools("begin_work", title="t", intent="i", branch="other")
     assert "can't change content in branch 'other'" in refused["error"]
-    assert f"Connected as {settings.heretto_account}" in refused["error"]
+    assert_minimal_connection(refused["error"], settings)
     assert "changes allowed only in dev" in refused["error"]
 
 

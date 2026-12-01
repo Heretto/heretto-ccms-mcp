@@ -392,6 +392,35 @@ async def test_server_error_refuses_the_write_and_is_retried(manager, fake, doc_
         await run("edit_untracked", manager, fake, doc)
 
 
+@pytest.mark.parametrize("answer", [408, 429, 400, "html"])
+async def test_transient_failures_are_not_cached_as_unavailable(
+    manager, fake, doc_with, monkeypatch, answer
+):
+    """Security scan 2026-11-30 B4: a 429, 408 or a 200 that isn't JSON (a
+    proxy or maintenance page) skipped the per-status rules for the whole unit
+    of work. Only 403 and 404 mean the account can't have the configuration;
+    anything else refuses the write and is tried again next time."""
+    doc = doc_with("in_review")
+    real = fake._config
+    if answer == "html":
+        monkeypatch.setattr(
+            fake, "_config", lambda rest: httpx.Response(200, text="<html>Down</html>")
+        )
+    else:
+        fake.config_status = answer
+    work = await begin(manager)
+    assert "couldn't be loaded just now" in work["configuration"]
+    with pytest.raises((httpx.HTTPStatusError, ContentError)):
+        await run("edit_untracked", manager, fake, doc)
+    with pytest.raises((httpx.HTTPStatusError, ContentError)):
+        await manager.update_metadata(doc, {"status": "draft"}, reason="r")
+    assert fake.writes() == []
+    monkeypatch.setattr(fake, "_config", real)
+    fake.config_status = 200
+    with pytest.raises(PolicyDenied, match="In Review"):
+        await run("edit_untracked", manager, fake, doc)
+
+
 async def test_refused_sign_in_stops_everything(manager, fake, doc_with):
     doc = doc_with("in_review")
     fake.config_status = 401

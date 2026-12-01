@@ -1047,6 +1047,32 @@ async def test_archiving_needs_both_permissions_before_anything_changes(
         assert fake.docs[janes].content == commented_by(JANE)
 
 
+async def test_a_protected_document_takes_no_comment_writes(make_manager, fake, janes):
+    """Security scan 2026-11-30 B3: replies, resolve and reopen were let
+    through on a protected document, while add_comment and archiving were
+    refused. A protected document's Review panel takes no writes at all."""
+    manager = make_manager(protect={"status": ["published"]})
+    await begin(manager)
+    fake.docs[janes].meta["status"] = "published"
+    before = len(store_writes(fake))
+    writes = [
+        lambda: manager.add_comment(janes, "three seconds", "Which?", "Question"),
+        lambda: manager.reply_to_comment(janes, COMMENT, "Five.", "Answer"),
+        lambda: manager.set_comment_status(janes, COMMENT, "resolved", "Done"),
+        lambda: manager.set_comment_status(janes, COMMENT, "archived", "Filed"),
+    ]
+    for write in writes:
+        with pytest.raises(PolicyDenied, match="protected"):
+            await write()
+    fake.comments[janes][0]["history"].append("resolved")
+    with pytest.raises(PolicyDenied, match="protected"):
+        await manager.set_comment_status(janes, COMMENT, "open", "Again")
+    assert len(store_writes(fake)) == before
+    record = await _record(manager, janes)
+    assert record["replies"] == [] and record["status"] == "resolved"
+    assert fake.docs[janes].content == commented_by(JANE)
+
+
 async def test_archiving_is_audited_with_its_content_side(manager, state, janes):
     work = await begin(manager)
     await manager.set_comment_status(janes, COMMENT, "archived", "Filed away")

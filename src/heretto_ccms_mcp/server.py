@@ -2188,10 +2188,13 @@ def connection() -> dict:
 
 
 def _identity() -> str:
+    """The connection, minimally, for refusals: the account, where changes are
+    allowed and the settings file's name, without the instance address or the
+    file's full path (begin_work and current_work give those)."""
     c = connection()
     return (
-        f"(Connected as {c['account']} on {c['instance']}, settings from "
-        f"{c['settings']}; changes allowed {c['changes']}. If that's not the "
+        f"(Connected as {c['account']}, settings from {Path(c['settings']).name}; "
+        f"changes allowed {c['changes']}. If that's not the "
         "setup this task expects, tell the user: the session may have the wrong "
         "settings.)"
     )
