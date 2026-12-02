@@ -17,7 +17,7 @@ from xml.sax.saxutils import escape
 
 import httpx
 
-from . import __version__
+from . import __version__, refusals
 from .backoff import REPEATABLE, AsyncBackoffClient
 from .comments import (
     ARCHIVED,
@@ -63,6 +63,14 @@ UPLOAD_BUSY_WAIT = 1.0
 
 class CredentialsRefused(RuntimeError):
     """Heretto refused the account's credentials; nothing more is sent."""
+
+
+RECENTLY_REFUSED = (
+    "Heretto refused this account's API token less than 40 minutes ago, so it "
+    "isn't sent again: Heretto locks an account for 30 minutes after 5 failed "
+    "sign-ins. Enter a new token in the settings (in Claude Desktop: Settings, "
+    "Extensions, Heretto CCMS), or wait 40 minutes, then restart."
+)
 
 
 class TooLarge(ValueError):
@@ -477,6 +485,14 @@ class HerettoCCMSClient:
         response.raise_for_status()
         return response
 
+    def _sign_in(self) -> str:
+        """This client's address, account and token, as refusals keys them."""
+        return refusals.key(
+            self.settings.base_url,
+            self.settings.heretto_account,
+            self.settings.api_token,
+        )
+
     async def _send(
         self, method: str, url: str, max_bytes: Optional[int] = None, **kwargs
     ) -> httpx.Response:
@@ -491,6 +507,10 @@ class HerettoCCMSClient:
         """
         if self._credentials_refused:
             raise CredentialsRefused(CREDENTIALS_REFUSED)
+        if refusals.refused(self.settings.heretto_state_dir, self._sign_in()):
+            # Refused recently, maybe by another process: don't count again.
+            self._credentials_refused = True
+            raise CredentialsRefused(RECENTLY_REFUSED)
         if max_bytes is None:
             response = await self._http.request(method, url, auth=self.auth, **kwargs)
         else:
@@ -520,6 +540,7 @@ class HerettoCCMSClient:
             )
         if response.status_code == 401:
             self._credentials_refused = True
+            refusals.record(self.settings.heretto_state_dir, self._sign_in())
             raise CredentialsRefused(CREDENTIALS_REFUSED)
         return response
 

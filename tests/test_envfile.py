@@ -65,3 +65,81 @@ def test_never_writes_through_a_planted_symlink(tmp_path):
     envfile.update(path, {"HERETTO_ORG": "acme"})
     assert target.read_text() == "keep"
     assert envfile.read(path) == {"HERETTO_ORG": "acme"}
+
+
+# What the server reads must be what was written (security review, M1)
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["bot HERETTO_ACCESS=write", "a\x0bb", "a\x85b", "a\x1cb", "a b", "a\tb"],
+)
+def test_line_separators_and_control_characters_are_refused(tmp_path, value):
+    path = tmp_path / ".env"
+    with pytest.raises(ValueError, match="control characters"):
+        envfile.update(path, {"HERETTO_AGENT_ID": value})
+    assert not path.exists()
+
+
+def test_only_real_line_breaks_split_lines(tmp_path):
+    path = tmp_path / ".env"
+    path.write_text("# a note\nHERETTO_ORG=acme\r\nHERETTO_ACCOUNT=bot@acme.com\r")
+    envfile.update(path, {"HERETTO_AGENT_ID": "bot"})
+    assert envfile.read(path) == {
+        "HERETTO_ORG": "acme",
+        "HERETTO_ACCOUNT": "bot@acme.com",
+        "HERETTO_AGENT_ID": "bot",
+    }
+    assert "# a note" in path.read_text()
+
+
+@pytest.mark.parametrize(
+    "value,written",
+    [
+        ("dev/docs:suggest+create,staging", "dev/docs:suggest+create,staging"),
+        ("/My Docs/guide.md #1", "'/My Docs/guide.md #1'"),
+        ("a\\nb", "'a\\nb'"),  # no escapes inside single quotes
+        ('say "hi"', "'say \"hi\"'"),
+    ],
+)
+def test_values_read_back_exactly_as_the_server_reads_them(tmp_path, value, written):
+    from dotenv import dotenv_values
+
+    path = tmp_path / ".env"
+    envfile.update(path, {"HERETTO_STYLE_GUIDE": value})
+    assert path.read_text() == f"HERETTO_STYLE_GUIDE={written}\n"
+    assert dotenv_values(path)["HERETTO_STYLE_GUIDE"] == value
+    assert envfile.read(path)["HERETTO_STYLE_GUIDE"] == value
+
+
+def test_an_apostrophe_with_special_characters_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="apostrophe"):
+        envfile.update(tmp_path / ".env", {"HERETTO_STYLE_GUIDE": "/Sam's docs/g.md"})
+
+
+@pytest.mark.parametrize("value", ["${HERETTO_ORG}", "a $b", "$HOME/x"])
+def test_a_dollar_sign_is_refused(tmp_path, value):
+    # The server's reader expands ${...}, even inside quotes.
+    with pytest.raises(ValueError, match="dollar"):
+        envfile.update(tmp_path / ".env", {"HERETTO_STYLE_GUIDE": value})
+
+
+def test_names_match_whatever_their_case(tmp_path):
+    path = tmp_path / ".env"
+    path.write_text("heretto_write_paths=dev/a\nHERETTO_Write_Paths=dev/b\n# x\n")
+    envfile.update(path, {"HERETTO_WRITE_PATHS": None})
+    assert path.read_text() == "# x\n"
+    path.write_text("heretto_org=old\n")
+    assert envfile.read(path) == {"HERETTO_ORG": "old"}
+    envfile.update(path, {"HERETTO_ORG": "new"})
+    assert path.read_text() == "HERETTO_ORG=new\n"
+
+
+def test_a_file_that_wouldnt_read_back_is_not_written(tmp_path):
+    path = tmp_path / ".env"
+    # A multi-line quoted value the line editor can't keep intact.
+    original = 'HERETTO_STYLE_GUIDE="a\nHERETTO_ORG=x"\n'
+    path.write_text(original)
+    with pytest.raises(ValueError, match="read back"):
+        envfile.update(path, {"HERETTO_ORG": "acme"})
+    assert path.read_text() == original

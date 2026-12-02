@@ -15,7 +15,7 @@ from heretto_ccms_mcp.policy import PolicyError
 
 PORT = 48123
 SECRET = "s3cret-for-tests"
-HEADERS = {"X-Heretto-Settings": "1"}
+HEADERS: dict = {}  # signed_in() sets the session header on the client
 
 
 @pytest.fixture(autouse=True)
@@ -79,10 +79,11 @@ def make(tmp_path, client=None, factory_calls=None):
 
 
 def signed_in(test_client):
-    response = test_client.get(f"/?k={SECRET}", follow_redirects=False)
-    assert response.status_code == 303
-    assert "httponly" in response.headers["set-cookie"].lower()
-    assert "samesite=strict" in response.headers["set-cookie"].lower()
+    """Swap the one-time secret for a session token, as the page does."""
+    response = test_client.post("/api/session", json={"k": SECRET})
+    assert response.status_code == 200
+    assert "set-cookie" not in response.headers  # no cookie: not port-scoped
+    test_client.headers["X-Heretto-Session"] = response.json()["session"]
     return test_client
 
 
@@ -92,39 +93,67 @@ def signed_in(test_client):
 def test_the_secret_works_once(tmp_path):
     client, _, _ = make(tmp_path)
     signed_in(client)
-    again = client.get(f"/?k={SECRET}", follow_redirects=False)
-    assert again.status_code == 403
-    page = client.get("/")
+    again = client.post("/api/session", json={"k": SECRET})
+    assert again.status_code == 401
+    assert "already used" in again.json()["error"]
+
+
+def test_the_page_holds_nothing_and_is_locked_down(tmp_path):
+    client, _, _ = make(tmp_path)
+    page = client.get("/")  # no secret needed: the data is behind the API
     assert page.status_code == 200
     csp = page.headers["content-security-policy"]
     nonce = csp.split("'nonce-")[1].split("'")[0]
     assert f'nonce="{nonce}"' in page.text and "{{nonce}}" not in page.text
     assert "default-src 'none'" in csp and "frame-ancestors 'none'" in csp
     assert page.headers["cache-control"] == "no-store"
+    assert client.get("/", headers={"Host": "evil.test"}).status_code == 403
 
 
-def test_a_wrong_secret_or_no_cookie_gets_nothing(tmp_path):
+@pytest.mark.parametrize("secret", ["guess", "ŝecret-ünicode", ""])
+def test_a_wrong_secret_gets_nothing(tmp_path, secret):
     client, _, _ = make(tmp_path)
-    assert client.get("/?k=guess", follow_redirects=False).status_code == 403
-    assert client.get("/").status_code == 403
-    assert client.get("/api/state", headers=HEADERS).status_code == 401
+    assert client.post("/api/session", json={"k": secret}).status_code == 401
+    assert client.get("/api/state").status_code == 401
 
 
-def test_api_needs_cookie_header_host_and_origin(tmp_path):
+def test_a_cookie_is_never_enough(tmp_path):
+    client, _, _ = make(tmp_path)
+    token = signed_in(client).headers.pop("X-Heretto-Session")
+    client.cookies.set("heretto_settings", token)
+    assert client.get("/api/state").status_code == 401
+
+
+def test_non_ascii_session_headers_are_refused_not_crashed(tmp_path):
     client, _, _ = make(tmp_path)
     signed_in(client)
-    assert client.get("/api/state", headers=HEADERS).status_code == 200
-    assert client.get("/api/state").status_code == 403  # no custom header
-    rebinding = client.get("/api/state", headers={**HEADERS, "Host": "evil.test"})
+    bad = client.get(
+        "/api/state", headers={"X-Heretto-Session": "tökén".encode("latin-1")}
+    )
+    assert bad.status_code == 401
+
+
+def test_api_needs_the_session_host_and_origin(tmp_path):
+    client, _, _ = make(tmp_path)
+    signed_in(client)
+    assert client.get("/api/state").status_code == 200
+    rebinding = client.get("/api/state", headers={"Host": "evil.test"})
     assert rebinding.status_code == 403
-    foreign = client.get(
-        "/api/state", headers={**HEADERS, "Origin": "https://evil.test"}
-    )
+    foreign = client.get("/api/state", headers={"Origin": "https://evil.test"})
     assert foreign.status_code == 403
-    same = client.get(
-        "/api/state", headers={**HEADERS, "Origin": f"http://127.0.0.1:{PORT}"}
-    )
+    same = client.get("/api/state", headers={"Origin": f"http://127.0.0.1:{PORT}"})
     assert same.status_code == 200
+
+
+def test_only_authenticated_calls_keep_the_page_open(tmp_path):
+    client, _, _ = make(tmp_path)
+    session = client.app.state.session
+    session.last_used = 0
+    client.get("/")
+    client.get("/api/state")  # refused: no session
+    assert session.last_used == 0
+    signed_in(client)
+    assert session.last_used > 0
 
 
 def test_the_token_is_never_sent_back(tmp_path, keychain):
@@ -331,18 +360,17 @@ def test_branches_folders_and_statuses(tmp_path, keychain):
 
 
 def test_a_refused_sign_in_stops_further_calls(tmp_path):
-    calls = []
-    client, _, _ = make(tmp_path, StubClient(refuse=True), calls)
+    client, _, stub = make(tmp_path, StubClient(refuse=True))
     signed_in(client)
     body = {"connection": FORM["connection"]}
     first = client.post("/api/test-connection", json=body, headers=HEADERS)
-    assert first.status_code == 409 and "30 minutes" in first.json()["error"]
+    assert first.status_code == 409 and "40 minutes" in first.json()["error"]
     second = client.post("/api/test-connection", json=body, headers=HEADERS)
     assert second.status_code == 409
-    assert len(calls) == 1  # Heretto wasn't asked again
+    assert stub.calls == ["version"]  # Heretto wasn't asked again
     other = {"connection": {**FORM["connection"], "token": "a-new-one"}}
     client.post("/api/test-connection", json=other, headers=HEADERS)
-    assert len(calls) == 2  # a new token may be tried
+    assert stub.calls == ["version", "version"]  # a new token may be tried
 
 
 def test_heretto_needs_an_org_and_account(tmp_path):
@@ -387,13 +415,19 @@ def test_extension_users_are_already_connected(tmp_path, monkeypatch):
 # Running
 
 
+async def session_for(http, url):
+    base, secret = url.split("/#k=")
+    started = await http.post(f"{base}/api/session", json={"k": secret})
+    return base, {"X-Heretto-Session": started.json()["session"]}
+
+
 async def test_serves_on_localhost_and_stops_when_idle(tmp_path):
     app = await settings_app.start(env_file=tmp_path / ".env", idle_seconds=1)
     try:
-        assert app.url.startswith("http://127.0.0.1:")
+        assert app.url.startswith("http://127.0.0.1:") and "/#k=" in app.url
         async with httpx.AsyncClient() as http:
-            first = await http.get(app.url, follow_redirects=False)
-            assert first.status_code == 303
+            base, headers = await session_for(http, app.url)
+            assert (await http.get(f"{base}/api/state", headers=headers)).is_success
         await asyncio.wait_for(app.wait(), 10)
         assert app.closed
     finally:
@@ -403,10 +437,9 @@ async def test_serves_on_localhost_and_stops_when_idle(tmp_path):
 async def test_done_stops_it(tmp_path):
     app = await settings_app.start(env_file=tmp_path / ".env", idle_seconds=2)
     try:
-        async with httpx.AsyncClient(follow_redirects=True) as http:
-            await http.get(app.url)
-            base = app.url.split("/?")[0]
-            done = await http.post(f"{base}/api/done", headers=HEADERS)
+        async with httpx.AsyncClient() as http:
+            base, headers = await session_for(http, app.url)
+            done = await http.post(f"{base}/api/done", headers=headers)
             assert done.json() == {"ok": True}
         await asyncio.wait_for(app.wait(), 10)
     finally:
@@ -429,3 +462,161 @@ def test_own_profiles_are_offered_with_the_built_in_ones(tmp_path, monkeypatch):
     assert found["acme-reviewers"]["own"] is True
     assert found["acme-reviewers"]["description"] == "Acme review team."
     assert "broken" not in found
+
+
+# Security review fixes
+
+
+@pytest.mark.parametrize(
+    "place", ["master/docs/notes,master", "master/docs/a:b", "dev/x y"]
+)
+def test_places_that_settings_cant_hold_are_refused(place):
+    with pytest.raises(PolicyError, match=r"can't|commas or colons"):
+        settings_app.place_changes(
+            [{"place": place, "level": "suggest", "create": False}],
+            "read",
+            custom=True,
+        )
+
+
+def test_places_round_trip_exactly():
+    rows = [
+        {"place": "staging", "level": "suggest", "create": True},
+        {"place": "dev", "level": "edit", "create": False},
+        {"place": "dev/docs/documents/drafts", "level": "comment", "create": False},
+    ]
+    changes = settings_app.place_changes(rows, "none", custom=True)
+    back, elsewhere = settings_app.places_from({k: v for k, v in changes.items() if v})
+    assert elsewhere == "none"
+    assert {r["place"]: (r["level"], r["create"]) for r in back} == {
+        r["place"]: (r["level"], r["create"]) for r in rows
+    }
+
+
+@pytest.mark.parametrize("value", ["1", "yes", "ON", "True", "t", "y"])
+def test_booleans_read_as_the_server_reads_them(tmp_path, value):
+    env_file = tmp_path / ".env"
+    env_file.write_text(f"HERETTO_SUGGEST_ONLY={value}\n")
+    assert settings_app.page_state(env_file)["options"]["suggest_only"] is True
+
+
+@pytest.mark.parametrize("access", ["read", "none"])
+def test_places_dont_show_changes_that_are_switched_off(access):
+    rows, _ = settings_app.places_from(
+        {"HERETTO_ACCESS": access, "HERETTO_WRITE_BRANCHES": "dev,staging:suggest"}
+    )
+    assert {(r["level"], r["create"]) for r in rows} == {("view", False)}
+
+
+def test_access_none_is_kept_when_nothing_changes_it():
+    changes = settings_app.place_changes(
+        [{"place": "dev", "level": "view", "create": False}],
+        "read",
+        custom=True,
+        current_access="none",
+    )
+    assert changes["HERETTO_ACCESS"] == "none"
+
+
+def test_a_partly_enabled_feature_is_shown_off_and_kept(tmp_path):
+    env_file = tmp_path / ".env"
+    partial = "get_publish_job,list_publishing_scenarios"
+    env_file.write_text(f"HERETTO_ENABLE_TOOLS={partial}\n")
+    assert (
+        "publishing"
+        not in settings_app.page_state(env_file)["options"]["beta_features"]
+    )
+    current = {"HERETTO_ENABLE_TOOLS": partial}
+    kept = settings_app.option_changes(
+        {"own_statuses": ["draft"], "beta_features": []}, current
+    )
+    assert kept["HERETTO_ENABLE_TOOLS"] == partial
+    full = settings_app.option_changes(
+        {"own_statuses": ["draft"], "beta_features": ["publishing"]}, current
+    )
+    assert "publish" in full["HERETTO_ENABLE_TOOLS"].split(",")
+    current = {"HERETTO_ENABLE_TOOLS": full["HERETTO_ENABLE_TOOLS"]}
+    off = settings_app.option_changes(
+        {"own_statuses": ["draft"], "beta_features": []}, current
+    )
+    assert off["HERETTO_ENABLE_TOOLS"] is None
+
+
+async def test_a_bad_agent_id_is_a_problem():
+    problems = await settings_app.check_settings(
+        {
+            "HERETTO_ORG": "acme",
+            "HERETTO_ACCOUNT": "bot@acme.com",
+            "HERETTO_ACCESS": "write",
+            "HERETTO_AGENT_ID": "Claude Bot",
+        }
+    )
+    assert problems and problems[0].field == "HERETTO_AGENT_ID"
+
+
+def test_a_relative_env_file_is_refused(monkeypatch):
+    monkeypatch.setenv("HERETTO_ENV_FILE", "settings.env")
+    with pytest.raises(settings_app.ConfigError, match="absolute path"):
+        settings_app.env_file_path()
+
+
+def test_save_takes_the_connection_from_the_environment(
+    tmp_path, keychain, monkeypatch
+):
+    monkeypatch.setenv("HERETTO_ORG", "acme")
+    monkeypatch.setenv("HERETTO_ACCOUNT", "bot@acme.com")
+    client, env_file, _ = make(tmp_path)
+    signed_in(client)
+    form = {**FORM, "connection": {"token": "new-token"}}
+    result = client.post("/api/save", json={"form": form}, headers=HEADERS).json()
+    assert result["ok"], result
+    assert "new-token" in keychain.entries.values()
+    assert "HERETTO_ORG" not in envfile.read(env_file)
+
+
+def test_no_token_is_stored_when_the_file_cant_be_written(
+    tmp_path, keychain, monkeypatch
+):
+    client, env_file, _ = make(tmp_path)
+
+    def unwritable(*args, **kwargs):
+        raise ValueError("The settings file wouldn't read back as intended")
+
+    monkeypatch.setattr(settings_app.envfile, "render", unwritable)
+    signed_in(client)
+    response = client.post("/api/save", json={"form": FORM}, headers=HEADERS)
+    assert response.status_code == 422
+    assert "new-token" not in keychain.entries.values()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="file modes and symlinks")
+def test_connect_desktop_keeps_mode_follows_symlinks_and_never_reuses_a_backup(
+    tmp_path,
+):
+    import stat
+
+    real = tmp_path / "real.json"
+    real.write_text(json.dumps({"mcpServers": {}, "secret": "keep"}))
+    os.chmod(real, 0o600)
+    link = tmp_path / "claude_desktop_config.json"
+    link.symlink_to(real)
+    first = settings_app.connect_desktop(tmp_path / ".env", link)
+    second = settings_app.connect_desktop(tmp_path / ".env", link)
+    assert link.is_symlink()
+    assert stat.S_IMODE(real.stat().st_mode) == 0o600
+    assert "heretto-ccms" in json.loads(real.read_text())["mcpServers"]
+    assert first["backup"] != second["backup"]
+    assert stat.S_IMODE(os.stat(first["backup"]).st_mode) == 0o600
+
+
+def test_this_installs_command_comes_before_path(tmp_path, monkeypatch):
+    python = tmp_path / "bin" / "python"
+    python.parent.mkdir()
+    python.write_text("")
+    command = python.parent / (
+        "heretto-ccms-mcp.exe" if os.name == "nt" else "heretto-ccms-mcp"
+    )
+    command.write_text("")
+    monkeypatch.setattr(settings_app.sys, "executable", str(python))
+    monkeypatch.setattr(settings_app.shutil, "which", lambda name: "/elsewhere/x")
+    assert settings_app._executable() == str(command)

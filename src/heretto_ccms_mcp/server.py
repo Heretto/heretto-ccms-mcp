@@ -4,7 +4,6 @@ import asyncio
 import base64
 import contextlib
 import copy
-import hashlib
 import io
 import json
 import logging
@@ -49,6 +48,7 @@ from .client import (
     CredentialsRefused,
     HerettoCCMSClient,
     TooLarge,
+    UnsupportedVersion,
 )
 from .client import _check_id as check_id
 from .comments import STATUS_CHOICES, read_threads
@@ -73,7 +73,7 @@ from .profile import check_narrows
 from .reviews import draft_comments, reviews
 from .state import AgentState, account_key
 from .style import style_rules
-from .workflow import WorkError, WorkManager, build_workflow_settings
+from .workflow import WorkManager, build_workflow_settings
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, stream=sys.stderr)
@@ -93,7 +93,6 @@ access_picks = None  # the user's choice (access.Picks), or None
 # Why the server couldn't start with its settings (repair mode: only the
 # settings tools work until they're fixed), or None.
 repair_problem = None
-refused_token = None  # sha256 of an API token Heretto refused at startup
 settings_page = None  # the running settings page (settings_app.SettingsApp)
 reload_pending = False  # settings saved during work: reload once it's done
 last_session = None  # the client session, to tell it the tool list changed
@@ -140,8 +139,6 @@ TOOL_OPERATIONS = {
     "choose_access": "get_branches",
     "access_find_folders": "get_branches",
     "access_save": "get_branches",
-    "open_settings": "get_branches",
-    "settings_open": "get_branches",
 }
 
 # The access picker, an MCP App: a page the client shows in the conversation.
@@ -275,15 +272,33 @@ def _switched_off(name: str) -> str | None:
     return None
 
 
+_init_lock = None  # one start or reload at a time (asyncio.Lock, made lazily)
+
+
+def _start_lock() -> asyncio.Lock:
+    global _init_lock
+    if _init_lock is None:
+        _init_lock = asyncio.Lock()
+    return _init_lock
+
+
 async def initialize():
     """Load settings and the safety policy, and create the API client.
 
     Any configuration or policy error is raised; the server must not start
     with a policy it could not fully load.
     """
-    global settings, client, manager, documents, ceiling, access_picks, picks_seen
     if client is not None or repair_problem is not None:
         return
+    async with _start_lock():
+        if client is not None or repair_problem is not None:
+            return  # another call started it meanwhile
+        _apply(await _build())
+
+
+async def _build() -> tuple:
+    """Everything the server runs with, built without touching the running
+    state, so a reload can swap it in at once."""
     loaded = get_settings()
     check_tool_switches(loaded)
     config = policy_config(loaded)
@@ -317,6 +332,13 @@ async def initialize():
     except BaseException:
         await ccms.aclose()
         raise
+    return loaded, ccms, work, top, picks
+
+
+def _apply(state: tuple) -> None:
+    """Make a built state the running one."""
+    global settings, client, manager, documents, ceiling, access_picks, picks_seen
+    loaded, ccms, work, top, picks = state
     settings, client, manager = loaded, ccms, work
     if work:
         work.identity = _identity
@@ -2141,7 +2163,10 @@ async def handle_list_tools() -> list[types.Tool]:
         if (
             settings.heretto_style_guide
             if tool.name in LOCAL_TOOLS
-            else client.policy.possible(_operation(tool.name))
+            else (
+                tool.name in SETTINGS_TOOLS
+                or client.policy.possible(_operation(tool.name))
+            )
         )
         and (tool.name not in UPLOAD_TOOLS or settings.upload_dirs)
         and (tool.name not in PUBLISH_TOOLS or settings.publish_scenarios)
@@ -2240,7 +2265,11 @@ async def handle_call_tool(
     await initialize()
     if repair_problem is not None:
         return await _repair_call(name)
-    if reload_pending and manager is not None and not manager._work:
+    if (
+        reload_pending
+        and manager is not None
+        and not (manager._work or manager.state.locks)
+    ):
         await _settings_saved()
     if off := _switched_off(name):
         _audit_call("denied", name, {}, reason=off)
@@ -2256,7 +2285,11 @@ async def handle_call_tool(
     _remember_client()
     _refresh_access()
     try:
-        if name not in LOCAL_TOOLS and not client.policy.possible(_operation(name)):
+        if (
+            name not in LOCAL_TOOLS
+            and name not in SETTINGS_TOOLS
+            and not client.policy.possible(_operation(name))
+        ):
             if _operation(name) in CREATE_OPERATIONS and client.policy.possible(
                 "update_metadata"
             ):
@@ -2384,9 +2417,12 @@ def _problem_text(e: BaseException) -> str:
     return str(e) or type(e).__name__
 
 
-def _token_hash(loaded) -> str | None:
-    token = getattr(loaded, "api_token", None)
-    return hashlib.sha256(token.encode()).hexdigest() if token else None
+def _is_settings_problem(e: BaseException) -> bool:
+    """Whether the settings themselves are wrong (repair mode), rather than
+    Heretto being out of reach for now (tried again at the next call)."""
+    if isinstance(e, (ValueError, CredentialsRefused, UnsupportedVersion)):
+        return True
+    return isinstance(e, httpx.HTTPStatusError) and e.response.status_code < 500
 
 
 def _open_settings_panel():
@@ -2424,12 +2460,25 @@ async def _settings_client(conn):
 
     token = conn.token
     if not token:
+        # Only to the same address and account the token belongs to: a typed
+        # address must never receive it.
         same = conn.account.casefold()
-        if os.environ.get("HERETTO_API_TOKEN") and (
-            os.environ.get("HERETTO_ACCOUNT", "").casefold() == same
+        env = os.environ
+        env_address = (
+            env.get("HERETTO_BASE_URL")
+            or f"https://{env.get('HERETTO_ORG', '').strip()}.heretto.com"
+        ).rstrip("/")
+        if (
+            env.get("HERETTO_API_TOKEN")
+            and env.get("HERETTO_ACCOUNT", "").casefold() == same
+            and env_address == conn.address
         ):
-            token = os.environ["HERETTO_API_TOKEN"]
-        elif settings is not None and settings.heretto_account.casefold() == same:
+            token = env["HERETTO_API_TOKEN"]
+        elif (
+            settings is not None
+            and settings.heretto_account.casefold() == same
+            and settings.base_url.rstrip("/") == conn.address
+        ):
             token = settings.api_token
     return await default_client_factory(
         Connection(conn.org, conn.base_url, conn.account, token)
@@ -2437,7 +2486,9 @@ async def _settings_client(conn):
 
 
 async def _start_settings_page() -> dict:
-    """settings_open: a fresh settings page (its address works once)."""
+    """settings_open: a fresh settings page (its address works once), opened
+    in the person's browser by the server itself. The address never goes
+    through MCP, so no client can show it to the model."""
     global settings_page
     from . import settings_app
 
@@ -2446,7 +2497,26 @@ async def _start_settings_page() -> dict:
     settings_page = await settings_app.start(
         client_factory=_settings_client, on_saved=_settings_saved
     )
-    return {"url": settings_page.url}
+    opened = await asyncio.to_thread(_open_in_browser, settings_page.url)
+    if not opened:
+        await settings_page.stop()
+        return {
+            "opened": False,
+            "message": (
+                "No browser could be opened from here. Run "
+                "heretto-ccms-mcp configure in a terminal instead."
+            ),
+        }
+    return {"opened": True}
+
+
+def _open_in_browser(url: str) -> bool:
+    import webbrowser
+
+    try:
+        return bool(webbrowser.open(url))
+    except Exception:
+        return False
 
 
 async def _tools_changed() -> None:
@@ -2461,61 +2531,50 @@ async def _tools_changed() -> None:
 async def _settings_saved() -> str:
     """Apply settings the page saved: now, or once the current work is done."""
     global reload_pending
-    if manager is not None:
-        try:
-            async with manager.idle("work is open"):
-                reload_pending = False
-                return await _reload_settings()
-        except WorkError:
-            reload_pending = True
-            return (
-                "Saved. Claude is in the middle of a unit of work, so it uses the "
-                "new settings once that work is finished or paused."
-            )
+    if manager is not None and (manager._work or manager.state.locks):
+        # Not in the middle of this session's work: apply it once that ends.
+        reload_pending = True
+        return (
+            "Saved. Claude is in the middle of a unit of work, so it uses the "
+            "new settings once that work is finished or paused."
+        )
     reload_pending = False
     return await _reload_settings()
 
 
 async def _reload_settings() -> str:
     """Start again with the saved settings, keeping the old ones if the new
-    ones can't be used."""
-    global settings, client, manager, documents, ceiling, access_picks, picks_seen
-    global repair_problem, refused_token
-    if refused_token:
+    ones can't be used. The new state is built aside and swapped in at once;
+    calls already running finish with the old client, closed a little later."""
+    global repair_problem
+    async with _start_lock():
+        old = client
         try:
-            if _token_hash(get_settings()) == refused_token:
+            state = await _build()
+        except Exception as e:
+            logger.error(f"The saved settings can't be used: {e}")
+            if old is not None:
                 return (
-                    "Saved. Heretto refused this API token, so Claude won't try it "
-                    "again: 5 refused sign-ins lock the account for 30 minutes. "
-                    "Enter a new token (in Claude Desktop: Settings, Extensions, "
-                    "Heretto CCMS), then quit Claude Desktop and open it again."
+                    "Saved, but Claude can't use these settings yet: "
+                    f"{_problem_text(e)}. It keeps working with the earlier "
+                    "settings until this is fixed."
                 )
-        except Exception:
-            pass
-    old = (settings, client, manager, documents, ceiling, access_picks, picks_seen)
-    client, repair_problem = None, None
-    try:
-        await initialize()
-    except Exception as e:
-        logger.error(f"The saved settings can't be used: {e}")
-        if old[1] is not None:
-            settings, client, manager, documents = old[:4]
-            ceiling, access_picks, picks_seen = old[4:]
-            return (
-                f"Saved, but Claude can't use these settings yet: {_problem_text(e)}. "
-                "It keeps working with the earlier settings until this is fixed."
-            )
-        repair_problem = _problem_text(e)
-        if isinstance(e, CredentialsRefused):
-            with contextlib.suppress(Exception):
-                refused_token = _token_hash(get_settings())
-        return f"Saved, but Claude still can't connect: {repair_problem}"
-    if old[1] is not None:
-        await old[1].aclose()
-    refused_token = None
+            repair_problem = _problem_text(e)
+            return f"Saved, but Claude still can't connect: {repair_problem}"
+        _apply(state)
+        repair_problem = None
+    if old is not None:
+        asyncio.get_running_loop().create_task(_close_later(old))
     logger.info("Settings reloaded from the settings page")
     await _tools_changed()
     return "Saved and applied: Claude uses the new settings now."
+
+
+async def _close_later(old_client, delay: float = 60) -> None:
+    """Close a replaced client once calls that started with it are done."""
+    await asyncio.sleep(delay)
+    with contextlib.suppress(Exception):
+        await old_client.aclose()
 
 
 async def _repair_call(name: str):
@@ -3653,23 +3712,23 @@ async def main():
     """Run the MCP server."""
     logger.info("Starting Heretto CCMS MCP server...")
 
-    global repair_problem, refused_token
+    global repair_problem
     try:
         await initialize()
         logger.info(f"Configured for organization: {settings.heretto_org}")
         logger.info(f"API URL: {settings.api_url}")
     except Exception as e:
-        # Start anyway, with only the settings tools: in Claude Desktop there
-        # is no terminal to fix the settings from.
-        repair_problem = _problem_text(e)
         logger.error(f"Configuration error: {e}")
-        logger.error(
-            "Starting in repair mode: only open_settings works until the settings "
-            "are fixed (or run: heretto-ccms-mcp configure)"
-        )
-        if isinstance(e, CredentialsRefused):
-            with contextlib.suppress(Exception):
-                refused_token = _token_hash(get_settings())
+        if _is_settings_problem(e):
+            # Start anyway, with only the settings tools: in Claude Desktop
+            # there is no terminal to fix the settings from.
+            repair_problem = _problem_text(e)
+            logger.error(
+                "Starting in repair mode: only open_settings works until the "
+                "settings are fixed (or run: heretto-ccms-mcp configure)"
+            )
+        else:
+            logger.error("Heretto can't be reached now; trying again at the next call")
 
     try:
         async with mcp.server.stdio.stdio_server() as (read_stream, write_stream):

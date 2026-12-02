@@ -11,10 +11,13 @@ apps' settings change only when the person clicks to connect one, and the page
 names the file first.
 
 Security. The page runs on 127.0.0.1 only, on a random port, and stops after 15
-minutes without use. Its address carries a one-time secret, which the first
-visit swaps for a session cookie (HttpOnly, SameSite=Strict); every API call
-needs that cookie and a custom header, and a Host of exactly 127.0.0.1:<port>
-(so a web page can't reach it through DNS rebinding). Responses are never
+minutes without use. Its address carries a one-time secret in the fragment
+(#k=, never sent in a request line or a Referer), which the page swaps once for
+a session token. The page keeps the token in its own tab's storage and sends it
+in a header on every API call. No cookie is used: cookies aren't scoped by
+port, so any other server on 127.0.0.1 would receive one. Every request needs a
+Host of exactly 127.0.0.1:<port> (so a web page can't reach it through DNS
+rebinding), and a foreign Origin is refused. Responses are never
 cached and carry a strict Content-Security-Policy. The token is never sent back
 to the page. The model never sees the address: the person opens the page from
 the terminal (``heretto-ccms-mcp configure``) or from the chat panel.
@@ -31,6 +34,7 @@ import os
 import secrets
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -45,7 +49,7 @@ from typing import Any, Awaitable, Callable, Optional
 from pydantic import SecretStr, ValidationError
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
 from . import config as config_module
@@ -66,8 +70,12 @@ from .policy import (
 logger = logging.getLogger(__name__)
 
 SERVER_NAME = "heretto-ccms"
-COOKIE = "heretto_settings"
-HEADER = "x-heretto-settings"
+SESSION_HEADER = "x-heretto-session"
+REFUSED_MESSAGE = (
+    "Heretto refused this account and token, so Claude won't try this token "
+    "again for 40 minutes (5 refused sign-ins lock the account for 30 minutes). "
+    "Check the account, and enter a new token."
+)
 IDLE_SECONDS = 15 * 60
 DEFAULT_OWN_STATUSES = ["draft"]
 
@@ -132,9 +140,16 @@ FILE_HEADER = (
 
 
 def env_file_path() -> Path:
-    """The settings file the server reads: HERETTO_ENV_FILE, or the default."""
+    """The settings file the server reads: HERETTO_ENV_FILE, or the default.
+    A relative HERETTO_ENV_FILE is refused, as the server refuses it."""
     named = os.environ.get(config_module.ENV_FILE_VARIABLE, "").strip()
-    return Path(named or config_module.DEFAULT_ENV_FILE).expanduser()
+    path = Path(named or config_module.DEFAULT_ENV_FILE).expanduser()
+    if named and not path.is_absolute():
+        raise ConfigError(
+            f"{config_module.ENV_FILE_VARIABLE} must name an existing file by "
+            f"absolute path: {named}"
+        )
+    return path
 
 
 def _environment() -> dict[str, str]:
@@ -154,6 +169,30 @@ def _environment() -> dict[str, str]:
 
 def _names(value: Optional[str]) -> list[str]:
     return [v.strip() for v in (value or "").split(",") if v.strip()]
+
+
+# Read as pydantic reads a boolean setting.
+_TRUE = {"1", "on", "t", "true", "y", "yes"}
+
+
+def _truthy(value: Optional[str]) -> bool:
+    return (value or "").strip().lower() in _TRUE
+
+
+def _check_place(place: str) -> None:
+    """A place must survive the settings' own syntax: commas separate places
+    and a colon starts a level."""
+    if "," in place or ":" in place:
+        raise PolicyError(
+            f"{place}: folder names with commas or colons can't be used in "
+            "settings; choose its parent folder"
+        )
+    try:
+        envfile.check_text("A place", place)
+    except ValueError:
+        raise PolicyError(
+            f"{place!r}: a place can't contain line breaks or control characters"
+        ) from None
 
 
 def _is_folder(place: str) -> bool:
@@ -178,14 +217,18 @@ def places_from(values: dict[str, str]) -> tuple[list[dict], str]:
     )
     for place in reads:
         rows.setdefault(place, {"place": place, "level": "view", "create": False})
+    access = (values.get("HERETTO_ACCESS") or "").strip().lower()
     for row in rows.values():
         row["kind"] = "folder" if _is_folder(row["place"]) else "branch"
+        if access in ("read", "none"):
+            # Changes are off: show what is in force, so saving can't widen it.
+            row["level"], row["create"] = "view", False
     elsewhere = "none" if reads else "read"
     return list(rows.values()), elsewhere
 
 
 def place_changes(
-    rows: list[dict], elsewhere: str, custom: bool
+    rows: list[dict], elsewhere: str, custom: bool, current_access: str = ""
 ) -> dict[str, Optional[str]]:
     """The settings for the page's places. ``custom``: no profile, so access
     itself is set here; under a profile the places only narrow it."""
@@ -195,6 +238,7 @@ def place_changes(
         level = row.get("level")
         if not place:
             continue
+        _check_place(place)
         if level not in LEVELS:
             raise PolicyError(f"Choose a level for {place}")
         clean[place] = (level, bool(row.get("create")))
@@ -227,13 +271,49 @@ def place_changes(
         "HERETTO_READ_PATHS": joined(read_paths),
     }
     if custom:
-        changes["HERETTO_ACCESS"] = "write" if writes else None
+        if writes:
+            changes["HERETTO_ACCESS"] = "write"
+        elif current_access.strip().lower() == "none":
+            changes["HERETTO_ACCESS"] = "none"  # kept: nothing changed it
+        else:
+            changes["HERETTO_ACCESS"] = None
     else:
         changes["HERETTO_ACCESS"] = None
+    _check_round_trip(changes, writes, clean if elsewhere == "none" else {})
     return changes
 
 
-def option_changes(options: dict) -> dict[str, Optional[str]]:
+def _check_round_trip(changes: dict, writes: dict, reads: dict) -> None:
+    """The settings must read back as exactly the places given."""
+    from .policy import write_targets
+
+    found: dict[str, tuple[str, bool]] = {}
+    for kind, key in (
+        ("path", "HERETTO_WRITE_PATHS"),
+        ("branch", "HERETTO_WRITE_BRANCHES"),
+    ):
+        paths = _names(changes.get(key)) if kind == "path" else []
+        branches = _names(changes.get(key)) if kind == "branch" else []
+        for target in write_targets(paths, branches):
+            found[target[kind]] = (target["level"], target["create"])
+    expected = dict(writes)
+    if not reads:
+        # Read-only places written as place:view inside places for changes.
+        for place, value in found.items():
+            if place not in expected and value == ("view", False):
+                expected[place] = value
+    read_back = set(_names(changes.get("HERETTO_READ_BRANCHES"))) | set(
+        _names(changes.get("HERETTO_READ_PATHS"))
+    )
+    if found != expected or read_back != set(reads):
+        raise PolicyError(
+            "These places can't be written as settings exactly; nothing was saved"
+        )
+
+
+def option_changes(
+    options: dict, current: Optional[dict[str, str]] = None
+) -> dict[str, Optional[str]]:
     def text(name) -> Optional[str]:
         value = options.get(name)
         return value.strip() if isinstance(value, str) and value.strip() else None
@@ -249,12 +329,20 @@ def option_changes(options: dict) -> dict[str, Optional[str]]:
         raise PolicyError(
             "Choose at least one status in which Claude's own documents stay its own"
         )
-    tools: list[str] = []
+    # Tools the page doesn't show stay as they are; a feature's tools change
+    # only when its box changes: ticked turns them all on; unticked turns them
+    # off if they were all on (shown ticked), and leaves a partial set alone.
+    tools = set(_names((current or {}).get("HERETTO_ENABLE_TOOLS")))
     features = set(listed("beta_features"))
     for feature in BETA_FEATURES:
+        feature_tools = set(feature["tools"])
         if feature["id"] in features:
-            tools.extend(feature["tools"])
-    publishing = "publishing" in features
+            tools |= feature_tools
+        elif feature_tools <= tools:
+            tools -= feature_tools
+    publishing = "publishing" in features or bool(
+        {"publish", "list_publishing_scenarios"} & tools
+    )
     return {
         "HERETTO_AGENT_ID": text("agent_id"),
         "HERETTO_SUGGEST_ONLY": "true" if options.get("suggest_only") else None,
@@ -294,9 +382,10 @@ def form_changes(form: dict, current: dict[str, str]) -> dict[str, Optional[str]
                 form.get("places") or [],
                 form.get("elsewhere") or "read",
                 custom=profile is None,
+                current_access=current.get("HERETTO_ACCESS", ""),
             )
         )
-    changes.update(option_changes(form.get("options") or {}))
+    changes.update(option_changes(form.get("options") or {}, current))
     # What the environment sets wins over the file: don't write it there.
     for name in _environment():
         changes.pop(name, None)
@@ -353,6 +442,19 @@ async def check_settings(
         check_tool_switches(settings)
         config = config_module.policy_config(settings)
         narrowing = config_module.narrowing_config(settings)
+        if config.access == "write":
+            from .server import AGENT_ID
+
+            agent = settings.heretto_agent_id
+            if not agent or not AGENT_ID.fullmatch(agent):
+                return [
+                    Problem(
+                        "Writing needs a name recorded on changes: letters, "
+                        "digits and . _ @ -, starting with a letter or digit, up "
+                        "to 64 characters",
+                        "HERETTO_AGENT_ID",
+                    )
+                ]
 
         async def no_folders(uuid: str) -> str:
             raise PolicyError(
@@ -424,27 +526,25 @@ class Heretto:
         self._refused: set[str] = set()
 
     @staticmethod
-    def _key(conn: Connection) -> str:
-        token = hashlib.sha256((conn.token or "<keychain>").encode()).hexdigest()
-        return f"{conn.address}|{conn.account.casefold()}|{token}"
+    def _key(conn: Connection, client: HerettoCCMSClient) -> str:
+        """The address, account and the token actually used (hashed)."""
+        settings = getattr(client, "settings", None)
+        token = settings.api_token if settings is not None else conn.token or ""
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        return f"{conn.address}|{conn.account.casefold()}|{digest}"
 
     async def call(self, conn: Connection, use: Callable[[HerettoCCMSClient], Any]):
-        key = self._key(conn)
-        if key in self._refused:
-            raise CredentialsRefused(
-                "Heretto refused this account and token. Check them and enter the "
-                "token again before trying (5 refused sign-ins lock the account "
-                "for 30 minutes)."
-            )
         client, close = await self.factory(conn)
+        key = self._key(conn, client)
+        if key in self._refused:
+            if close:
+                await client.aclose()
+            raise CredentialsRefused(REFUSED_MESSAGE)
         try:
             return await use(client)
         except CredentialsRefused:
             self._refused.add(key)
-            raise CredentialsRefused(
-                "Heretto refused this account and token. Check them and enter the "
-                "token again (5 refused sign-ins lock the account for 30 minutes)."
-            ) from None
+            raise CredentialsRefused(REFUSED_MESSAGE) from None
         finally:
             if close:
                 await client.aclose()
@@ -454,13 +554,14 @@ class Heretto:
 
 
 def _executable() -> str:
-    found = shutil.which("heretto-ccms-mcp")
-    if found:
-        return found
+    """This install's own command: the one beside the running Python, before
+    whatever comes first on PATH (which may be another install)."""
     beside = Path(sys.executable).parent / (
         "heretto-ccms-mcp.exe" if os.name == "nt" else "heretto-ccms-mcp"
     )
-    return str(beside)
+    if beside.is_file():
+        return str(beside)
+    return shutil.which("heretto-ccms-mcp") or str(beside)
 
 
 def desktop_config_path() -> Path:
@@ -554,10 +655,51 @@ def detect_clients(env_file: Path) -> list[dict]:
     ]
 
 
+def _backup(path: Path) -> Path:
+    """A copy of ``path`` beside it, with the same mode, under a new name."""
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    backup = path.with_name(f"{path.name}.{stamp}.bak")
+    mode = stat.S_IMODE(path.stat().st_mode)
+    fd = os.open(
+        backup,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+        mode,
+    )
+    with os.fdopen(fd, "wb") as out:
+        out.write(path.read_bytes())
+    return backup
+
+
+def _write_keeping_mode(path: Path, text: str) -> None:
+    """Replace ``path`` atomically through a new private file, keeping the
+    original's mode (other apps' configs can hold their API keys)."""
+    mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o600
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(6)}.tmp")
+    fd = os.open(
+        tmp,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
+        mode,
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            out.write(text)
+            out.flush()
+            os.fsync(out.fileno())
+        os.chmod(tmp, mode)  # not narrowed by the umask
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 def connect_desktop(env_file: Path, path: Optional[Path] = None) -> dict:
     """Add this server to Claude Desktop's config, after a backup. Other
-    entries are kept as they are."""
+    entries are kept as they are. A config that is a symlink is followed, and
+    its target is written."""
     path = path or desktop_config_path()
+    if path.is_symlink():
+        path = path.resolve()
     data: dict = {}
     backup = None
     if path.exists():
@@ -570,9 +712,7 @@ def connect_desktop(env_file: Path, path: Optional[Path] = None) -> dict:
             ) from None
         if not isinstance(data, dict):
             raise ValueError(f"{path} isn't a JSON object, so it wasn't changed")
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        backup = path.with_name(f"{path.name}.{stamp}.bak")
-        shutil.copy2(path, backup)
+        backup = _backup(path)
     servers = data.setdefault("mcpServers", {})
     if not isinstance(servers, dict):
         raise ValueError(f"mcpServers in {path} isn't an object; it wasn't changed")
@@ -580,10 +720,7 @@ def connect_desktop(env_file: Path, path: Optional[Path] = None) -> dict:
         "command": _executable(),
         "env": {"HERETTO_ENV_FILE": str(env_file)},
     }
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    _write_keeping_mode(path, json.dumps(data, indent=2) + "\n")
     return {
         "ok": True,
         "message": f"Added to {path}. Quit Claude Desktop completely and open it "
@@ -676,8 +813,8 @@ def page_state(env_file: Path) -> dict:
     own = _names(values.get("HERETTO_OWN_STATUSES")) or list(DEFAULT_OWN_STATUSES)
     enabled = set(_names(values.get("HERETTO_ENABLE_TOOLS")))
     features = [
-        f["id"] for f in BETA_FEATURES if set(f["tools"]) & enabled
-    ]  # any of a feature's tools on shows it ticked
+        f["id"] for f in BETA_FEATURES if set(f["tools"]) <= enabled
+    ]  # ticked only when all of its tools are on
     org = values.get("HERETTO_ORG", "")
     account = values.get("HERETTO_ACCOUNT", "")
     token_stored = False
@@ -709,7 +846,7 @@ def page_state(env_file: Path) -> dict:
         "elsewhere": elsewhere,
         "options": {
             "agent_id": values.get("HERETTO_AGENT_ID", ""),
-            "suggest_only": values.get("HERETTO_SUGGEST_ONLY", "").lower() == "true",
+            "suggest_only": _truthy(values.get("HERETTO_SUGGEST_ONLY")),
             "own_statuses": own,
             "protect_status": _names(values.get("HERETTO_PROTECT_STATUS")),
             "style_guide": values.get("HERETTO_STYLE_GUIDE", ""),
@@ -731,7 +868,7 @@ def page_state(env_file: Path) -> dict:
 @dataclass
 class _Session:
     secret: Optional[str]  # the address's one-time secret, until used
-    cookie: str = field(default_factory=lambda: secrets.token_urlsafe(32))
+    token: str = field(default_factory=lambda: secrets.token_urlsafe(32))
     last_used: float = field(default_factory=time.monotonic)
     done: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -771,6 +908,12 @@ def build_app(
     def settings_file() -> Path:
         return env_file or env_file_path()
 
+    def same(given: Optional[str], expected: Optional[str]) -> bool:
+        # As bytes: compare_digest refuses non-ASCII text with a TypeError.
+        if not given or not expected:
+            return False
+        return secrets.compare_digest(given.encode(), expected.encode())
+
     def trusted(request: Request, api: bool) -> Optional[Response]:
         if request.headers.get("host") != host:
             return _refuse(403, "Wrong host")
@@ -778,37 +921,17 @@ def build_app(
         if sent_origin is not None and sent_origin != origin:
             return _refuse(403, "Wrong origin")
         if api:
-            cookie = request.cookies.get(COOKIE)
-            if not cookie or not secrets.compare_digest(cookie, session.cookie):
+            if not same(request.headers.get(SESSION_HEADER), session.token):
                 return _refuse(401, "This settings page has closed. Open it again.")
-            if request.headers.get(HEADER) != "1":
-                return _refuse(403, "Missing header")
-        session.last_used = time.monotonic()
+            # Only an authenticated call keeps the page open.
+            session.last_used = time.monotonic()
         return None
 
     async def page(request: Request) -> Response:
+        """The page itself holds no settings: it asks the API for them."""
         refused = trusted(request, api=False)
         if refused:
             return refused
-        given = request.query_params.get("k")
-        if given is not None:
-            if session.secret is None or not secrets.compare_digest(
-                given, session.secret
-            ):
-                return _security_headers(HTMLResponse(_closed_page(), status_code=403))
-            session.secret = None  # one time only
-            response = RedirectResponse("/", status_code=303)
-            response.set_cookie(
-                COOKIE,
-                session.cookie,
-                httponly=True,
-                samesite="strict",
-                path="/",
-            )
-            return _security_headers(response)
-        cookie = request.cookies.get(COOKIE)
-        if not cookie or not secrets.compare_digest(cookie, session.cookie):
-            return _security_headers(HTMLResponse(_closed_page(), status_code=403))
         nonce = secrets.token_urlsafe(16)
         html = (
             resources.files(__package__)
@@ -817,6 +940,26 @@ def build_app(
             .replace("{{nonce}}", nonce)
         )
         return _security_headers(HTMLResponse(html), nonce)
+
+    async def open_session(request: Request) -> Response:
+        """Swap the address's one-time secret for the session token."""
+        refused = trusted(request, api=False)
+        if refused:
+            return refused
+        try:
+            body = json.loads(await request.body() or b"{}")
+        except ValueError:
+            return _refuse(400, "Expected JSON")
+        given = body.get("k") if isinstance(body, dict) else None
+        if not isinstance(given, str) or not same(given, session.secret):
+            return _refuse(
+                401,
+                "This link was already used or has closed. Open the settings "
+                "again from Claude, or run heretto-ccms-mcp configure.",
+            )
+        session.secret = None  # one time only
+        session.last_used = time.monotonic()
+        return _security_headers(JSONResponse({"session": session.token}))
 
     def api(handler):
         async def endpoint(request: Request) -> Response:
@@ -959,15 +1102,22 @@ def build_app(
             changes, after = {}, {}
         if problems:
             return {"ok": False, "problems": [p.as_json() for p in problems]}
+        # The file is checked (rendered and read back) before the token is
+        # stored, so a file that can't be written doesn't leave a new token.
+        envfile.render(settings_file(), changes, header=FILE_HEADER)
         token = ((body.get("form") or {}).get("connection") or {}).get("token")
         stored_in = None
         if isinstance(token, str) and token.strip():
             from .keychain import store_token
 
+            # The environment's connection (a Desktop extension's form) wins.
+            merged = {**after, **_environment()}
+            if not merged.get("HERETTO_ORG") or not merged.get("HERETTO_ACCOUNT"):
+                raise ConfigError("Enter the organization and the agent's account")
             conn = Connection(
-                after["HERETTO_ORG"],
-                after.get("HERETTO_BASE_URL"),
-                after["HERETTO_ACCOUNT"],
+                merged["HERETTO_ORG"],
+                merged.get("HERETTO_BASE_URL"),
+                merged["HERETTO_ACCOUNT"],
                 None,
             )
             stored_in = await asyncio.to_thread(
@@ -1012,6 +1162,7 @@ def build_app(
 
     routes = [
         Route("/", page, methods=["GET"]),
+        Route("/api/session", open_session, methods=["POST"]),
         Route("/api/state", api(state), methods=["GET"]),
         Route("/api/test-connection", api(test_connection), methods=["POST"]),
         Route("/api/branches", api(branches), methods=["POST"]),
@@ -1026,16 +1177,6 @@ def build_app(
     app = Starlette(routes=routes)
     app.state.session = session
     return app
-
-
-def _closed_page() -> str:
-    return (
-        "<!doctype html><meta charset=utf-8><title>Settings closed</title>"
-        "<h1>This settings page has closed</h1><p>For your security, each "
-        "address works once and only on this computer. Open the settings again "
-        "with <code>heretto-ccms-mcp configure</code>, or from the Heretto panel "
-        "in Claude.</p>"
-    )
 
 
 # Running it
@@ -1134,7 +1275,7 @@ async def start(
     if task.done():
         task.result()  # raises what stopped it
     return SettingsApp(
-        f"http://127.0.0.1:{port}/?k={secret}", server, task, watcher, session
+        f"http://127.0.0.1:{port}/#k={secret}", server, task, watcher, session
     )
 
 

@@ -115,18 +115,11 @@ async function openSettings() {
   button.disabled = true;
   setStatus("Opening…");
   try {
+    // The server opens the page in the browser itself: its address never
+    // comes to this panel or to the chat.
     const result = await callTool("settings_open", {});
-    try {
-      const opened = await request("ui/open-link", { url: result.url });
-      if (opened && opened.isError) throw new Error("not opened");
-      setStatus("Opened in your browser. Save there, then come back to the chat.");
-    } catch (e) {
-      // The host can't open links: give the person the link itself.
-      const link = document.createElement("a");
-      link.href = result.url; link.target = "_blank"; link.rel = "noopener";
-      link.textContent = "Open the settings page";
-      setStatus(link);
-    }
+    if (result.opened) setStatus("Opened in your browser. Save there, then come back to the chat.");
+    else setStatus(result.message || "The settings page couldn't be opened.", "error");
   } catch (e) {
     setStatus(e.message, "error");
   } finally {

@@ -181,6 +181,10 @@ class Settings(BaseSettings):
             raise ValueError(
                 f"HERETTO_STYLE_GUIDE must name an existing file by absolute path: {value}"
             )
+        if path.resolve().name.startswith("."):
+            # The agent reads the style guide (get_style_rules): never a
+            # hidden file such as a settings file with a token in it.
+            raise ValueError(f"HERETTO_STYLE_GUIDE can't be a hidden file: {value}")
         return value
 
     @field_validator("heretto_state_dir", "heretto_policy_file")

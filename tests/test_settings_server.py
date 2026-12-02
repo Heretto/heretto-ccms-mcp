@@ -2,7 +2,6 @@
 settings, and repair mode (only the settings tools while the settings can't be
 used)."""
 
-import hashlib
 from types import SimpleNamespace
 
 import pytest
@@ -14,7 +13,6 @@ from tests.test_server import call_tool
 def apps(server, monkeypatch):
     monkeypatch.setattr(server, "_client_shows_apps", lambda: True)
     monkeypatch.setattr(server, "repair_problem", None)
-    monkeypatch.setattr(server, "refused_token", None)
     monkeypatch.setattr(server, "reload_pending", False)
     return server
 
@@ -32,7 +30,11 @@ async def test_without_apps_the_model_is_told_to_use_the_terminal(server, monkey
     assert "settings_open" not in await names(server)
 
 
-async def test_the_panel_gets_the_page_and_the_model_never_does(apps, monkeypatch):
+async def test_the_server_opens_the_page_and_no_one_gets_its_address(apps, monkeypatch):
+    opened = []
+    monkeypatch.setattr(
+        apps, "_open_in_browser", lambda url: opened.append(url) or True
+    )
     result = await call_tool(apps, "open_settings", {})
     assert "panel is showing" in result.content[0].text
     assert "127.0.0.1" not in result.content[0].text
@@ -40,16 +42,31 @@ async def test_the_panel_gets_the_page_and_the_model_never_does(apps, monkeypatc
     assert "settings_open" in await names(apps)
     page = await call_tool(apps, "settings_open", {})
     try:
-        url = page.structuredContent["url"] if page.structuredContent else None
-        url = url or __import__("json").loads(page.content[0].text)["url"]
-        assert url.startswith("http://127.0.0.1:") and "?k=" in url
+        # The address went to the browser only, never into the tool result.
+        assert "127.0.0.1" not in page.content[0].text
+        assert '"opened": true' in page.content[0].text
+        assert opened and opened[0].startswith("http://127.0.0.1:")
         first = apps.settings_page
-        # Each opening is a fresh page: the old address stops working.
         await call_tool(apps, "settings_open", {})
-        assert first.closed or first is not apps.settings_page
+        assert first.closed  # each opening is a fresh page
     finally:
         await apps.settings_page.stop()
         monkeypatch.setattr(apps, "settings_page", None)
+
+
+async def test_without_a_browser_the_page_is_closed_again(apps, monkeypatch):
+    monkeypatch.setattr(apps, "_open_in_browser", lambda url: False)
+    page = await call_tool(apps, "settings_open", {})
+    assert "configure" in page.content[0].text
+    assert apps.settings_page.closed
+    monkeypatch.setattr(apps, "settings_page", None)
+
+
+async def test_settings_tools_work_whatever_the_policy(apps, client, monkeypatch):
+    from heretto_ccms_mcp.policy import Access, Policy
+
+    monkeypatch.setattr(client, "policy", Policy(access=Access.NONE))
+    assert "open_settings" in await names(apps)
 
 
 async def test_settings_open_follows_the_open_settings_switch(apps, settings):
@@ -75,31 +92,36 @@ async def test_repair_mode_offers_only_the_settings(apps, monkeypatch):
 
 
 async def test_saved_settings_apply_at_once(apps, monkeypatch):
-    new_client = SimpleNamespace(aclose=None)
-    calls = []
+    new_client = SimpleNamespace()
+    closed = []
 
-    async def initialize():
-        calls.append(1)
-        monkeypatch.setattr(apps, "client", new_client)
+    async def build():
+        return ("settings", new_client, None, "top", None)
 
-    monkeypatch.setattr(apps, "initialize", initialize)
+    applied = []
+    monkeypatch.setattr(apps, "_build", build)
+    monkeypatch.setattr(apps, "_apply", lambda state: applied.append(state))
     monkeypatch.setattr(apps, "manager", None)
+
+    async def close_later(old, delay=60):
+        closed.append(old)
+
+    monkeypatch.setattr(apps, "_close_later", close_later)
     old = apps.client
-
-    async def closed():
-        calls.append("closed")
-
-    monkeypatch.setattr(old, "aclose", closed)
     message = await apps._settings_saved()
     assert message.startswith("Saved and applied")
-    assert apps.client is new_client and calls == [1, "closed"]
+    assert applied and applied[0][1] is new_client
+    import asyncio
+
+    await asyncio.sleep(0)
+    assert closed == [old]  # the old client is closed after calls finish
 
 
 async def test_unusable_settings_keep_the_old_ones(apps, monkeypatch):
-    async def initialize():
+    async def build():
         raise ValueError("HERETTO_WRITE_BRANCHES: Invalid place 'x:big'")
 
-    monkeypatch.setattr(apps, "initialize", initialize)
+    monkeypatch.setattr(apps, "_build", build)
     monkeypatch.setattr(apps, "manager", None)
     old = apps.client
     message = await apps._settings_saved()
@@ -108,35 +130,56 @@ async def test_unusable_settings_keep_the_old_ones(apps, monkeypatch):
 
 
 async def test_settings_saved_during_work_apply_after_it(apps, monkeypatch):
-    from contextlib import asynccontextmanager
-
-    from heretto_ccms_mcp.workflow import WorkError
-
-    class Busy:
-        _work = {"id": "w"}
-
-        @asynccontextmanager
-        async def idle(self, refusal):
-            raise WorkError(refusal)
-            yield
-
-    monkeypatch.setattr(apps, "manager", Busy())
+    busy = SimpleNamespace(_work={"id": "w"}, state=SimpleNamespace(locks={}))
+    monkeypatch.setattr(apps, "manager", busy)
     message = await apps._settings_saved()
     assert "once that work is finished" in message
     assert apps.reload_pending is True
 
 
-async def test_a_refused_token_is_never_tried_again(apps, monkeypatch):
-    token = "same-old-token"
-    monkeypatch.setattr(
-        apps, "refused_token", hashlib.sha256(token.encode()).hexdigest()
-    )
-    monkeypatch.setattr(apps, "get_settings", lambda: SimpleNamespace(api_token=token))
+async def test_another_sessions_work_doesnt_delay_the_settings(apps, monkeypatch):
+    idle = SimpleNamespace(_work=None, state=SimpleNamespace(locks={}))
+    monkeypatch.setattr(apps, "manager", idle)
 
-    async def initialize():  # pragma: no cover - the failure being tested
-        raise AssertionError("signed in again with a refused token")
+    async def build():
+        raise ValueError("stop here")
 
-    monkeypatch.setattr(apps, "initialize", initialize)
-    monkeypatch.setattr(apps, "manager", None)
+    monkeypatch.setattr(apps, "_build", build)
     message = await apps._settings_saved()
-    assert "won't try it again" in message
+    assert "can't use these settings yet" in message  # tried now, not deferred
+
+
+async def test_a_refused_token_is_never_sent_again(settings, api):
+    """Heretto locks the account after 5 refusals: once refused, no process
+    sends the same address, account and token for 40 minutes."""
+    import httpx
+
+    from heretto_ccms_mcp.client import CredentialsRefused, HerettoCCMSClient
+
+    api.add("GET", "/ezdnxtgen/api/version-info", 401)
+
+    def client():
+        http = httpx.AsyncClient(transport=httpx.MockTransport(api.handler))
+        return HerettoCCMSClient(settings, http_client=http)
+
+    with pytest.raises(CredentialsRefused):
+        await client().check_version()
+    sent = len(api.requests)
+    with pytest.raises(CredentialsRefused, match="less than 40 minutes ago"):
+        await client().check_version()  # a new client, as after a reload
+    assert len(api.requests) == sent
+    settings.heretto_api_token = __import__("pydantic").SecretStr("a-new-token")
+    with pytest.raises(CredentialsRefused, match="HTTP 401"):
+        await client().check_version()  # a new token is tried
+    assert len(api.requests) == sent + 1
+
+
+def test_transient_errors_dont_start_repair_mode(apps):
+    import httpx
+
+    assert apps._is_settings_problem(ValueError("bad setting"))
+    assert not apps._is_settings_problem(httpx.ConnectError("down"))
+    response = httpx.Response(503, request=httpx.Request("GET", "https://x"))
+    assert not apps._is_settings_problem(
+        httpx.HTTPStatusError("busy", request=response.request, response=response)
+    )

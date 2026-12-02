@@ -368,18 +368,11 @@ document.getElementById("query").addEventListener("keydown", (e) => { if (e.key 
 document.getElementById("save").addEventListener("click", () => save(false));
 document.getElementById("reset").addEventListener("click", () => save(true));
 document.getElementById("more").addEventListener("click", async () => {
-  // The full settings page, in the browser: its address comes only to this panel.
+  // The full settings page: the server opens it in the browser itself.
   try {
     const result = await callTool("settings_open", {});
-    try {
-      await request("ui/open-link", { url: result.url });
-      setStatus("The settings page is open in your browser.", "ok");
-    } catch (e) {
-      const link = el("a", { href: result.url, target: "_blank", rel: "noopener" }, "Open the settings page");
-      const status = document.getElementById("status");
-      status.className = "status";
-      status.replaceChildren(link);
-    }
+    if (result.opened) setStatus("The settings page is open in your browser.", "ok");
+    else setStatus(result.message || "The settings page couldn't be opened.", "error");
   } catch (e) {
     setStatus(e.message, "error");
   }

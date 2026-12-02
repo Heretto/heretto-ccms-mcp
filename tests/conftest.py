@@ -109,3 +109,15 @@ def server(monkeypatch, settings, client):
     monkeypatch.setattr(server_module, "settings", settings)
     monkeypatch.setattr(server_module, "client", client)
     return server_module
+
+
+@pytest.fixture(autouse=True)
+def refused_sign_ins_in_tmp(tmp_path, monkeypatch):
+    """Refused sign-ins are remembered in the state folder: never the real
+    one in tests."""
+    from heretto_ccms_mcp import refusals
+
+    folder = tmp_path / "refusals"
+    monkeypatch.setattr(
+        refusals, "_path", lambda state_dir: folder / refusals.FILE_NAME
+    )

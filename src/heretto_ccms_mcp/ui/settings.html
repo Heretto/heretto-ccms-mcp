@@ -106,6 +106,9 @@ button[disabled] { opacity: .55; cursor: not-allowed; transform: none; }
 .callout svg { flex: none; width: 18px; height: 18px; margin-top: 2px; color: var(--accent); }
 .callout.warn svg { color: var(--warn); }
 .callout p { margin: 0; }
+.callout.bad { background: var(--bad-soft); border-color: color-mix(in srgb, var(--bad) 35%, transparent); }
+.callout.bad svg { color: var(--bad); }
+.callout[hidden] { display: none; }
 .test-row { margin-top: 18px; }
 .result { margin-top: 12px; font-size: 14px; display: none; }
 .result.show { display: flex; gap: 8px; align-items: flex-start; }
@@ -255,6 +258,10 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
       <div class="callout">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
         <p><b>Use an account just for the agent, never your own.</b> The agent is a member of the team: with its own account, everyone can tell its work from yours, and its permissions fit its job.</p>
+      </div>
+      <div class="callout bad" id="refused" role="alert" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></svg>
+        <p><b>Heretto refused this token.</b> <span id="refused-text">Claude won't try it again for 40 minutes, because 5 refused sign-ins lock the account for 30 minutes. Check the account, and enter a new token.</span></p>
       </div>
       <div class="grid2">
         <div class="field" data-field="HERETTO_ORG">
@@ -450,13 +457,52 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
   let dirty = false;
   let lastPing = 0;
 
+  // The session: the address's one-time secret (#k=) is swapped once for a
+  // token that this tab keeps and sends in a header. No cookie.
+  const SESSION_KEY = "heretto-settings-session";
+  let sessionToken = null;
+  async function startSession() {
+    const match = /(?:^#|&)k=([^&]+)/.exec(location.hash);
+    if (match) {
+      history.replaceState(null, "", location.pathname);
+      let response;
+      try {
+        response = await fetch("/api/session", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ k: decodeURIComponent(match[1]) }), credentials: "omit" });
+      } catch (e) { closed(); throw new Error("The settings page has closed."); }
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) { closed(data.error); throw new Error(data.error || "Closed"); }
+      sessionToken = data.session;
+      try { sessionStorage.setItem(SESSION_KEY, sessionToken); } catch (e) { /* this tab only */ }
+    } else {
+      try { sessionToken = sessionStorage.getItem(SESSION_KEY); } catch (e) { sessionToken = null; }
+    }
+    if (!sessionToken) { closed(); throw new Error("Closed"); }
+  }
+
+  // A connection Heretto refused: not asked again until it changes.
+  const REFUSED_KEY = "heretto-settings-refused";
+  function connectionKey() {
+    const c = connection();
+    return JSON.stringify([c.org, c.base_url, c.account.toLowerCase(), c.token || "<stored>"]);
+  }
+  function refusedNow() {
+    try { return sessionStorage.getItem(REFUSED_KEY) === connectionKey(); } catch (e) { return false; }
+  }
+  function showRefused(message) {
+    try { sessionStorage.setItem(REFUSED_KEY, connectionKey()); } catch (e) { /* shown anyway */ }
+    if (message) $("refused-text").textContent = message.replace(/^Heretto refused this account and token, so /, "");
+    $("refused").hidden = false;
+  }
+  function clearRefused() { $("refused").hidden = true; }
+
   async function api(path, body) {
-    const init = { method: body === undefined ? "GET" : "POST", headers: { "X-Heretto-Settings": "1" }, credentials: "same-origin" };
+    const init = { method: body === undefined ? "GET" : "POST", headers: { "X-Heretto-Session": sessionToken || "" }, credentials: "omit" };
     if (body !== undefined) { init.headers["Content-Type"] = "application/json"; init.body = JSON.stringify(body); }
     let response;
     try { response = await fetch(path, init); } catch (e) { closed(); throw new Error("The settings page has closed."); }
     const data = await response.json().catch(() => ({}));
     if (response.status === 401) { closed(); throw new Error(data.error || "Closed"); }
+    if (response.status === 409) { showRefused(data.error); }
     if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
     return data;
   }
@@ -466,10 +512,11 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
     clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove("show"), 2600);
   }
 
-  function closed() {
+  function closed(why) {
+    try { sessionStorage.removeItem(SESSION_KEY); } catch (e) { /* nothing kept */ }
     document.body.replaceChildren(el("div", { class: "closed" },
       el("h1", { text: "Settings closed" }),
-      el("p", { text: "For your security, the settings page closes after 15 minutes without use, or when you choose Done. Open it again with heretto-ccms-mcp configure, or from the Heretto panel in Claude." })));
+      el("p", { text: why || "For your security, the settings page closes after 15 minutes without use, or when you choose Done, and each link works once. Open it again with heretto-ccms-mcp configure, or from the Heretto panel in Claude." })));
   }
 
   function confirmDialog(title, text, yes = "Continue") {
@@ -490,7 +537,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
   }
   function canAsk() {
     const c = connection();
-    return c.org && c.account && (c.token || state.connection.token_stored);
+    return c.org && c.account && (c.token || state.connection.token_stored) && !refusedNow();
   }
 
   function load(s) {
@@ -784,7 +831,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
     out.className = "result show"; out.textContent = "Connecting…";
     try {
       const r = await api("/api/test-connection", { connection: connection() });
-      out.className = "result show ok"; out.textContent = "✓ " + r.message;
+      out.className = "result show ok"; out.textContent = "✓ " + r.message; clearRefused();
      markStep("connection", true);
       await loadFromHeretto();
     } catch (e) { out.className = "result show bad"; out.textContent = e.message; markStep("connection", false); }
@@ -801,7 +848,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
   function wire() {
     for (const id of ["agent_id", "style_guide", "upload_dirs", "publish_scenarios"]) $(id).addEventListener("input", changed);
     for (const id of ["suggest_only", "elsewhere"]) $(id).addEventListener("change", changed);
-    for (const id of ["org", "base_url", "account", "token"]) $(id).addEventListener("input", () => { setDirty(true); scheduleValidate(); touch(); });
+    for (const id of ["org", "base_url", "account", "token"]) $(id).addEventListener("input", () => { setDirty(true); scheduleValidate(); touch(); if (!refusedNow()) clearRefused(); });
     $("token-show").addEventListener("click", () => {
       const t = $("token"), show = t.type === "password"; t.type = show ? "text" : "password";
       $("token-show").textContent = show ? "Hide" : "Show"; $("token-show").setAttribute("aria-pressed", String(show));
@@ -832,10 +879,11 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
   }
 
   wire();
-  api("/api/state").then(async (s) => {
+  startSession().then(() => api("/api/state")).then(async (s) => {
     load(s); renderBranchPickers();
-    if (canAsk()) { markStep("connection", true); await loadFromHeretto(); }
-  }).catch((e) => toast(e.message));
+    if (refusedNow()) $("refused").hidden = false;
+    else if (canAsk()) { markStep("connection", true); await loadFromHeretto(); }
+  }).catch((e) => { if (sessionToken) toast(e.message); });
 })();
 </script>
 </body>

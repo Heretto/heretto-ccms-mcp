@@ -18,7 +18,9 @@ The server does not run with settings that it cannot fully use. It never runs wi
 
 **Fix the settings in the settings page.** In Claude Desktop, ask Claude to "open Heretto settings" and click **Open settings**. Save the fixed settings, and Claude uses them at once. In Claude Code, run `heretto-ccms-mcp configure`, then start a new session. The messages below tell what each problem means.
 
-A wrong API token is the exception: Claude does not try a token that Heretto refused again. Correct it (in Claude Desktop, in the extension's form), then restart the client.
+A wrong API token is the exception: Claude does not send a token that Heretto refused again for 40 minutes, because 5 refused sign-ins lock the account for 30 minutes. Enter a new token (in Claude Desktop, in the extension's form), then restart the client.
+
+If Heretto can't be reached when the server starts (no network, or Heretto is down), that is not a settings problem: the server tries again at your next request.
 
 ## The agent has no Heretto tools, or the server shows as failed
 
@@ -60,7 +62,7 @@ If the server cannot start at all, it writes a message that tells you why.
 | `needs HERETTO_WRITE_PATHS` or `needs HERETTO_WRITE_BRANCHES` | The profile needs the folders or the branch that Claude may change. In the settings page, add them under **Where Claude works**. In a team's extension, fill in the field in the extension's form. In the settings file, add the setting |
 | `Invalid place` | A place in `HERETTO_WRITE_BRANCHES` or `HERETTO_WRITE_PATHS` has a wrong level. Write it as `place:level`, with `view`, `comment`, `suggest` or `edit`. See [Places and levels](REFERENCE.md#places-and-levels) |
 | A message that names a profile | The profile cannot be found or read, or another setting contradicts it. Other settings can only narrow a profile. See [Profiles](REFERENCE.md#profiles) |
-| `Heretto refused this account's credentials` (`401`) | The account or the token is wrong, or the token was replaced. After one refusal, the server stops contacting Heretto and never tries that token again, because 5 failed sign-ins lock the account for 30 minutes (also for the correct token). Correct the token in every place that uses it (in Claude Desktop: the extension's form), wait 30 minutes if the account is locked, then restart |
+| `Heretto refused this account's credentials` (`401`) | The account or the token is wrong, or the token was replaced. After one refusal, the server stops contacting Heretto and no process tries that token again for 40 minutes, because 5 failed sign-ins lock the account for 30 minutes (also for the correct token). Correct the token in every place that uses it (in Claude Desktop: the extension's form), wait 30 minutes if the account is locked, then restart |
 | `403` | Heretto does not let the account do this. Ask your Heretto administrator |
 | `is not supported` | Your Heretto instance is older than version 2026 |
 | `Agent journal ... is corrupt` | Report it (see below). Do not delete the file: it can list changes that must be finished. Examine it, then move it to a different place |

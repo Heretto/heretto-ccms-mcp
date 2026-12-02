@@ -398,3 +398,20 @@ def test_write_paths_and_branches_together_mean_both():
 
     with pytest.raises(PolicyError, match="isn't on HERETTO_WRITE_BRANCHES"):
         write_targets(["master/docs/documents/guides"], ["work"])
+
+
+def test_style_guide_cant_be_a_hidden_file(tmp_path):
+    import pytest
+    from pydantic import ValidationError
+
+    from heretto_ccms_mcp.config import Settings
+
+    secret = tmp_path / ".env"
+    secret.write_text("HERETTO_API_TOKEN=x\n")
+    with pytest.raises(ValidationError, match="hidden file"):
+        Settings(
+            _env_file=None,
+            heretto_org="o",
+            heretto_account="a@b.c",
+            heretto_style_guide=str(secret),
+        )
