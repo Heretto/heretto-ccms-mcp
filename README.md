@@ -192,7 +192,7 @@ The details are in [What the default does](docs/SETUPS.md#what-the-default-does)
 To turn changes on, open the settings page:
 
 - **Claude Desktop:** in a chat, ask Claude to "open Heretto settings", and click **Open settings** in the panel.
-- **Claude Code and other clients:** run `heretto-ccms-mcp configure` (with its full path, for example `~/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp configure`).
+- **Claude Code and other clients:** ask Claude to "open Heretto settings" and run the command that it gives you, or run `heretto-ccms-mcp configure` yourself, with its full path: for example `~/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp configure`. It edits `~/.heretto-ccms-mcp/.env`, the file from step 4; for another file, add `--env-file /path/to/file`.
 
 Choose a setup, add the branches and folders where Claude works with a level for each, and save. See [How to configure a setup](docs/SETUPS.md#how-to-configure-a-setup).
 

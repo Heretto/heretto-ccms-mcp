@@ -30,6 +30,22 @@ async def test_without_apps_the_model_is_told_to_use_the_terminal(server, monkey
     assert "settings_open" not in await names(server)
 
 
+async def test_the_terminal_command_edits_the_servers_own_file(
+    server, monkeypatch, tmp_path
+):
+    """Without the panel, the model gets the exact command: this install's
+    program, and --env-file when the server reads a named settings file."""
+    monkeypatch.setattr(server, "repair_problem", None)
+    named = tmp_path / "my settings.env"
+    monkeypatch.setenv("HERETTO_ENV_FILE", str(named))
+    text = (await call_tool(server, "open_settings", {})).content[0].text
+    assert "configure --env-file" in text
+    assert str(named) in text
+    monkeypatch.delenv("HERETTO_ENV_FILE")
+    text = (await call_tool(server, "open_settings", {})).content[0].text
+    assert "--env-file" not in text
+
+
 async def test_the_server_opens_the_page_and_no_one_gets_its_address(apps, monkeypatch):
     opened = []
     monkeypatch.setattr(

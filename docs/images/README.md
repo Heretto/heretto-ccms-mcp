@@ -14,7 +14,7 @@ The Claude Desktop form now has only the connection (Organization, Heretto addre
 - **Removed:** `claude-desktop-allow-changes.png`, `claude-desktop-setup-field.png`, `claude-desktop-setup-file.png`, `claude-desktop-branches-field.png`, `claude-desktop-more-settings.png` (those fields are gone).
 - **M1: capture again.** The current `claude-desktop-settings-form.png` is cropped from the old form: it shows the four connection fields, but the API token's help text is the old one. Capture the new form (install the current `.mcpb` first).
 - **M2** (access picker) now shows a level and **Can create** for each location, and a **More settings…** link.
-- **New, must-have: M8. `claude-desktop-settings-panel.png`.** The panel that "open Heretto settings" shows in a chat, with **Open settings**. Goes in [HOW-IT-WORKS.md](../HOW-IT-WORKS.md), "The settings page".
+- **New, must-have: M8. `claude-desktop-settings-panel.png`. Done (generated, not captured).** The panel that "open Heretto settings" shows in a chat, with **Open settings**, rendered on its own from the real panel (light theme). In [HOW-IT-WORKS.md](../HOW-IT-WORKS.md), "The settings page", with `settings-page.png`. A capture in a real chat is welcome: crop to the panel.
 - **N4** (`claude-desktop-settings-reviewer.png`) is dropped: the form has no Setup or Allow changes fields.
 - **N11** (`edits-direct-or-tracked.svg`) now has the place-level question. **N12** (`team-rollout.svg`) no longer mentions form fields that are gone.
 

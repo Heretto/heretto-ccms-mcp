@@ -391,9 +391,19 @@ The settings page is where you set up the server: the connection, a ready-made s
 To open it:
 
 - **Claude Desktop:** in a chat, ask Claude to "open Heretto settings". A panel opens in the chat. Click **Open settings**.
-- **Claude Code and other clients:** run `heretto-ccms-mcp configure` in a terminal (the full path is in the [quick start](../README.md#claude-code)).
 
-The page saves your settings file, `~/.heretto-ccms-mcp/.env`. It can also connect Claude Code, Claude Desktop or Codex to the server for you, after you confirm.
+  <img src="images/claude-desktop-settings-panel.png" alt="The Heretto settings panel in a Claude Desktop chat, with an Open settings button" width="560">
+
+- **Claude Code and other clients:** these clients cannot show the panel. Ask Claude to "open Heretto settings", and it gives you the command to run in a terminal. Or run it yourself: `heretto-ccms-mcp configure`, with the full path of the server that you installed (see the [quick start](../README.md#claude-code)).
+
+<img src="images/settings-page.png" alt="The settings page: Connection, Setup with the five ready-made setups, and the What Claude can do summary" width="720">
+
+**Which settings file it edits.** The page edits the settings file that the server reads:
+
+- Opened from Claude Desktop: `~/.heretto-ccms-mcp/.env`.
+- `configure` in a terminal: the file that `HERETTO_ENV_FILE` names, or else `~/.heretto-ccms-mcp/.env`. If your client starts the server with a different `HERETTO_ENV_FILE` (in Claude Code, `claude mcp get heretto-ccms` shows it), name that file: `heretto-ccms-mcp configure --env-file /path/to/file`. The command that Claude gives you already includes it. `configure` prints the file that it edits.
+
+The page can also connect Claude Code, Claude Desktop or Codex to the server for you, after you confirm. Then they all read the same settings file.
 
 **It is private to you.** The page runs only on your computer (127.0.0.1), with a one-time key in its address, and closes after a time without use. The model never sees its address. It never shows your API token: a new token goes to the system keychain. A [profile](SETUPS.md#your-own-setup-profiles) from your administrator is still the limit: the page can only narrow it. See [SECURITY.md](SECURITY.md).
 

@@ -620,3 +620,51 @@ def test_this_installs_command_comes_before_path(tmp_path, monkeypatch):
     monkeypatch.setattr(settings_app.sys, "executable", str(python))
     monkeypatch.setattr(settings_app.shutil, "which", lambda name: "/elsewhere/x")
     assert settings_app._executable() == str(command)
+
+
+# configure --env-file
+
+
+def test_configure_edits_the_file_it_is_given(tmp_path, monkeypatch):
+    """A client whose server reads HERETTO_ENV_FILE needs the page to edit that
+    file; --env-file names it on any shell (PowerShell has no VAR=x cmd)."""
+    from heretto_ccms_mcp import settings_app
+
+    # configure sets the variable for the page; restore it after the test.
+    monkeypatch.setenv("HERETTO_ENV_FILE", "/unused")
+    monkeypatch.delenv("HERETTO_ENV_FILE")
+    seen = []
+
+    class Done:
+        url = "http://127.0.0.1:1/#k=x"
+
+        async def wait(self):
+            seen.append(settings_app.env_file_path())
+
+    async def start():
+        return Done()
+
+    monkeypatch.setattr(settings_app, "start", start)
+    target = tmp_path / "team.env"
+    printed = []
+    assert (
+        settings_app.main(
+            ["--env-file", str(target)],
+            out=printed.append,
+            open_browser=lambda url: None,
+        )
+        == 0
+    )
+    assert seen == [target]
+    assert any("team.env" in line for line in printed)
+
+
+def test_configure_refuses_unknown_arguments(monkeypatch):
+    from heretto_ccms_mcp import settings_app
+
+    async def start():
+        raise AssertionError("the page must not open")
+
+    monkeypatch.setattr(settings_app, "start", start)
+    with pytest.raises(SystemExit):
+        settings_app.main(["--bogus"], out=lambda *_: None)

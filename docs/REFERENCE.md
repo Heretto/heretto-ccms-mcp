@@ -113,7 +113,7 @@ The access picker can lower the level and turn off creating during a chat, at an
 
 ### The settings page and the Claude Desktop form
 
-**The settings page** sets everything in this section, from lists that it reads from Heretto. It writes your settings file. Open it with "open Heretto settings" in a Claude Desktop chat, or `heretto-ccms-mcp configure` in a terminal. See [The settings page](HOW-IT-WORKS.md#the-settings-page).
+**The settings page** sets everything in this section, from lists that it reads from Heretto. It writes your settings file. Open it with "open Heretto settings" in a Claude Desktop chat, or `heretto-ccms-mcp configure [--env-file PATH]` in a terminal. `--env-file` names the settings file to edit; without it, `configure` edits the file that `HERETTO_ENV_FILE` names, or else `~/.heretto-ccms-mcp/.env`. See [The settings page](HOW-IT-WORKS.md#the-settings-page).
 
 **The Claude Desktop extension's form** has only the connection:
 

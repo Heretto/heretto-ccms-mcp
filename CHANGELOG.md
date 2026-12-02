@@ -15,7 +15,9 @@ and recorded.
   else, with your branches, folders and statuses read from Heretto: a
   ready-made setup or your own, where Claude works and at what level, and how
   it works. It can also connect Claude Code, Claude Desktop and Codex. Open it
-  with "open Heretto settings" in a chat, or `heretto-ccms-mcp configure`.
+  with "open Heretto settings" in a chat, or `heretto-ccms-mcp configure`
+  (`--env-file` names the settings file, when a client's server reads another
+  one; clients without the panel get the exact command from Claude).
 - **Claude Code and other clients:** install the package and register the
   server (see the [README](README.md#quick-start)).
 - The API token can be kept in the system keychain (macOS Keychain, Windows

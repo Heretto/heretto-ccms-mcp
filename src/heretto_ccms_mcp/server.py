@@ -2434,12 +2434,13 @@ def _open_settings_panel():
         else ""
     )
     if not _client_shows_apps():
+        from .settings_app import configure_command
+
         return _text(
             "This client can't show the settings panel. Ask the user to run "
-            "`heretto-ccms-mcp configure` in a terminal (with the full path of the "
-            "server they installed, for example "
-            "~/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp configure). It opens "
-            "the settings page in their browser." + problem
+            f"this in a terminal: {configure_command()}\nIt opens the settings "
+            "page in their browser, for the settings file this server reads. "
+            "Then they start a new session." + problem
         )
     return (
         _text(
@@ -2503,8 +2504,8 @@ async def _start_settings_page() -> dict:
         return {
             "opened": False,
             "message": (
-                "No browser could be opened from here. Run "
-                "heretto-ccms-mcp configure in a terminal instead."
+                "No browser could be opened from here. Run this in a "
+                f"terminal instead: {settings_app.configure_command()}"
             ),
         }
     return {"opened": True}
@@ -3722,10 +3723,12 @@ async def main():
         if _is_settings_problem(e):
             # Start anyway, with only the settings tools: in Claude Desktop
             # there is no terminal to fix the settings from.
+            from .settings_app import configure_command
+
             repair_problem = _problem_text(e)
             logger.error(
                 "Starting in repair mode: only open_settings works until the "
-                "settings are fixed (or run: heretto-ccms-mcp configure)"
+                f"settings are fixed (or run: {configure_command()})"
             )
         else:
             logger.error("Heretto can't be reached now; trying again at the next call")

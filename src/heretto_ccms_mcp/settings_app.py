@@ -564,6 +564,20 @@ def _executable() -> str:
     return shutil.which("heretto-ccms-mcp") or str(beside)
 
 
+def configure_command() -> str:
+    """The terminal command that opens the settings page for the server
+    running now: this install's program, and the settings file it reads."""
+    parts = [_executable(), "configure"]
+    named = os.environ.get(config_module.ENV_FILE_VARIABLE, "").strip()
+    if named:
+        parts += ["--env-file", named]
+    if os.name == "nt":
+        return subprocess.list2cmdline(parts)
+    import shlex
+
+    return shlex.join(parts)
+
+
 def desktop_config_path() -> Path:
     if sys.platform == "darwin":
         return (
@@ -1280,11 +1294,35 @@ async def start(
 
 
 def main(argv: list[str], out=print, open_browser=webbrowser.open) -> int:
-    """``heretto-ccms-mcp configure``: open the settings page and wait."""
+    """``heretto-ccms-mcp configure [--env-file PATH]``: open the settings page
+    and wait. --env-file names the settings file to edit, as HERETTO_ENV_FILE
+    does for the server."""
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        prog="heretto-ccms-mcp configure",
+        description="Open the Heretto CCMS settings page in your browser.",
+    )
+    parser.add_argument(
+        "--env-file",
+        metavar="PATH",
+        help=(
+            "the settings file to edit: the one your client's server reads "
+            f"(its {config_module.ENV_FILE_VARIABLE}). Default: "
+            f"${config_module.ENV_FILE_VARIABLE}, or "
+            f"{config_module.DEFAULT_ENV_FILE}"
+        ),
+    )
+    args = parser.parse_args(argv)
+    if args.env_file:
+        os.environ[config_module.ENV_FILE_VARIABLE] = str(
+            Path(args.env_file).expanduser().resolve()
+        )
 
     async def run() -> int:
         app = await start()
         out("Heretto CCMS settings are open in your browser.")
+        out(f"Settings file: {_shown(env_file_path())}")
         out("If the browser didn't open, paste this address into it:")
         out(f"  {app.url}")
         out(
