@@ -35,12 +35,14 @@ from typing import Any, Optional
 from pydantic import ValidationError
 
 from .policy import (
+    LEVELS,
     Access,
     Policy,
     PolicyConfig,
     PolicyError,
     config_from_env,
     normalize_path,
+    parse_place,
 )
 
 BUILT_IN = Path(__file__).parent / "profiles"
@@ -276,15 +278,24 @@ def check_narrows(ceiling: Policy, settings, org: str) -> None:
     for level, kind in ((Access.WRITE, "write"), (Access.READ, "read")):
         for key in (f"{kind}_paths", f"{kind}_branches"):
             for raw in _names(getattr(settings, f"heretto_{key}")):
-                path = normalize_path(raw, org)
+                place, others, create = (
+                    parse_place(raw) if level == Access.WRITE else (raw, "", False)
+                )
+                path = normalize_path(place, org)
                 if level == Access.WRITE:
                     allowed = ceiling.level_at(path) >= Access.WRITE
                 else:
                     allowed = ceiling.can_read_under(path)
+                action = "changes" if level == Access.WRITE else "reading"
+                if allowed and level == Access.WRITE:
+                    most = ceiling.others_level_at(path)
+                    if LEVELS.index(others) > LEVELS.index(most):
+                        allowed, action = False, f"{others} on other people's content"
+                    elif create and not ceiling.may_create_at(path):
+                        allowed, action = False, "creating content"
                 if not allowed:
-                    action = "changes" if level == Access.WRITE else "reading"
                     raise PolicyError(
-                        f"HERETTO_{key.upper()} allows {action} in {raw}, but "
+                        f"HERETTO_{key.upper()} allows {action} in {place}, but "
                         f"profile {profile.name!r} doesn't: your settings can "
                         "only narrow a profile, never widen it"
                     )

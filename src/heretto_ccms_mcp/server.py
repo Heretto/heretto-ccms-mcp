@@ -2,7 +2,9 @@
 
 import asyncio
 import base64
+import contextlib
 import copy
+import hashlib
 import io
 import json
 import logging
@@ -70,7 +72,7 @@ from .profile import check_narrows
 from .reviews import draft_comments, reviews
 from .state import AgentState, account_key
 from .style import style_rules
-from .workflow import WorkManager, build_workflow_settings
+from .workflow import WorkError, WorkManager, build_workflow_settings
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, stream=sys.stderr)
@@ -87,6 +89,13 @@ client_name = None  # "name/version" the MCP client reported when connecting
 # client.policy is this, narrowed by the user's choice in the access picker.
 ceiling = None
 access_picks = None  # the user's choice (access.Picks), or None
+# Why the server couldn't start with its settings (repair mode: only the
+# settings tools work until they're fixed), or None.
+repair_problem = None
+refused_token = None  # sha256 of an API token Heretto refused at startup
+settings_page = None  # the running settings page (settings_app.SettingsApp)
+reload_pending = False  # settings saved during work: reload once it's done
+last_session = None  # the client session, to tell it the tool list changed
 picks_seen = None  # the saved choice's file as last read, to notice new saves
 
 AGENT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@-]{0,63}")
@@ -130,6 +139,8 @@ TOOL_OPERATIONS = {
     "choose_access": "get_branches",
     "access_find_folders": "get_branches",
     "access_save": "get_branches",
+    "open_settings": "get_branches",
+    "settings_open": "get_branches",
 }
 
 # The access picker, an MCP App: a page the client shows in the conversation.
@@ -138,7 +149,18 @@ APP_MIME_TYPE = "text/html;profile=mcp-app"
 APPS_EXTENSION = "io.modelcontextprotocol/ui"
 # Tools only the picker page calls: hidden from the model by clients that show
 # MCP Apps, and not offered at all to clients that don't.
-APP_TOOLS = {"access_find_folders", "access_save"}
+APP_TOOLS = {"access_find_folders", "access_save", "settings_open"}
+# The settings launcher, an MCP App: a panel with a button that opens the
+# settings page (settings_app.py) in the browser. The page's one-time address
+# goes only to the panel, never to the model.
+SETTINGS_URI = "ui://heretto-ccms/settings"
+SETTINGS_TOOLS = {"open_settings", "settings_open"}
+# Each app-only tool follows the switch of the tool that opens its panel.
+APP_OPENERS = {
+    "access_find_folders": "choose_access",
+    "access_save": "choose_access",
+    "settings_open": "open_settings",
+}
 
 # Tools that read local files: listed only when upload folders are configured.
 UPLOAD_TOOLS = {"upload_file", "replace_file"}
@@ -259,7 +281,7 @@ async def initialize():
     with a policy it could not fully load.
     """
     global settings, client, manager, documents, ceiling, access_picks, picks_seen
-    if client is not None:
+    if client is not None or repair_problem is not None:
         return
     loaded = get_settings()
     check_tool_switches(loaded)
@@ -1917,6 +1939,28 @@ async def _start_work_manager(loaded, ccms, workflow_settings) -> WorkManager:
 
 TOOLS += [
     types.Tool(
+        name="open_settings",
+        description=(
+            "Show the user a panel that opens the Heretto settings page in their "
+            "browser. There they set the connection, a ready-made setup, which "
+            "branches and folders you may work in and at what level, and how you "
+            "work. Use it when the user wants to set up or change Heretto "
+            "settings, or when your access doesn't fit the task. You never see "
+            "the page or its address; don't ask for it."
+        ),
+        inputSchema={"type": "object", "properties": {}},
+        _meta={
+            "ui": {"resourceUri": SETTINGS_URI},
+            "ui/resourceUri": SETTINGS_URI,
+        },
+    ),
+    types.Tool(
+        name="settings_open",
+        description="Settings panel only: start the settings page.",
+        inputSchema={"type": "object", "properties": {}},
+        _meta={"ui": {"visibility": ["app"]}},
+    ),
+    types.Tool(
         name="choose_access",
         description=(
             "Show the user a picker to choose which Heretto branches and folders "
@@ -2082,6 +2126,14 @@ def _for_agent(error: Exception) -> Exception:
 async def handle_list_tools() -> list[types.Tool]:
     """List the tools the safety policy permits somewhere."""
     await initialize()
+    if repair_problem is not None:
+        # Repair mode: only the way to fix the settings.
+        return [
+            tool
+            for tool in TOOLS
+            if tool.name == "open_settings"
+            or (tool.name == "settings_open" and _client_shows_apps())
+        ]
     return [
         _with_work_types(tool)
         for tool in TOOLS
@@ -2097,7 +2149,7 @@ async def handle_list_tools() -> list[types.Tool]:
             and client.policy.path_sensitive("get_document_content")
         )
         and not _switched_off(tool.name)
-        and (tool.name not in APP_TOOLS or _picker_available())
+        and (tool.name not in APP_TOOLS or _app_available(tool.name))
     ]
 
 
@@ -2141,15 +2193,27 @@ async def handle_list_resources() -> list[types.Resource]:
             name="Access picker",
             description="Choose where Claude can read and change content",
             mimeType=APP_MIME_TYPE,
-        )
+        ),
+        types.Resource(
+            uri=SETTINGS_URI,
+            name="Heretto settings",
+            description="Open the settings page in the browser",
+            mimeType=APP_MIME_TYPE,
+        ),
     ]
+
+
+UI_PAGES = {
+    ACCESS_PICKER_URI: "ui/access_picker.html",
+    SETTINGS_URI: "ui/settings_launcher.html",
+}
 
 
 @server.read_resource()
 async def handle_read_resource(uri) -> list[ReadResourceContents]:
-    if str(uri) != ACCESS_PICKER_URI:
+    if str(uri) not in UI_PAGES:
         raise ValueError(f"Unknown resource: {uri}")
-    page = resources.files(__package__).joinpath("ui/access_picker.html").read_text()
+    page = resources.files(__package__).joinpath(UI_PAGES[str(uri)]).read_text()
     return [
         ReadResourceContents(
             content=page, mime_type=APP_MIME_TYPE, meta={"ui": {"prefersBorder": True}}
@@ -2173,6 +2237,10 @@ async def handle_call_tool(
         raise ValueError(f"Unknown tool: {name}")
     # A switched-off tool answers the same whatever its arguments.
     await initialize()
+    if repair_problem is not None:
+        return await _repair_call(name)
+    if reload_pending and manager is not None and not manager._work:
+        await _settings_saved()
     if off := _switched_off(name):
         _audit_call("denied", name, {}, reason=off)
         raise PolicyDenied(off)
@@ -2189,14 +2257,19 @@ async def handle_call_tool(
     try:
         if name not in LOCAL_TOOLS and not client.policy.possible(_operation(name)):
             raise PolicyDenied(f"Policy does not allow '{name}'")
-        if name in APP_TOOLS and not _picker_available():
-            raise PolicyDenied(f"'{name}' is used only by the access picker")
+        if name in APP_TOOLS and not _app_available(name):
+            panel = "settings panel" if name in SETTINGS_TOOLS else "access picker"
+            raise PolicyDenied(f"'{name}' is used only by the {panel}")
         if name in PUBLISH_TOOLS and not settings.publish_scenarios:
             raise PolicyDenied(
                 "Publishing isn't enabled; the administrator allows scenarios with "
                 "HERETTO_PUBLISH_SCENARIOS"
             )
-        if name == "choose_access":
+        if name == "open_settings":
+            result = _open_settings_panel()
+        elif name == "settings_open":
+            result = _json(await _start_settings_page())
+        elif name == "choose_access":
             result = await _choose_access()
         elif name == "access_find_folders":
             result = _json(await _find_folders(arguments))
@@ -2294,9 +2367,169 @@ def _client_shows_apps() -> bool:
     return isinstance(ui, dict) and APP_MIME_TYPE in (ui.get("mimeTypes") or [])
 
 
+# The settings page
+
+
+def _problem_text(e: BaseException) -> str:
+    return str(e) or type(e).__name__
+
+
+def _token_hash(loaded) -> str | None:
+    token = getattr(loaded, "api_token", None)
+    return hashlib.sha256(token.encode()).hexdigest() if token else None
+
+
+def _open_settings_panel():
+    """open_settings: the panel, or, where the client can't show it, how to
+    open the page from a terminal. Never the page's address."""
+    problem = (
+        f" The current settings have a problem: {repair_problem}"
+        if repair_problem
+        else ""
+    )
+    if not _client_shows_apps():
+        return _text(
+            "This client can't show the settings panel. Ask the user to run "
+            "`heretto-ccms-mcp configure` in a terminal (with the full path of the "
+            "server they installed, for example "
+            "~/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp configure). It opens "
+            "the settings page in their browser." + problem
+        )
+    return (
+        _text(
+            "The Heretto settings panel is showing in the chat. The user opens the "
+            "settings page from it and saves there; you can't see the page. When "
+            "they've saved, the new settings apply at once (or after your current "
+            "work, if a unit of work is active)." + problem
+        ),
+        {"problem": repair_problem},
+    )
+
+
+async def _settings_client(conn):
+    """A read-only client for the settings page: with the token the running
+    server uses for the same account (the extension's form passes it in the
+    environment), else the page's own or the keychain's."""
+    from .settings_app import Connection, default_client_factory
+
+    token = conn.token
+    if not token:
+        same = conn.account.casefold()
+        if os.environ.get("HERETTO_API_TOKEN") and (
+            os.environ.get("HERETTO_ACCOUNT", "").casefold() == same
+        ):
+            token = os.environ["HERETTO_API_TOKEN"]
+        elif settings is not None and settings.heretto_account.casefold() == same:
+            token = settings.api_token
+    return await default_client_factory(
+        Connection(conn.org, conn.base_url, conn.account, token)
+    )
+
+
+async def _start_settings_page() -> dict:
+    """settings_open: a fresh settings page (its address works once)."""
+    global settings_page
+    from . import settings_app
+
+    if settings_page is not None and not settings_page.closed:
+        await settings_page.stop()
+    settings_page = await settings_app.start(
+        client_factory=_settings_client, on_saved=_settings_saved
+    )
+    return {"url": settings_page.url}
+
+
+async def _tools_changed() -> None:
+    if last_session is None:
+        return
+    try:
+        await last_session.send_tool_list_changed()
+    except Exception:  # the client went away: it lists tools when it's back
+        pass
+
+
+async def _settings_saved() -> str:
+    """Apply settings the page saved: now, or once the current work is done."""
+    global reload_pending
+    if manager is not None:
+        try:
+            async with manager.idle("work is open"):
+                reload_pending = False
+                return await _reload_settings()
+        except WorkError:
+            reload_pending = True
+            return (
+                "Saved. Claude is in the middle of a unit of work, so it uses the "
+                "new settings once that work is finished or paused."
+            )
+    reload_pending = False
+    return await _reload_settings()
+
+
+async def _reload_settings() -> str:
+    """Start again with the saved settings, keeping the old ones if the new
+    ones can't be used."""
+    global settings, client, manager, documents, ceiling, access_picks, picks_seen
+    global repair_problem, refused_token
+    if refused_token:
+        try:
+            if _token_hash(get_settings()) == refused_token:
+                return (
+                    "Saved. Heretto refused this API token, so Claude won't try it "
+                    "again: 5 refused sign-ins lock the account for 30 minutes. "
+                    "Enter a new token (in Claude Desktop: Settings, Extensions, "
+                    "Heretto CCMS), then quit Claude Desktop and open it again."
+                )
+        except Exception:
+            pass
+    old = (settings, client, manager, documents, ceiling, access_picks, picks_seen)
+    client, repair_problem = None, None
+    try:
+        await initialize()
+    except Exception as e:
+        logger.error(f"The saved settings can't be used: {e}")
+        if old[1] is not None:
+            settings, client, manager, documents = old[:4]
+            ceiling, access_picks, picks_seen = old[4:]
+            return (
+                f"Saved, but Claude can't use these settings yet: {_problem_text(e)}. "
+                "It keeps working with the earlier settings until this is fixed."
+            )
+        repair_problem = _problem_text(e)
+        if isinstance(e, CredentialsRefused):
+            with contextlib.suppress(Exception):
+                refused_token = _token_hash(get_settings())
+        return f"Saved, but Claude still can't connect: {repair_problem}"
+    if old[1] is not None:
+        await old[1].aclose()
+    refused_token = None
+    logger.info("Settings reloaded from the settings page")
+    await _tools_changed()
+    return "Saved and applied: Claude uses the new settings now."
+
+
+async def _repair_call(name: str):
+    """A call while the settings can't be used: only fixing them works."""
+    _remember_client()
+    if name == "open_settings":
+        return _open_settings_panel()
+    if name == "settings_open" and _client_shows_apps():
+        return _json(await _start_settings_page())
+    raise RuntimeError(
+        f"Heretto isn't connected, because the settings can't be used: "
+        f"{repair_problem}. Call open_settings so the user can fix them."
+    )
+
+
 def _picker_available() -> bool:
     """The picker's own tools follow the switch of the tool that opens it."""
     return _client_shows_apps() and not _switched_off("choose_access")
+
+
+def _app_available(name: str) -> bool:
+    """An app-only tool: offered only to clients that show its panel, while
+    the tool that opens the panel is on."""
+    return _client_shows_apps() and not _switched_off(APP_OPENERS[name])
 
 
 def _picks_path(loaded) -> Path:
@@ -2484,8 +2717,13 @@ async def _save_access(arguments: dict) -> dict:
 
 
 def _remember_client() -> None:
-    """Record the connected MCP client's name/version for commit provenance."""
-    global client_name
+    """Record the connected MCP client's name/version for commit provenance,
+    and its session, to tell it when the tool list changes."""
+    global client_name, last_session
+    try:
+        last_session = server.request_context.session
+    except (LookupError, AttributeError):
+        pass
     if client_name:
         return
     try:
@@ -3395,7 +3633,9 @@ SAFETY POLICY:
 This server enforces a safety policy set by its administrator. It may limit
 which operations are available and which branches or folders can be read or
 written. A refused operation returns an error naming the rule; do not retry it
-or look for a workaround - tell the user what was blocked instead.
+or look for a workaround - tell the user what was blocked instead. If they want
+to change what you may do, or ask to set up or change Heretto settings, call
+open_settings: it shows them the settings page.
 """
 
 
@@ -3403,18 +3643,23 @@ async def main():
     """Run the MCP server."""
     logger.info("Starting Heretto CCMS MCP server...")
 
+    global repair_problem, refused_token
     try:
         await initialize()
         logger.info(f"Configured for organization: {settings.heretto_org}")
         logger.info(f"API URL: {settings.api_url}")
     except Exception as e:
+        # Start anyway, with only the settings tools: in Claude Desktop there
+        # is no terminal to fix the settings from.
+        repair_problem = _problem_text(e)
         logger.error(f"Configuration error: {e}")
         logger.error(
-            "Please ensure HERETTO_ORG and HERETTO_ACCOUNT are set, the API token "
-            "is in HERETTO_API_TOKEN or the system keychain, and the safety policy "
-            "is valid"
+            "Starting in repair mode: only open_settings works until the settings "
+            "are fixed (or run: heretto-ccms-mcp configure)"
         )
-        sys.exit(1)
+        if isinstance(e, CredentialsRefused):
+            with contextlib.suppress(Exception):
+                refused_token = _token_hash(get_settings())
 
     try:
         async with mcp.server.stdio.stdio_server() as (read_stream, write_stream):
@@ -3432,7 +3677,10 @@ async def main():
                 ),
             )
     finally:
-        await client.aclose()
+        if settings_page is not None:
+            await settings_page.stop()
+        if client is not None:
+            await client.aclose()
 
 
 if __name__ == "__main__":

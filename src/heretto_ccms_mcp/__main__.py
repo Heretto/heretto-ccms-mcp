@@ -12,6 +12,10 @@ def run() -> None:
         from .keychain import main as keychain
 
         sys.exit(keychain(sys.argv[1:]))
+    if sys.argv[1:2] == ["configure"]:
+        from .settings_app import main as configure
+
+        sys.exit(configure(sys.argv[2:]))
     from .server import main
 
     asyncio.run(main())

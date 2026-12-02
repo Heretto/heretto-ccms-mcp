@@ -80,6 +80,7 @@ async def test_lists_all_tools_but_beta_ones_by_default(server):
         "reply_to_comment",
         "set_comment_status",
         "card_suggestions",
+        "open_settings",
     }
 
 

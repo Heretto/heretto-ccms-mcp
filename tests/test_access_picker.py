@@ -169,7 +169,7 @@ async def test_saved_choice_is_shown_with_what_may_change(picker):
 
 async def test_picker_tools_follow_the_choose_access_switch(picker, settings):
     settings.heretto_disable_tools = "choose_access"
-    assert not set(await listed(picker)) & picker.APP_TOOLS
+    assert not set(await listed(picker)) & {"access_find_folders", "access_save"}
     result = await save(picker, reset=True)
     assert result.isError
 
@@ -292,13 +292,18 @@ async def test_find_folders_refuses_places_outside_the_settings(picker):
 
 
 async def test_picker_page_is_served_as_an_mcp_app(server):
-    [resource] = await server.handle_list_resources()
-    assert resource.mimeType == "text/html;profile=mcp-app"
-    [page] = await server.handle_read_resource(server.ACCESS_PICKER_URI)
-    assert page.mime_type == "text/html;profile=mcp-app"
-    assert "ui/initialize" in page.content
-    # Page text is set with textContent, never parsed as HTML.
-    assert "innerHTML" not in page.content
+    resources = await server.handle_list_resources()
+    assert {r.mimeType for r in resources} == {"text/html;profile=mcp-app"}
+    assert {str(r.uri) for r in resources} == {
+        server.ACCESS_PICKER_URI,
+        server.SETTINGS_URI,
+    }
+    for uri in (server.ACCESS_PICKER_URI, server.SETTINGS_URI):
+        [page] = await server.handle_read_resource(uri)
+        assert page.mime_type == "text/html;profile=mcp-app"
+        assert "ui/initialize" in page.content
+        # Page text is set with textContent, never parsed as HTML.
+        assert "innerHTML" not in page.content
 
 
 def test_clients_that_show_apps_are_recognised(server, monkeypatch):

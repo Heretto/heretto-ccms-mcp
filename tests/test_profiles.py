@@ -649,3 +649,26 @@ def test_setup_names_are_forgiving(typed, name, tmp_path):
     from heretto_ccms_mcp.profile import find_profile
 
     assert find_profile(typed, str(tmp_path)).source == name
+
+
+# Places with levels under a profile
+
+
+async def test_a_place_with_a_level_narrows_a_profile(start):
+    settings = start(profile="branch", write_branches="dev:suggest")
+    policy = await effective(settings)
+    assert policy.others_level_at(("dev", "docs")) == "suggest"
+    assert not policy.may_create_at(("dev", "docs"))
+
+
+async def test_a_place_cant_raise_a_profiles_level(start, tmp_path):
+    path = write_profile(
+        tmp_path,
+        "name = 'P'\n[settings]\naccess = 'write'\nwrite_branches = 'dev:comment'",
+    )
+    with pytest.raises(PolicyError, match="suggest on other people's content"):
+        await effective(start(profile=str(path), write_branches="dev:suggest"))
+    with pytest.raises(PolicyError, match="creating content"):
+        await effective(start(profile=str(path), write_branches="dev:comment+create"))
+    policy = await effective(start(profile=str(path), write_branches="dev:view"))
+    assert policy.others_level_at(("dev", "x")) == "view"
