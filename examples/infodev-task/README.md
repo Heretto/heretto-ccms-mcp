@@ -20,7 +20,7 @@ the first real trial (November 2026).
      `HERETTO_API_TOKEN` line. Never leave that line empty: an empty value
      stops the server;
    - the working set in the comments (branch, folder, map);
-   - `HERETTO_WRITE_PATHS`: the one folder the agent may change;
+   - `HERETTO_WRITE_PATHS`: the one folder the agent may change, kept at `:suggest+create` (writers' topics get tracked changes only; new content is created directly);
    - `HERETTO_STATE_DIR`: `~/.heretto-ccms-mcp/tasks/<TICKET>/state`;
      `HERETTO_UPLOAD_DIRS`: the task folder's `screenshots/`.
 4. **Browser sign-in:** copy `browser.env.example` to

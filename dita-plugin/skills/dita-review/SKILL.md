@@ -77,8 +77,9 @@ review; use it only when the team asks for notes in the content, or when
 `add_comment` isn't available.
 
 `suggest_change`, `add_comment`, `add_draft_comment`, `resolve_draft_comment`
-and `resolve_suggestion` are beta tools that an administrator may not have turned
-on. While each is off, the matching `edit_document` operation (`comment`,
+and `resolve_suggestion` come with writing, but an administrator can turn each
+off, and a place's level can allow less (begin_work's connection lists the
+levels). While each is off, the matching `edit_document` operation (`comment`,
 `resolve_comment`, `resolve_suggestion`) is refused too. When they're in your
 tool list, use them as above. Only if they aren't:
 
@@ -135,7 +136,7 @@ only within what your user asked for.
 - A suggestion's card closes when you accept or reject the suggestion with
   `resolve_suggestion`; `set_comment_status` doesn't take suggestions.
 
-`add_comment`, `reply_to_comment` and `set_comment_status` are beta tools too. If
+`add_comment`, `reply_to_comment` and `set_comment_status` can be turned off too. If
 they aren't in your tool list, put what you'd raise or answer in your final
 message.
 
