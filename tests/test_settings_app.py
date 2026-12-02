@@ -411,3 +411,21 @@ async def test_done_stops_it(tmp_path):
         await asyncio.wait_for(app.wait(), 10)
     finally:
         await app.stop()
+
+
+def test_own_profiles_are_offered_with_the_built_in_ones(tmp_path, monkeypatch):
+    from heretto_ccms_mcp.settings_app import _profiles
+
+    monkeypatch.setenv("HERETTO_STATE_DIR", str(tmp_path))
+    folder = tmp_path / "profiles"
+    folder.mkdir()
+    (folder / "acme-reviewers.toml").write_text(
+        'name = "Acme reviewers"\ndescription = "Acme review team."\n'
+        '[settings]\naccess = "write"\nsuggest_only = true\n'
+    )
+    (folder / "broken.toml").write_text("not toml [")
+    found = {p["id"]: p for p in _profiles()}
+    assert {"researcher", "maintainer", "acme-reviewers"} <= set(found)
+    assert found["acme-reviewers"]["own"] is True
+    assert found["acme-reviewers"]["description"] == "Acme review team."
+    assert "broken" not in found

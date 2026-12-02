@@ -129,11 +129,11 @@ button[disabled] { opacity: .55; cursor: not-allowed; transform: none; }
 .lvl b { display: block; font-size: 13.5px; }
 .lvl span { color: var(--ink-3); font-size: 12.5px; }
 .places { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-.place { display: grid; grid-template-columns: minmax(0, 1fr) 150px 190px 40px; gap: 12px; align-items: center; padding: 11px 14px; border-top: 1px solid var(--line); }
+.place { display: grid; grid-template-columns: minmax(0, 1fr) 136px 150px 32px; gap: 12px; align-items: center; padding: 11px 14px; border-top: 1px solid var(--line); }
 .place:first-child { border-top: none; }
 .place.head { background: var(--panel-2); color: var(--ink-3); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; padding-top: 9px; padding-bottom: 9px; }
 .place .where { display: flex; gap: 10px; align-items: center; min-width: 0; }
-.place .where .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place .where .path { overflow-wrap: break-word; line-height: 1.35; }
 .kind { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; padding: 2px 7px; border-radius: 5px; background: var(--panel-2); color: var(--ink-3); border: 1px solid var(--line); flex: none; }
 .place.elsewhere { background: var(--panel-2); }
 .empty { padding: 22px 14px; text-align: center; color: var(--ink-3); font-size: 14px; border-top: 1px solid var(--line); }
@@ -438,6 +438,9 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
     for (const c of children.flat()) if (c != null) node.append(c.nodeType ? c : document.createTextNode(c));
     return node;
   };
+  // A path that may wrap only after its slashes.
+  const breakable = (path) => path.split("/").flatMap((part, i, all) =>
+    i < all.length - 1 ? [part + "/", document.createElement("wbr")] : [part]);
   const LEVEL_NAMES = { view: "Read only", comment: "Comment", suggest: "Suggest", edit: "Edit" };
 
   let state = null;           // from the server
@@ -501,10 +504,10 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
     $("file").textContent = s.env_file;
     $("org").value = s.connection.org; $("base_url").value = s.connection.base_url; $("account").value = s.connection.account;
     $("token").value = "";
-    $("token").placeholder = s.connection.token_stored ? "•••••••• stored — type to replace" : "Paste the agent's API token";
+    $("token").placeholder = s.connection.token_stored ? "•••••••• (stored)" : "Paste the agent's API token";
     $("token-help").textContent = s.connection.token_in_file
       ? "The token is in your settings file. A new token goes to the system keychain; then delete HERETTO_API_TOKEN from the file."
-      : "Saved in your system keychain, never in the settings file.";
+      : s.connection.token_stored ? "A token is stored in your system keychain. To replace it, type a new one." : "Saved in your system keychain, never in the settings file.";
     for (const name of s.fixed) lockField(name);
     $("agent_id").value = form.options.agent_id; $("suggest_only").checked = form.options.suggest_only;
     $("style_guide").value = form.options.style_guide; $("upload_dirs").value = form.options.upload_dirs;
@@ -581,7 +584,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
           onchange: (e) => { p.create = e.target.checked; p._touched = true; changed(); renderPlaces(); } }),
         el("span", { class: "track" }), el("span", { text: p.create ? (p.level === "view" ? "Add new content only" : "Can create") : "Can't create" }));
       rows.append(el("div", { class: "place", role: "row" },
-        el("div", { class: "where" }, el("span", { class: "kind", text: p.kind === "folder" ? "Folder" : "Branch" }), el("span", { class: "path mono", title: p.place, text: p.place })),
+        el("div", { class: "where" }, el("span", { class: "kind", text: p.kind === "folder" ? "Folder" : "Branch" }), el("span", { class: "path mono", title: p.place }, ...breakable(p.place))),
         level, create,
         el("button", { type: "button", class: "quiet icon", "aria-label": `Remove ${p.place}`, disabled: !!state.policy_file || undefined, text: "✕",
           onclick: () => { form.places.splice(i, 1); renderPlaces(); changed(); } })));

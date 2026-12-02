@@ -21,8 +21,8 @@
   <text x="70" y="162" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" fill="#111827" font-size="16px" font-weight="600">Profile (Setup)</text>
   <text x="70" y="184" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" fill="#4B5563" font-size="14px">The team's setup. Optional.</text>
 
-  <text x="92" y="230" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" fill="#111827" font-size="16px" font-weight="600">Settings file and extension form</text>
-  <text x="92" y="252" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" fill="#4B5563" font-size="14px">In the form, Allow changes off means read-only.</text>
+  <text x="92" y="230" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" fill="#111827" font-size="16px" font-weight="600">Your settings</text>
+  <text x="92" y="252" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" fill="#4B5563" font-size="14px">The settings page writes them. Places and levels.</text>
 
   <text x="114" y="298" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" fill="#1D4ED8" font-size="16px" font-weight="600">Access picker</text>
   <text x="114" y="320" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" fill="#4B5563" font-size="14px">Chosen by you in a chat. Optional.</text>

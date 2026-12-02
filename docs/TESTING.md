@@ -17,7 +17,7 @@ Follow the [quick start](../README.md#quick-start) in the README. It tells you h
 
 **Use an account for the agent, not your own Heretto login.** Ask your Heretto administrator for it. With your own account, Heretto cannot show which changes are yours and which are the agent's, and the agent treats your comments as its own. See [Agent identity](HOW-IT-WORKS.md#agent-identity).
 
-Leave **Allow changes** off for now (Claude Desktop), or put only your organization and account in the settings file (Claude Code). Then ask Claude:
+Do not change any other settings yet: Claude starts read-only. Then ask Claude:
 
 > Which Heretto tools do you have?
 
@@ -29,24 +29,21 @@ It must list reading tools, such as `search`, `get_folder`, `read_document`, `fi
 2. Make sure that the agent's account can edit in it. Your Heretto administrator may need to do this.
 3. Copy two or three topics into it, and a map that uses them, if you like. Use copies, not your real content.
 
-Then find the folder's path. Ask Claude:
-
-> List the Heretto branches. Then find the folder named agent-sandbox (search with search_type FOLDERS_ONLY) and tell me its repository path (xmldb-uri) and its UUID.
-
-The path looks like `master/docs/documents/agent-sandbox`: the branch, the repository, `documents`, then the folders. Copy it exactly, with the same capital letters.
+You do not need the folder's path: the settings page finds the folder by name.
 
 ## Step 3: Let Claude change content in the sandbox
 
 This is the [Sandbox author](SETUPS.md#3-sandbox-author) setup.
 
-**Claude Desktop extension:**
+1. Open the settings page. In Claude Desktop, ask Claude to "open Heretto settings" and click **Open settings**. In Claude Code, run `heretto-ccms-mcp configure` in a terminal.
+2. Under **Setup**, choose **Sandbox**.
+3. Under **Where Claude works**, click **Folder**, search for `agent-sandbox`, and add it. Leave it at **Edit**, with **Can create** on.
+4. Under **How Claude works**, set **Name recorded on changes**, for example `claude-yourname`.
+5. Check **What Claude can do**, and click **Save settings**.
 
-1. Open **Settings**, then **Extensions**, then **Heretto CCMS**. Turn on **Allow changes**. Set **Name recorded on changes**, for example `claude-yourname`.
-2. In a new chat, ask Claude to "limit where you can work". A panel opens. Choose your sandbox folder, mark it **Read and change**, and save.
+From Claude Desktop, the new settings apply at once. In Claude Code, start a new session.
 
-Until you choose the folder, Claude can change content anywhere the account can. Choose the folder before you ask for changes.
-
-**Claude Code (settings file):** add these lines to `~/.heretto-ccms-mcp/.env`, with your sandbox path, then restart Claude Code:
+**Or, with the settings file:** add these lines to `~/.heretto-ccms-mcp/.env`, with your sandbox's path, then restart Claude Code. To find the path, ask Claude: "Find the folder named agent-sandbox and tell me its repository path."
 
 ```env
 HERETTO_ACCESS=write
@@ -56,7 +53,7 @@ HERETTO_AGENT_ID=claude-yourname
 
 The review tools (suggestions and comments), pausing and impact analysis are on whenever writing is on. See [Review tools and beta tools](REFERENCE.md#review-tools-and-beta-tools).
 
-Optional: if you have a house style guide in the [right format](HOW-IT-WORKS.md#style-guide), add it (**Style guide** in the extension, or `HERETTO_STYLE_GUIDE=` with its full path). Claude then reads the rules before it writes or reviews.
+Optional: if you have a house style guide in the [right format](HOW-IT-WORKS.md#style-guide), add it (**Style guide** in the settings page, or `HERETTO_STYLE_GUIDE=` with its full path). Claude then reads the rules before it writes or reviews.
 
 Ask again:
 

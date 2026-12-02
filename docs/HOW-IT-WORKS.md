@@ -211,7 +211,7 @@ The administrator turns it on in one of these places:
 
 - `HERETTO_SUGGEST_ONLY=true` in the settings;
 - `suggest_only = true` in a policy file or in a profile (the built-in `reviewer` profile does this);
-- **Suggestions only** in the Claude Desktop extension, with **Allow changes** on.
+- **Suggestions only** in the settings page.
 
 If any one of them turns it on, it is on. `HERETTO_SUGGEST_ONLY=false` does not turn off a policy file's setting. With a profile that turns it on, `HERETTO_SUGGEST_ONLY=false` stops the server.
 

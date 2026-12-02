@@ -6,6 +6,17 @@ This folder holds the screenshots and diagrams for the user docs. This page list
 - **Nice-to-have:** 12 images (N1 to N12).
 - **Considered and left out:** at the end, with the reason.
 
+## Changed on 2026-12-02: the settings page
+
+The Claude Desktop form now has only the connection (Organization, Heretto address, Account email, API token). Everything else moved to the settings page. So:
+
+- **Done (generated, not captured):** `settings-page.png` (the settings page: Connection, Setup, What Claude can do) and `settings-places.png` (Where Claude works, with levels). They were rendered from the real page with sample data. Replace them with captures from a real instance if you prefer.
+- **Removed:** `claude-desktop-allow-changes.png`, `claude-desktop-setup-field.png`, `claude-desktop-setup-file.png`, `claude-desktop-branches-field.png`, `claude-desktop-more-settings.png` (those fields are gone).
+- **M1** now shows four fields only. Check that the existing `claude-desktop-settings-form.png` shows no other fields; if it does, capture it again.
+- **M2** (access picker) now shows a level and **Can create** for each location, and a **More settings…** link.
+- **New, must-have: M8. `claude-desktop-settings-panel.png`.** The panel that "open Heretto settings" shows in a chat, with **Open settings**. Goes in [HOW-IT-WORKS.md](../HOW-IT-WORKS.md), "The settings page".
+- **N4** is no longer needed (no Setup or Allow changes fields).
+
 ## Conventions
 
 - **Format.** Screenshots are PNG. Diagrams are SVG, with text as real text (not outlines), so they stay sharp and searchable.

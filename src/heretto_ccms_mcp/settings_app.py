@@ -637,7 +637,35 @@ def _profiles() -> list[dict]:
                 "beta": sorted(profile.tools("enable_tools")),
             }
         )
+    # The person's or the team's own profiles, as find_profile finds them by
+    # name: a file in <state dir>/profiles/.
+    state = os.environ.get("HERETTO_STATE_DIR") or "~/.heretto-ccms-mcp"
+    folder = Path(state).expanduser() / "profiles"
+    for path in sorted(folder.glob("*.toml")) if folder.is_dir() else []:
+        if path.stem in {r["id"] for r in result}:
+            continue
+        try:
+            profile = read_profile(path, source=path.name)
+        except Exception:  # an invalid file: the server would refuse it too
+            continue
+        result.append(
+            {
+                "id": path.stem,
+                "name": profile.name,
+                "description": profile.description or "Your own setup.",
+                "needs": list(profile.needs),
+                "beta": sorted(profile.tools("enable_tools")),
+                "own": True,
+            }
+        )
     return result
+
+
+def _shown(path: Path) -> str:
+    """A path for people: the home folder as ~."""
+    home = str(Path.home())
+    text = str(path)
+    return "~" + text[len(home) :] if text.startswith(home + os.sep) else text
 
 
 def page_state(env_file: Path) -> dict:
@@ -661,7 +689,7 @@ def page_state(env_file: Path) -> dict:
             token_stored = bool(load_token(conn.address, account))
     token_in_file = bool(file_values.get("HERETTO_API_TOKEN"))
     return {
-        "env_file": str(env_file),
+        "env_file": _shown(env_file),
         "env_file_exists": env_file.exists(),
         "fixed": sorted(environment),
         "policy_file": values.get("HERETTO_POLICY_FILE"),
@@ -956,7 +984,7 @@ def build_app(
         return {
             "ok": True,
             "applied": applied,
-            "file": str(settings_file()),
+            "file": _shown(settings_file()),
             "token_stored_in": stored_in,
             "state": page_state(settings_file()),
         }

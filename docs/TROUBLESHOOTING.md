@@ -2,6 +2,7 @@
 
 Find the symptom, then read what to do.
 
+- [Heretto is not connected: repair mode](#heretto-is-not-connected-repair-mode)
 - [The agent has no Heretto tools, or the server shows as failed](#the-agent-has-no-heretto-tools-or-the-server-shows-as-failed)
 - [The agent can read but can't make changes](#the-agent-can-read-but-cant-make-changes)
 - [A change was refused](#a-change-was-refused)
@@ -11,9 +12,17 @@ Find the symptom, then read what to do.
 - [The DITA plugin on Windows](#the-dita-plugin-on-windows)
 - [Reporting a problem](#reporting-a-problem)
 
+## Heretto is not connected: repair mode
+
+The server does not run with settings that it cannot fully use. It never runs with only some of its rules. Instead it starts in **repair mode**: Claude has only the `open_settings` tool, and tells you that Heretto is not connected, and why.
+
+**Fix the settings in the settings page.** In Claude Desktop, ask Claude to "open Heretto settings" and click **Open settings**. Save the fixed settings, and Claude uses them at once. In Claude Code, run `heretto-ccms-mcp configure`, then start a new session. The messages below tell what each problem means.
+
+A wrong API token is the exception: Claude does not try a token that Heretto refused again. Correct it (in Claude Desktop, in the extension's form), then restart the client.
+
 ## The agent has no Heretto tools, or the server shows as failed
 
-If a setting is wrong, the server does not start. It writes a message that tells you why. It does not start with weaker protection.
+If the server cannot start at all, it writes a message that tells you why.
 
 ### See the message
 
@@ -33,7 +42,7 @@ If a setting is wrong, the server does not start. It writes a message that tells
   $env:HERETTO_ENV_FILE="$HOME\.heretto-ccms-mcp\.env"; & "$HOME\heretto-ccms-mcp\.venv\Scripts\heretto-ccms-mcp.exe"
   ```
 
-  If the settings are correct, it shows `Configured for organization: ...` and waits. Press Ctrl+C to stop it. If not, it shows `Configuration error:` and the reason.
+  If the settings are correct, it shows `Configured for organization: ...` and waits. Press Ctrl+C to stop it. If not, it shows `Configuration error:`, the reason, and that it starts in repair mode.
 
 ### What the message means
 
@@ -43,15 +52,15 @@ If a setting is wrong, the server does not start. It writes a message that tells
 | `is set but empty` | A setting has nothing after `=`. Delete the line, or give a value. For `HERETTO_API_TOKEN`: if the token is in the keychain, delete the line |
 | `names unknown tool(s)` | A tool name in `HERETTO_ENABLE_TOOLS` or `HERETTO_DISABLE_TOOLS` is spelled wrong. The message lists the valid names |
 | `HERETTO_ENV_FILE must name an existing file` | The path to the settings file is wrong. Use the full path |
-| `Writing requires HERETTO_AGENT_ID` | Add `HERETTO_AGENT_ID` (in the extension: **Name recorded on changes**) |
+| `Writing requires HERETTO_AGENT_ID` | Add `HERETTO_AGENT_ID` (in the settings page: **Name recorded on changes**) |
 | `No API token` | The token is not in the keychain for this account. Run `store-token` (see the [quick start](../README.md#claude-code)). If you changed `HERETTO_ACCOUNT` or `HERETTO_BASE_URL`, store it again: the keychain keeps one token for each account and address |
 | `There's no system keychain available here` | On Linux without a desktop: put `HERETTO_API_TOKEN` in the settings file |
 | `HERETTO_POLICY_FILE cannot be combined with` | Use a policy file or the simple settings, not both |
 | `Scope ...: branch ... doesn't exist` or `repository ... doesn't exist` | A path in `HERETTO_WRITE_PATHS` or the policy is wrong. Find it again (see [Finding paths and IDs](REFERENCE.md#finding-paths-and-ids)) |
-| `needs HERETTO_WRITE_PATHS` or `needs HERETTO_WRITE_BRANCHES` | The profile needs the folders or the branch that Claude may change. In the extension, fill in **Advanced: hard limit on changes** (folders) or **Advanced: branches Claude may change**. In the settings file, add the setting |
-| `Choose a setup by name ("Setup") or by file ("Setup file"), not both` | In the extension, clear one of the two fields |
+| `needs HERETTO_WRITE_PATHS` or `needs HERETTO_WRITE_BRANCHES` | The profile needs the folders or the branch that Claude may change. In the settings page, add them under **Where Claude works**. In a team's extension, fill in the field in the extension's form. In the settings file, add the setting |
+| `Invalid place` | A place in `HERETTO_WRITE_BRANCHES` or `HERETTO_WRITE_PATHS` has a wrong level. Write it as `place:level`, with `view`, `comment`, `suggest` or `edit`. See [Places and levels](REFERENCE.md#places-and-levels) |
 | A message that names a profile | The profile cannot be found or read, or another setting contradicts it. Other settings can only narrow a profile. See [Profiles](REFERENCE.md#profiles) |
-| `Heretto refused this account's credentials` (`401`) | The account or the token is wrong, or the token was replaced. After one refusal, the server stops contacting Heretto, because 5 failed sign-ins lock the account for 30 minutes (also for the correct token). Correct the token in every place that uses it, wait 30 minutes if the account is locked, then restart |
+| `Heretto refused this account's credentials` (`401`) | The account or the token is wrong, or the token was replaced. After one refusal, the server stops contacting Heretto and never tries that token again, because 5 failed sign-ins lock the account for 30 minutes (also for the correct token). Correct the token in every place that uses it (in Claude Desktop: the extension's form), wait 30 minutes if the account is locked, then restart |
 | `403` | Heretto does not let the account do this. Ask your Heretto administrator |
 | `is not supported` | Your Heretto instance is older than version 2026 |
 | `Agent journal ... is corrupt` | Report it (see below). Do not delete the file: it can list changes that must be finished. Examine it, then move it to a different place |
@@ -69,10 +78,8 @@ Settings in your environment win over the settings file. If a setting seems to h
 
 The server started read-only. This is the default.
 
-- **Claude Desktop extension:** turn on **Allow changes**. (Allow changes off is always read-only.)
-- **Settings file:** add `HERETTO_ACCESS=write` and `HERETTO_AGENT_ID`, or a profile that allows changes. See [SETUPS.md](SETUPS.md).
-
-Then restart the client. Ask "Which Heretto tools do you have?" The list must now include `begin_work`, `edit_document` and `finish_work`.
+- **Settings page:** choose a setup that allows changes, or add a place under **Where Claude works** with a level above Read only. Set **Name recorded on changes**, and save.
+- **Settings file:** add `HERETTO_ACCESS=write` and `HERETTO_AGENT_ID`, or a profile that allows changes. See [SETUPS.md](SETUPS.md). Then restart the client. Ask "Which Heretto tools do you have?" The list must now include `begin_work`, `edit_document` and `finish_work`.
 
 The agent may have these tools but refuse a direct edit. Then the setup or the document's status allows only suggestions. See [A change was refused](#a-change-was-refused).
 

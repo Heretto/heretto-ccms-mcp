@@ -44,7 +44,7 @@ These are guardrails against mistakes. The real limit is the agent's Heretto acc
 
 Create an API token for the agent's account in Heretto (see Heretto's documentation). An account can have several tokens: give each place its own. With single sign-on, a token is the only way to use the API.
 
-> **Do not lock the account.** Heretto locks an account for 30 minutes after 5 failed sign-ins, also after you correct the token. When you replace a token, first update every place that uses it: the settings file, the keychain and the Claude Desktop extension. Then use them again. After one refused sign-in, the server stops contacting Heretto until it starts again.
+> **Do not lock the account.** Heretto locks an account for 30 minutes after 5 failed sign-ins, also after you correct the token. When you replace a token, first update every place that uses it: the settings page (or the keychain) and the Claude Desktop extension's form. Then use them again. After one refused sign-in, the server stops contacting Heretto until it starts again.
 
 ## Install and connect
 
@@ -56,12 +56,12 @@ This is the easiest way. You do not need Python or a terminal.
 2. **Install it:** double-click the file, or open **Settings**, then **Extensions**, in Claude Desktop, and drag the file in. Click **Install**.
 
    Claude Desktop warns that the extension can access everything on your computer. It shows this warning for every local extension, because an extension runs as a program on your computer. A server installed with Python (see Claude Code, below) has the same access, without the warning. This server writes only in its own folder (by default `~/.heretto-ccms-mcp`), and reads only that folder and the files that you give it, such as a style guide or an images folder. See [SECURITY.md](docs/SECURITY.md).
-3. **Fill in the form:** **Organization**, **Account email** and **API token**. Leave **Heretto address** blank, unless your address is not `https://<organization>.heretto.com`. Leave **Setup** blank and **Allow changes** off for now.
+3. **Fill in the form:** **Organization**, **Account email** and **API token**. Leave **Heretto address** blank, unless your address is not `https://<organization>.heretto.com`. That is all the form has: it only connects Claude to Heretto.
 
-   <img src="docs/images/claude-desktop-settings-form.png" alt="The Heretto CCMS extension's settings form in Claude Desktop, with the organization, Heretto address, the agent's account email and a hidden API token filled in" width="420">
+   <img src="docs/images/claude-desktop-settings-form.png" alt="The Heretto CCMS extension's form in Claude Desktop, with the organization, Heretto address, the agent's account email and a hidden API token filled in" width="420">
 4. **Enable** the extension, then open a new chat.
 
-To change a setting later, open **Settings**, then **Extensions**, then **Heretto CCMS**.
+Claude starts read-only. To choose what Claude may do and where, ask Claude in a chat to "open Heretto settings" (see [Choose a setup](#choose-a-setup)). To change the connection later, open **Settings**, then **Extensions**, then **Heretto CCMS**.
 
 ### Claude Code
 
@@ -179,25 +179,28 @@ If it has no Heretto tools, see [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 By default, **the agent can only read.** It can read everything that its account can read, and it changes nothing. If the agent says "I can't make changes", this is why.
 
-<img src="docs/images/claude-desktop-allow-changes.png" alt="The Allow changes and Suggestions only switches in the Claude Desktop extension's form, both off" width="480">
-
 When you turn changes on, know these defaults:
 
-- **Edits are direct.** The agent makes a tracked change (a suggestion) only in three cases: you ask for it, the document's status in Heretto allows only suggestions, or suggestions-only mode is on.
+- **Edits are direct.** The agent makes a tracked change (a suggestion) only when you ask for it, when the place's level for other people's content is Suggest, when the document's status in Heretto allows only suggestions, or when suggestions-only mode is on.
+- **The agent's own drafts stay clean.** It edits the documents that it created directly while they are drafts, without suggestions or comments on its own work. Levels for other people's content apply per place. See [Your content and other people's](docs/HOW-IT-WORKS.md#your-content-and-other-peoples).
 - **The agent can change content anywhere the account can**, until you limit it to folders or branches.
 - **The review tools come with writing.** The agent can also suggest changes, comment, reply, accept or reject suggestions, and pause work. Impact analysis is always on: it only reads.
 - **The beta tools are off.** These are publishing, translation jobs and whole-topic comments. See [Beta tools](docs/REFERENCE.md#beta-tools).
 
 The details are in [What the default does](docs/SETUPS.md#what-the-default-does).
 
-To turn changes on:
+To turn changes on, open the settings page:
 
-- **Claude Desktop extension:** turn on **Allow changes**. Then, in a chat, ask Claude to "limit where you can work", and choose the folders (see below).
-- **Settings file:** choose a setup in [SETUPS.md](docs/SETUPS.md), and add its lines to the file.
+- **Claude Desktop:** in a chat, ask Claude to "open Heretto settings", and click **Open settings** in the panel.
+- **Claude Code and other clients:** run `heretto-ccms-mcp configure` (with its full path, for example `~/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp configure`).
 
-### Choosing where Claude works: the access picker
+Choose a setup, add the branches and folders where Claude works with a level for each, and save. See [How to configure a setup](docs/SETUPS.md#how-to-configure-a-setup).
 
-In Claude Desktop, ask Claude to "limit where you can work". A panel opens in the chat. Choose the branches and folders that Claude may read or change, and save. The choice can only narrow what the settings allow. It stays until you change it. See [The access picker](docs/HOW-IT-WORKS.md#the-access-picker).
+<img src="docs/images/settings-places.png" alt="The settings page's Where Claude works section: places with a level for other people's content and a Can create switch" width="720">
+
+### Narrowing access during a chat: the access picker
+
+In Claude Desktop, ask Claude to "limit where you can work". A panel opens in the chat. Choose the branches and folders that Claude may read or change, with a level for each, and save. The choice can only narrow what the settings allow. It stays until you change it. See [The access picker](docs/HOW-IT-WORKS.md#the-access-picker).
 
 ## Choose a setup
 
@@ -211,7 +214,7 @@ In Claude Desktop, ask Claude to "limit where you can work". A panel opens in th
 | 4. Branch author | Do a ticket on a working branch, which a person reviews before the merge |
 | 5. Trusted maintainer | Bulk maintenance across the documentation, publishing and translation jobs |
 
-Each setup is also a built-in profile: a file that holds all the settings of the setup. To use one, type its name in the extension's **Setup** field, or set `HERETTO_PROFILE` in the settings file.
+Each setup is also a built-in profile: a file that holds all the settings of the setup. To use one, choose it under **Setup** in the settings page, or set `HERETTO_PROFILE` in the settings file.
 
 To make one setup the default for every author, build it into your own Claude Desktop extension. See [DEPLOYING.md](docs/DEPLOYING.md).
 

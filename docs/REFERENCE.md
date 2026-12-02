@@ -164,7 +164,7 @@ HERETTO_ENABLE_TOOLS=add_topic_comment,list_publishing_scenarios,publish,get_pub
 
 ## Profiles
 
-A profile is one TOML file that defines a whole setup. You choose a profile with `HERETTO_PROFILE`, or with the **Setup** or **Setup file** field of the Claude Desktop extension. [SETUPS.md](SETUPS.md#your-own-setup-profiles) tells how to write, test and share one. [DEPLOYING.md](DEPLOYING.md) tells how to build one into an extension for your team.
+A profile is one TOML file that defines a whole setup. You choose a profile with `HERETTO_PROFILE`, or under **Setup** in the settings page (which lists the built-in profiles and the files in `~/.heretto-ccms-mcp/profiles/`). [SETUPS.md](SETUPS.md#your-own-setup-profiles) tells how to write, test and share one. [DEPLOYING.md](DEPLOYING.md) tells how to build one into an extension for your team.
 
 ### Choosing a profile
 
@@ -226,7 +226,7 @@ A profile cannot have `account`, `api_token` (these belong to each person), `pol
 
 The profile is a limit. Your other settings (environment variables, the settings file, the settings page) can make it narrower. They cannot make it wider. A setting that would make it wider stops the server, with a message such as `Profile 'Reviewer': HERETTO_SUGGEST_ONLY=false would turn off suggestions-only mode; your settings can only narrow a profile, never widen it`.
 
-![Nested boxes: the Heretto permissions of the agent's account contain the profile, which contains the settings file and extension form, which contain the access picker. Each layer can only narrow the one outside it, and Heretto's own rules apply inside every layer.](images/setup-limits.svg)
+![Nested boxes: the Heretto permissions of the agent's account contain the profile, which contains the settings (the settings page or file), which contain the access picker. Each layer can only narrow the one outside it, and Heretto's own rules apply inside every layer.](images/setup-limits.svg)
 
 | Your setting | With a profile |
 |---|---|

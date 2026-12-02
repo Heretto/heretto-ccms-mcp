@@ -3,6 +3,7 @@ instance: Heretto's <owner> must match the agent's account for its own topics,
 and a topic another account created must get the place's level."""
 
 import pytest
+import pytest_asyncio
 
 from heretto_ccms_mcp import server as server_module
 from heretto_ccms_mcp.policy import PolicyDenied
@@ -13,8 +14,8 @@ from .conftest import make_client
 from .harness import Sandbox, ToolError, Tools
 
 
-@pytest.fixture
-def at_level(monkeypatch, live_settings, live_config, run_folder, tmp_path):
+@pytest_asyncio.fixture(loop_scope="session")
+async def at_level(monkeypatch, live_settings, live_config, run_folder, tmp_path):
     """Wire the server's tools to a client whose run folder has ``level``."""
     clients = []
 
@@ -87,7 +88,7 @@ async def test_own_topic_is_edited_directly_at_view(sandbox, at_level, live_conf
     )
     assert result["track_changes"] is False
     assert b"New text" in await sandbox.client.get_document_content(doc_id)
-    await tools.call("finish_work")
+    await tools.call("finish_work", summary="Integration: levels")
 
 
 async def test_someone_elses_topic_gets_the_level(sandbox, reviewer_client, at_level):
@@ -125,7 +126,7 @@ async def test_someone_elses_topic_gets_the_level(sandbox, reviewer_client, at_l
             ),
             reason="Integration: create refused",
         )
-    await tools.call("finish_work")
+    await tools.call("finish_work", summary="Integration: levels")
 
 
 async def test_the_place_rule_runs_before_anything_is_sent(
@@ -137,4 +138,4 @@ async def test_the_place_rule_runs_before_anything_is_sent(
     await manager.begin_work(title="View only", intent="test")
     with pytest.raises(PolicyDenied, match="only reading"):
         await manager.update_metadata(doc_id, {"status": "in_review"}, "r")
-    await manager.finish_work()
+    await manager.finish_work("Integration: levels")

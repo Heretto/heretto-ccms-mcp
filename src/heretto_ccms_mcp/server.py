@@ -60,6 +60,7 @@ from .impact import analyze_impact
 from .locks import LockKind, classify
 from .orgconfig import fills, placeholders
 from .policy import (
+    CREATE_OPERATIONS,
     OPERATIONS,
     Access,
     PolicyDenied,
@@ -2256,6 +2257,15 @@ async def handle_call_tool(
     _refresh_access()
     try:
         if name not in LOCAL_TOOLS and not client.policy.possible(_operation(name)):
+            if _operation(name) in CREATE_OPERATIONS and client.policy.possible(
+                "update_metadata"
+            ):
+                raise PolicyDenied(
+                    "New content can't be created: no place where your settings "
+                    "allow changes allows creating. Ask the user to turn on 'Can "
+                    "create' for a place (open_settings), or change existing "
+                    "content instead"
+                )
             raise PolicyDenied(f"Policy does not allow '{name}'")
         if name in APP_TOOLS and not _app_available(name):
             panel = "settings panel" if name in SETTINGS_TOOLS else "access picker"

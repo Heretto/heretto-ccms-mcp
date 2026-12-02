@@ -45,6 +45,7 @@ If you set only the organization, the account and the API token, you get these d
   - the document's status in Heretto allows only suggestions (for example, if your organization sets In Review to allow only suggestions);
   - [suggestions-only mode](HOW-IT-WORKS.md#suggestions-only-mode) is on (the Reviewer setup).
 - **Once writing is on, the agent can change content anywhere the account can**, unless you limit it to folders or branches.
+- **The agent's own drafts are its own.** It edits the documents it created directly while they are drafts. Levels for other people's content (View, Comment, Suggest, Edit) apply where you set them. See [Your content and other people's](HOW-IT-WORKS.md#your-content-and-other-peoples).
 - **The review tools come with writing.** Once writing is on, the agent can also suggest changes, comment, reply, accept or reject suggestions, and pause work. Impact analysis is always on: it only reads.
 - **The beta tools are off.** These are publishing, translation jobs and whole-topic comments. See [Beta tools](REFERENCE.md#beta-tools).
 - **Branch choice.** Each unit of work changes one branch. If the agent can change more than one branch, it asks you which one.
@@ -56,23 +57,29 @@ To see what a session can do, ask the agent: "Which Heretto tools do you have, a
 
 ## How to configure a setup
 
-Each setup below shows two ways to configure it:
+**Use the settings page.** It opens in your browser and reads your branches, folders and statuses from Heretto, so you choose from lists:
 
-- **Claude Desktop extension:** fields in the extension's settings form. Open **Settings**, then **Extensions**, then **Heretto CCMS**.
-- **Settings file:** lines in your settings file, `~/.heretto-ccms-mcp/.env` (Claude Code, or Claude Desktop without the extension). See the [quick start](../README.md#quick-start).
+- **Claude Desktop:** in a chat, ask Claude to "open Heretto settings". A panel opens in the chat. Click **Open settings**.
+- **Claude Code and other clients:** run `heretto-ccms-mcp configure` in a terminal.
 
-The simplest way is a **built-in profile**. A profile is a file that sets all the settings of a setup at once. To use one:
+<img src="images/settings-page.png" alt="The settings page: Connection, Setup with the five ready-made setups, and the What Claude can do summary" width="720">
 
-- In the extension, type its name in the **Setup** field, for example `reviewer`. Case does not matter. For a setup that makes changes, also turn on **Allow changes**. (The field is a text field because Claude Desktop extension forms cannot have dropdown lists. This is a Claude Desktop limit, not a limit of this server.)
-- In the settings file, set `HERETTO_PROFILE` to its name.
+On the page:
 
-<img src="images/claude-desktop-setup-field.png" alt="The Setup field in the Claude Desktop extension's form, with researcher typed in" width="480">
+1. Under **Setup**, choose one of the five setups below, or **Custom**. A setup is a built-in profile: a file that holds all the settings of a setup.
+2. Under **Where Claude works**, add branches and folders, and give each a level and **Can create**. Some setups need a folder or a branch: the page says so.
+3. Under **How Claude works**, set the name recorded on changes and the other options.
+4. Check **What Claude can do**, and click **Save settings**. If you opened the page from a chat, Claude uses the new settings at once.
+
+<img src="images/settings-places.png" alt="Where Claude works: places with a level for other people's content and a Can create switch, and Everything else set to Read only" width="720">
+
+**Or use a settings file.** Each setup below also shows the lines for your settings file, `~/.heretto-ccms-mcp/.env`. The settings page writes the same file. To use a setup by name, set `HERETTO_PROFILE`, for example `HERETTO_PROFILE=reviewer`.
 
 A profile is a limit: other settings can only narrow it. Each setup also shows the separate settings, if you prefer to set them yourself. With separate settings, you can also combine features freely (see [Mix and match](#mix-and-match)).
 
-![Nested boxes: the Heretto permissions of the agent's account contain the profile, which contains the settings file and extension form, which contain the access picker. Each layer can only narrow the one outside it, and Heretto's own rules apply inside every layer.](images/setup-limits.svg)
+![Nested boxes: the Heretto permissions of the agent's account contain the profile, which contains the settings, which contain the access picker. Each layer can only narrow the one outside it, and Heretto's own rules apply inside every layer.](images/setup-limits.svg)
 
-After a change, restart your client: in Claude Code, start a new session; in Claude Desktop, quit it completely and open it again.
+After you edit the settings file by hand, restart your client: in Claude Code, start a new session; in Claude Desktop, quit it completely and open it again.
 
 ---
 
@@ -110,7 +117,7 @@ Nothing changes. The agent's account appears only as a reader.
 
 **The agent's Heretto account:** its own account, never a person's. Give it read permission only. Then even a wrong setting cannot change content.
 
-**Claude Desktop extension:** set **Setup** to `researcher` (or leave it blank), and leave **Allow changes** off.
+**Settings page:** choose **Researcher** (or **Custom** with no places: that is read-only too).
 
 **Settings file:**
 
@@ -183,13 +190,13 @@ Close a topic in Heretto's editor before you ask the agent to review it. While i
 
 **The agent's Heretto account:** its own account, never a person's. It needs read permission, and edit permission where it reviews: suggestions and comment anchors are written into the document. Its name is on every suggestion and comment, so writers know which ones are the agent's.
 
-**Claude Desktop extension:**
+**Settings page:**
 
-- **Setup:** `reviewer`
-- **Allow changes:** on
+- **Setup:** Reviewer.
+- **Where Claude works:** optional. Add the branches or folders to review, to limit the review to them.
 - **Style guide:** your house style guide, if you have one in the [right format](HOW-IT-WORKS.md#style-guide).
 
-(Without a profile: turn on **Allow changes** and **Suggestions only**. Suggestions-only mode refuses `resolve_suggestion`, `publish` and `create_localization_job`.)
+(Without a profile: choose **Custom**, add the places to review with the level **Suggest**, and turn on **Suggestions only**. Suggestions-only mode refuses `resolve_suggestion`, `publish` and `create_localization_job`.)
 
 **Settings file:**
 
@@ -218,7 +225,7 @@ suggest_only = true
 disable_tools = ["resolve_suggestion"]
 ```
 
-To limit the review to some folders, also set `HERETTO_WRITE_PATHS` (in the extension, **Advanced: hard limit on changes**), or use the [access picker](HOW-IT-WORKS.md#the-access-picker). This narrows the profile.
+To limit the review to some folders, also set `HERETTO_WRITE_PATHS` (in the settings page, add them under **Where Claude works**), or use the [access picker](HOW-IT-WORKS.md#the-access-picker). This narrows the profile.
 
 ### Moving up
 
@@ -260,16 +267,16 @@ People who want to try the agent's editing safely, or draft new content away fro
 
 **The agent's Heretto account:** its own account, never a person's. Give it read permission, and edit permission only in the sandbox folder.
 
-First, create the folder in Heretto. Give the agent's account permission to edit there. Then ask the agent for the folder's path:
+First, create the folder in Heretto. Give the agent's account permission to edit there.
 
-> Find the folder named agent-sandbox (search with search_type FOLDERS_ONLY) and tell me its repository path.
+**Settings page:**
 
-The path looks like `master/docs/documents/agent-sandbox`.
+- **Setup:** Sandbox.
+- **Where Claude works:** click **Folder**, search for the folder by name, and add it. Leave its level at **Edit** with **Can create** on. The setup needs a folder: until you add one, the page does not save.
 
-**Claude Desktop extension:**
+Then Claude can never change content outside the folder.
 
-- **Simplest (no profile):** turn on **Allow changes**. Then, in a chat, ask Claude to "limit where you can work". A panel opens. Choose the sandbox folder, mark it **Read and change**, and save. See [The access picker](HOW-IT-WORKS.md#the-access-picker). **Until you choose a folder, Claude can change content anywhere the account can.**
-- **With the profile:** set **Setup** to `sandbox`, turn on **Allow changes**, and put the folder path in **Advanced: hard limit on changes**. The profile needs this field: without it, the server does not start. Then Claude can never change content outside the folder.
+For the settings file, you need the folder's path. Ask the agent: "Find the folder named agent-sandbox and tell me its repository path." The path looks like `master/docs/documents/agent-sandbox`.
 
 **Settings file:**
 
@@ -300,7 +307,7 @@ needs = ["write_paths"]
 access = "write"
 ```
 
-To separate several folders, use commas. To let the agent upload images, set an upload folder (`HERETTO_UPLOAD_DIRS`, or **Images folder** in the extension).
+To separate several folders, use commas. To let the agent upload images, set an upload folder (`HERETTO_UPLOAD_DIRS`, or **Images folder** in the settings page).
 
 ### Moving up
 
@@ -336,7 +343,7 @@ Teams that use working branches, and want the agent to do a ticket from start to
 ### What writers see in Heretto
 
 - **Direct edits** on the branch, each with a commit that has the agent's reason, the ticket and the branch.
-- **Tracked changes with Review panel cards**, if you ask for them. Many teams want direct edits for new content and tracked changes for existing content. Say so in your request, for example: "Create new topics directly. Make changes to existing topics as tracked changes." The agent then sets `track_changes` on edits to existing topics. (Settings cannot require this for existing content only. Suggestions-only mode would also stop the agent from creating topics.)
+- **Tracked changes with Review panel cards**, if you ask for them, or on writers' topics when the branch's level is **Suggest**. Many teams want direct edits for new content and tracked changes for existing content: set the branch to `branch:suggest+create`. The agent creates and edits its own new topics directly, and proposes every change to a writer's topic as a tracked change.
 - **Skipped documents**: if a writer has a topic open in Heretto's editor, the agent skips it and lists it in the report.
 - **A work report** in the chat. It lists every commit, every changed document, the skipped documents, validation problems, and open suggestions and comments. If `analyze_impact` is on, it also lists what else uses the changed content.
 
@@ -346,12 +353,11 @@ Teams that use working branches, and want the agent to do a ticket from start to
 
 First, create the working branch in Heretto.
 
-**Claude Desktop extension:**
+**Settings page:**
 
-- **Setup:** `branch`. **Allow changes:** on.
-- **Advanced: branches Claude may change:** the branch, for example `export-2026`. The profile needs it: without it, the server does not start.
-
-  <img src="images/claude-desktop-branches-field.png" alt="The Advanced: branches Claude may change field in the Claude Desktop extension's form, with branch names separated by commas" width="480">
+- **Setup:** Branch.
+- **Where Claude works:** click **Branch**, choose the working branch, for example `export-2026`, and add it. The setup needs a branch: until you add one, the page does not save.
+- To make edits to writers' existing topics tracked changes, set the branch's level to **Suggest** and keep **Can create** on (`export-2026:suggest+create`). The agent then creates new topics directly, and proposes changes to other people's topics. Its own new topics stay its own while they are drafts.
 
 **Settings file:**
 
@@ -434,10 +440,10 @@ Documentation managers and experienced teams with large, repeated maintenance wo
 
 **The agent's Heretto account:** its own account, never a person's. Give it read and edit permission where it maintains content. If it publishes or starts translation jobs, it also needs those permissions in Heretto.
 
-**Claude Desktop extension:**
+**Settings page:**
 
-- **Setup:** `maintainer`. **Allow changes:** on.
-- Put the allowed publishing scenarios in the settings file `~/.heretto-ccms-mcp/.env`, which the extension also reads: `HERETTO_PUBLISH_SCENARIOS=500009`. Without them, the publishing tools stay hidden.
+- **Setup:** Maintainer.
+- **Beta features:** tick **Publishing** and give the allowed publishing scenario IDs, for example `500009`. Without them, the publishing tools stay hidden.
 
 **Settings file:**
 
@@ -493,18 +499,19 @@ See [`examples/policy.toml`](../examples/policy.toml) and [Policy file](REFERENC
 
 You can add these features to any setup that allows changes:
 
-| Switch | Setting | Extension form |
+| Switch | Setting | Settings page |
 |---|---|---|
+| A level for other people's content, per place | `HERETTO_WRITE_BRANCHES=agent-work,staging:suggest` (see [Places and levels](REFERENCE.md#places-and-levels)) | Where Claude works |
+| Which statuses count as the agent's own | `HERETTO_OWN_STATUSES=draft` | Claude's own documents stay its own while their status is |
 | Suggestions-only mode | `HERETTO_SUGGEST_ONLY=true` | Suggestions only |
 | A house style guide | `HERETTO_STYLE_GUIDE=/path/to/style-guide.md` | Style guide |
 | Image and file uploads | `HERETTO_UPLOAD_DIRS=/path/to/assets` | Images folder |
-| Beta tools: publishing, translation jobs, whole-topic comments | `HERETTO_ENABLE_TOOLS=...` (see the [list](REFERENCE.md#beta-tools)) | Turn on beta features (all of them) |
+| Beta tools: whole-topic comments, translation jobs | `HERETTO_ENABLE_TOOLS=...` (see the [list](REFERENCE.md#beta-tools)) | Beta features |
+| Publishing | `HERETTO_PUBLISH_SCENARIOS=...`, and the publishing beta tools | Beta features: Publishing |
+| Protected statuses | `HERETTO_PROTECT_STATUS=approved,published` | Never change documents with status |
+| Read limits | `HERETTO_READ_PATHS`, `HERETTO_READ_BRANCHES` | Everything else: No access |
 | Turning off a review tool | `HERETTO_DISABLE_TOOLS=resolve_suggestion` (for example) | Settings file only |
-| Publishing | `HERETTO_PUBLISH_SCENARIOS=...`, and the publishing beta tools | Settings file only |
-| Translation jobs | The beta tool `create_localization_job` | Turn on beta features |
-| Protected statuses | `HERETTO_PROTECT_STATUS=approved,published` | Settings file only |
 | Waiting for locks | `HERETTO_WHEN_LOCKED=wait` | Settings file only |
-| Read limits | `HERETTO_READ_PATHS`, `HERETTO_READ_BRANCHES` | Settings file only |
 
 The style guide and impact analysis are also useful in the Researcher setup.
 
@@ -550,9 +557,7 @@ The review tools come with `access = "write"`. To turn one off, add it to `disab
 
 ### Share it
 
-- **A few people:** send them the file. Each person saves it in `~/.heretto-ccms-mcp/profiles/` and sets `HERETTO_PROFILE` to its name, or chooses the file in the extension's **Setup file** field.
-
-  <img src="images/claude-desktop-setup-file.png" alt="The Setup file field in the Claude Desktop extension's form, with a profile file chosen" width="480">
+- **A few people:** send them the file. Each person saves it in `~/.heretto-ccms-mcp/profiles/`. The settings page then lists it under **Setup**, next to the five ready-made setups. (Or set `HERETTO_PROFILE` to its name in the settings file.)
 - **A whole team:** build the profile into a Claude Desktop extension for your team. Then authors enter only their organization, account and token. See [DEPLOYING.md](DEPLOYING.md).
 
-**Other settings can only narrow a profile.** A person can limit a profile further, for example to one folder. They cannot widen it: for example, they cannot turn a reviewer profile into direct editing from the extension form. A setting that contradicts the profile stops the server, with a message. See [Profiles](REFERENCE.md#profiles).
+**Other settings can only narrow a profile.** A person can limit a profile further, for example to one folder. They cannot widen it: for example, they cannot turn a reviewer profile into direct editing from the settings page. A setting that contradicts the profile stops the server, with a message. See [Profiles](REFERENCE.md#profiles).

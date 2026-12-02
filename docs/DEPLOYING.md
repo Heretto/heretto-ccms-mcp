@@ -1,6 +1,6 @@
 # Rolling out to a team
 
-This page is for administrators and documentation managers who give the agent to a whole team. You write one profile, build it into a Claude Desktop extension, and send the extension to your authors. The profile is then the setup for every author who installs it. Each author enters their organization, account and token. They cannot choose a different setup in the form.
+This page is for administrators and documentation managers who give the agent to a whole team. You write one profile, build it into a Claude Desktop extension, and send the extension to your authors. The profile is then the setup for every author who installs it. Each author enters their organization, account and token. They cannot choose a different setup.
 
 Read [SETUPS.md](SETUPS.md) first, to choose the setup that your team needs.
 
@@ -54,7 +54,7 @@ Rules for a team profile:
 
 - **No credentials.** A profile cannot hold an account or a token. Each author enters their own. (It can hold `org` and `base_url`. Then authors do not enter them.)
 - **Folders and branches that differ between authors.** List them in `needs`, for example `needs = ["write_paths"]`. The form then asks each author for them.
-- **No paths on your computer.** A path in the profile (for example `style_guide`) must exist on each author's computer. If it does not, the server does not start. Leave such settings out. Then the form shows the field, and each author chooses the file.
+- **No paths on your computer.** A path in the profile (for example `style_guide`) must exist on each author's computer. If it does not, the server does not start. Leave such settings out. Then each author chooses the file in the settings page.
 - **Test it before you build.** Use it yourself for a real task, and check that it refuses what it must refuse.
 
 ## 3. Build the extension
@@ -72,17 +72,11 @@ To roll out a built-in setup without changes, give its copy, for example `--prof
 
 The script checks the profile as the server does, then writes one file, `dist/heretto-ccms-<profile-name>-<version>.mcpb`, and prints its path. This file is the extension.
 
-The extension's form is smaller than the standard one:
+The extension's form has the connection (**Organization**, **Heretto address**, **Account email**, **API token**), and a required field for the folders (`write_paths`) or the branch (`write_branches`) if the profile needs one. Authors can write a level there too, for example `dev:suggest`, if you tell them to. Everything else comes from the profile. Authors can narrow it further in the [settings page](HOW-IT-WORKS.md#the-settings-page) or the [access picker](HOW-IT-WORKS.md#the-access-picker), never widen it.
 
-- **Never shown:** **Setup**, **Setup file**, **Allow changes** and **Turn on beta features**. The profile decides these.
-- **Always shown:** **Organization**, **Account email** and **API token**.
-- **Shown if the profile needs it:** a required field for the folders (`write_paths`) or the branch (`write_branches`).
-- **Shown if the profile does not set it:** **Heretto address**, **Style guide** and **Images folder**.
-- **Shown only if the profile allows changes:** **Name recorded on changes** (unless the profile sets `agent_id`), and **Suggestions only** (unless the profile already turns it on).
+The profile can also set organization and address (`org`, `base_url`). Then the form does not ask for them.
 
-The **Advanced** limit fields are not shown, except a field that the profile needs. Authors narrow access in the [access picker](HOW-IT-WORKS.md#the-access-picker) instead.
-
-Without `--profile` and `--name`, the script builds the standard extension, in which each author chooses a setup.
+Without `--profile` and `--name`, the script builds the standard extension, in which each author chooses a setup in the settings page.
 
 ## 4. Send it to your authors
 
@@ -95,7 +89,7 @@ Send the `.mcpb` file by the usual means for internal software, for example a sh
 ## 5. What authors do
 
 1. **Install:** double-click the `.mcpb` file, or drag it into **Settings**, then **Extensions**, in Claude Desktop. Click **Install**.
-2. **Fill in the form:** organization, account email and API token. If the profile needs folders or a branch, they also enter them. The other fields are optional.
+2. **Fill in the form:** organization, account email and API token. If the profile needs folders or a branch, they also enter them.
 3. **Enable** the extension and open a new chat.
 4. **Check:** ask "Which Heretto tools do you have, and where can you make changes?"
 
@@ -118,7 +112,7 @@ Give each build a clear name, or keep a list, so that you know which setup each 
 - An author cannot widen it. For example, with a reviewer profile, nothing can turn off suggestions-only mode. A settings file cannot turn on a tool that the profile does not turn on.
 - A setting that would widen the profile stops the server, with a message that names the setting. The full rules are in [How a profile combines with other settings](REFERENCE.md#how-a-profile-combines-with-other-settings).
 
-![Nested boxes: the Heretto permissions of the agent's account contain the profile, which contains the settings file and extension form, which contain the access picker. Each layer can only narrow the one outside it, and Heretto's own rules apply inside every layer.](images/setup-limits.svg)
+![Nested boxes: the Heretto permissions of the agent's account contain the profile, which contains the settings (the settings page or file), which contain the access picker. Each layer can only narrow the one outside it, and Heretto's own rules apply inside every layer.](images/setup-limits.svg)
 
 **This is a guardrail, not a security boundary.** The server runs on the author's computer, with the token. An author or an agent with shell access could run a different server. The real limit is the account's permissions in Heretto. See [SECURITY.md](SECURITY.md#trust-boundary).
 
