@@ -26,6 +26,11 @@ default_access = "none"
 # changes). HERETTO_SUGGEST_ONLY=true also turns it on; either one is enough.
 # suggest_only = true
 
+# The statuses in which a document the agent's own account owns counts as its
+# own content: edited directly, whatever a place's level below. A document with
+# no status counts too. Default: ["draft"].
+# own_statuses = ["draft"]
+
 # Policy operations disabled everywhere. These are operation names, not tool
 # names: one operation can cover several tools (update_document_content covers
 # edit_document and all the review tools). Valid names are listed in
@@ -42,6 +47,15 @@ deny = ["create_folder"]
 [[scope]]
 folder = "00000000-0000-0000-0000-000000000000"
 access = "write"
+
+# A branch where the agent only proposes changes to other people's content
+# (level: view | comment | suggest | edit; default edit) and can't create new
+# content (create: default true only at edit).
+[[scope]]
+branch = "staging"
+access = "write"
+level = "suggest"
+create = false
 
 # Read-only carve-out inside the sandbox; the most specific scope wins.
 # Deny lists accumulate, so create_folder stays disabled here too.

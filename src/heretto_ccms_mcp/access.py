@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Optional
 
 from .policy import (
+    LEVELS,
     Access,
     Policy,
     PolicyError,
@@ -30,7 +31,20 @@ from .policy import (
 from .state import _open_private
 
 MAX_LOCATIONS = 50
-LEVELS = {"read": Access.READ, "change": Access.WRITE}
+# A location's level: "read", or what the agent may do to other people's
+# content there (comment, suggest, edit). "change" is edit (earlier saves).
+PICK_LEVELS = ("read", "comment", "suggest", "edit")
+
+
+@dataclass(frozen=True)
+class Location:
+    path: tuple[str, ...]
+    level: str  # one of PICK_LEVELS
+    create: bool = False  # new content may be created here
+
+    @property
+    def access(self) -> Access:
+        return Access.READ if self.level == "read" else Access.WRITE
 
 
 @dataclass(frozen=True)
@@ -38,24 +52,21 @@ class Picks:
     """Where the user lets the agent work.
 
     read_everywhere: read anything the ceiling allows; otherwise only the chosen
-    locations. Changes are allowed only in locations chosen with "change".
+    locations. Changes are allowed only in locations chosen with a level above
+    read; the level limits what the agent does to other people's content there.
     """
 
     read_everywhere: bool
-    locations: tuple[tuple[tuple[str, ...], Access], ...]
+    locations: tuple[Location, ...]
 
     def as_json(self) -> dict:
         return {
             "read_everywhere": self.read_everywhere,
             "locations": [
-                {"path": "/".join(path), "level": _level_name(level)}
-                for path, level in self.locations
+                {"path": "/".join(loc.path), "level": loc.level, "create": loc.create}
+                for loc in self.locations
             ],
         }
-
-
-def _level_name(level: Access) -> str:
-    return next(name for name, value in LEVELS.items() if value == level)
 
 
 def parse_picks(data, org: str) -> Picks:
@@ -65,27 +76,51 @@ def parse_picks(data, org: str) -> Picks:
     raw = data.get("locations")
     if not isinstance(raw, list) or len(raw) > MAX_LOCATIONS:
         raise PolicyError(f"locations must be a list of at most {MAX_LOCATIONS}")
-    locations: dict[tuple[str, ...], Access] = {}
+    locations: dict[tuple[str, ...], Location] = {}
     for item in raw:
-        if not isinstance(item, dict) or item.get("level") not in LEVELS:
+        level = item.get("level") if isinstance(item, dict) else None
+        level = "edit" if level == "change" else level
+        create = item.get("create", level == "edit") if level else None
+        if level not in PICK_LEVELS or not isinstance(create, bool):
             raise PolicyError(
-                'Each location needs a path and a level, "read" or "change"'
+                "Each location needs a path, a level (read, comment, suggest or "
+                "edit) and, optionally, create: true or false"
             )
+        if level == "read":
+            create = False
         path = normalize_path(str(item.get("path", "")), org)
-        locations[path] = max(locations.get(path, Access.NONE), LEVELS[item["level"]])
+        earlier = locations.get(path)
+        if earlier is None or PICK_LEVELS.index(level) > PICK_LEVELS.index(
+            earlier.level
+        ):
+            locations[path] = Location(path, level, create)
     if not data["read_everywhere"] and not locations:
         raise PolicyError("Choose at least one location, or allow reading everywhere")
-    return Picks(data["read_everywhere"], tuple(sorted(locations.items())))
+    return Picks(
+        data["read_everywhere"],
+        tuple(sorted(locations.values(), key=lambda loc: loc.path)),
+    )
 
 
 def check_within(ceiling: Policy, picks: Picks) -> None:
     """Refuse a choice naming somewhere the ceiling doesn't allow, so the user
     isn't shown access they don't have."""
-    for path, level in picks.locations:
-        where = "/".join(path)
-        if level == Access.WRITE and ceiling.level_at(path) < Access.WRITE:
-            raise PolicyError(f"Your settings don't allow changes in {where}")
-        if not ceiling.can_read_under(path):
+    for loc in picks.locations:
+        where = "/".join(loc.path)
+        if loc.access == Access.WRITE:
+            if ceiling.level_at(loc.path) < Access.WRITE:
+                raise PolicyError(f"Your settings don't allow changes in {where}")
+            most = ceiling.others_level_at(loc.path)
+            if LEVELS.index(loc.level) > LEVELS.index(most):
+                raise PolicyError(
+                    f"Your settings allow at most {most} on other people's "
+                    f"content in {where}"
+                )
+            if loc.create and not ceiling.may_create_at(loc.path):
+                raise PolicyError(
+                    f"Your settings don't allow creating content in {where}"
+                )
+        if not ceiling.can_read_under(loc.path):
             raise PolicyError(f"Your settings don't allow reading {where}")
 
 
@@ -93,7 +128,15 @@ def _chosen(picks: Picks) -> Policy:
     """The user's choice on its own, as a policy."""
     # A location chosen for reading inside one chosen for changing is
     # read-only: the more specific choice wins.
-    scopes = tuple(Scope(path, level) for path, level in picks.locations)
+    scopes = tuple(
+        Scope(
+            loc.path,
+            loc.access,
+            level="view" if loc.level == "read" else loc.level,
+            create=loc.create,
+        )
+        for loc in picks.locations
+    )
     return Policy(
         access=Access.WRITE,
         default_access=Access.READ if picks.read_everywhere else Access.NONE,
@@ -128,6 +171,27 @@ def describe(policy: Policy) -> dict:
         return {"everywhere": everywhere, "only": only, "except": excepted}
 
     return {"read": side(Access.READ), "change": side(Access.WRITE)}
+
+
+def places(policy: Policy) -> dict:
+    """Where changes are allowed, with the level for other people's content
+    and whether new content may be created, for people and the agent."""
+    rows = [
+        {
+            "place": "/".join(s.path),
+            "others": policy.others_level_at(s.path),
+            "create": policy.may_create_at(s.path),
+        }
+        for s in sorted(policy.scopes, key=lambda s: s.path)
+        if policy.level_at(s.path) >= Access.WRITE
+    ]
+    elsewhere = None
+    if policy.level_at(None) >= Access.WRITE:
+        elsewhere = {
+            "others": policy.others_level_at(None),
+            "create": policy.may_create_at(None),
+        }
+    return {"places": rows, "elsewhere": elsewhere}
 
 
 def picks_file(state_dir: Path, key: str) -> Path:

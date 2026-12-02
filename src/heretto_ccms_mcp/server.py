@@ -32,6 +32,7 @@ from .access import (
     narrow,
     parse_picks,
     picks_file,
+    places,
     save_picks,
 )
 from .backoff import Paused
@@ -1956,7 +1957,17 @@ TOOLS += [
                         "type": "object",
                         "properties": {
                             "path": {"type": "string"},
-                            "level": {"type": "string", "enum": ["read", "change"]},
+                            "level": {
+                                "type": "string",
+                                "enum": [
+                                    "read",
+                                    "comment",
+                                    "suggest",
+                                    "edit",
+                                    "change",
+                                ],
+                            },
+                            "create": {"type": "boolean"},
                         },
                         "required": ["path", "level"],
                         "additionalProperties": False,
@@ -2218,7 +2229,8 @@ def connection() -> dict:
         where = f"only in {', '.join(change['only'])}"
     else:
         where = "nowhere (read only)"
-    return {
+    levels = places(client.policy)
+    result = {
         "account": settings.heretto_account,
         "instance": settings.base_url,
         "settings": settings_source(),
@@ -2226,6 +2238,14 @@ def connection() -> dict:
         "suggest_only": bool(manager and manager.settings.suggest_only),
         "profile": settings.profile.name if settings.profile else None,
     }
+    if levels["places"] or levels["elsewhere"]:
+        # What the agent may do to other people's content where it may change
+        # content, and whether it may create there. Its own drafts aren't
+        # limited by these.
+        result["levels"] = levels
+        if manager:
+            result["own_statuses"] = sorted(manager.settings.own_statuses)
+    return result
 
 
 def _identity() -> str:
@@ -2319,12 +2339,46 @@ def _access_text(policy) -> str:
         return f"{verb} only in {only}" + (f" except {excepted}" if excepted else "")
 
     described = describe(policy)
-    return f"{side('Read', described['read'])}; {side('change', described['change'])}."
+    text = f"{side('Read', described['read'])}; {side('change', described['change'])}."
+    return text + _levels_text(places(policy))
+
+
+def _levels_text(levels: dict) -> str:
+    """The levels for other people's content, where they aren't plain edit."""
+    notes = []
+    for row in levels["places"]:
+        if row["others"] != "edit" or not row["create"]:
+            notes.append(
+                f"{row['place']}: {row['others']}"
+                + ("" if row["create"] else ", no creating")
+            )
+    elsewhere = levels["elsewhere"]
+    if elsewhere and (elsewhere["others"] != "edit" or not elsewhere["create"]):
+        notes.append(
+            f"elsewhere: {elsewhere['others']}"
+            + ("" if elsewhere["create"] else ", no creating")
+        )
+    if not notes:
+        return ""
+    return (
+        " Other people's content: " + "; ".join(notes) + " (Claude's own drafts: edit)."
+    )
 
 
 def _may_change(path: str) -> bool:
     """Whether the settings allow choosing ``path`` for changes."""
     return ceiling.level_at(normalize_path(path, settings.heretto_org)) >= Access.WRITE
+
+
+def _limits(path: str) -> dict:
+    """What the settings allow choosing at ``path``: changes, the most for
+    other people's content, and creating."""
+    where = normalize_path(path, settings.heretto_org)
+    return {
+        "can_change": _may_change(path),
+        "max_level": ceiling.others_level_at(where),
+        "may_create": ceiling.may_create_at(where),
+    }
 
 
 def _branches(raw: list[dict]) -> list[dict]:
@@ -2337,11 +2391,11 @@ def _branches(raw: list[dict]) -> list[dict]:
         result.append(
             {
                 "name": name,
-                "can_change": _may_change(name),
+                **_limits(name),
                 "repositories": [
                     {
                         "name": r["name"],
-                        "can_change": _may_change(f"{name}/{r['name']}"),
+                        **_limits(f"{name}/{r['name']}"),
                     }
                     for r in repos
                     if r.get("name")
@@ -2356,7 +2410,7 @@ def _picks_shown() -> dict | None:
         return None
     shown = access_picks.as_json()
     for location in shown["locations"]:
-        location["can_change"] = _may_change(location["path"])
+        location.update(_limits(location["path"]))
     return shown
 
 
@@ -2379,6 +2433,7 @@ async def _choose_access():
     data = {
         "allowed": describe(ceiling),
         "current": describe(client.policy),
+        "levels": places(client.policy),
         "can_change": ceiling.possible("open_commit"),
         "picks": _picks_shown(),
         "branches": _branches(await client.get_branches(ceiling)),
@@ -2388,7 +2443,7 @@ async def _choose_access():
 
 async def _find_folders(arguments: dict) -> dict:
     paths = await client.find_folders(ceiling, arguments["within"], arguments["query"])
-    return {"folders": [{"path": p, "can_change": _may_change(p)} for p in paths]}
+    return {"folders": [{"path": p, **_limits(p)} for p in paths]}
 
 
 async def _save_access(arguments: dict) -> dict:
@@ -2421,7 +2476,11 @@ async def _save_access(arguments: dict) -> dict:
         await server.request_context.session.send_tool_list_changed()
     except (LookupError, AttributeError):
         pass
-    return {"current": describe(client.policy), "summary": _access_text(client.policy)}
+    return {
+        "current": describe(client.policy),
+        "levels": places(client.policy),
+        "summary": _access_text(client.policy),
+    }
 
 
 def _remember_client() -> None:
@@ -3303,6 +3362,18 @@ MAKING CHANGES (when writes are allowed):
    reviewer will see. Always call it, even if you stop early. To pause
    unfinished work instead, call suspend_work with a note, if it's available;
    list_work and resume_work pick it up later.
+
+YOUR CONTENT AND OTHER PEOPLE'S:
+A document is yours when your account owns it (you created it) and its status
+is one of the own_statuses begin_work lists (usually draft). Change your own
+documents directly: don't put tracked changes or comments on your own drafts.
+Use a comment on your own document only to bring a person in, with one
+specific question. Other people's content gets the level begin_work's
+connection lists for its place (levels): edit, suggest (propose changes with
+track_changes or suggest_change), comment (describe changes in comments) or
+view (tell the user instead). The level also says if you may create new
+content there (create). Once you hand your document on (for example set it to
+in_review), it's shared and gets the place's level too.
 
 LOCKED DOCUMENTS:
 A write or checkout may return status "blocked" (someone else holds the lock or

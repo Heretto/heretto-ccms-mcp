@@ -5,8 +5,9 @@ This page lists every setting, the policy file format, the profile format, and e
 - [Settings](#settings)
   - [Where settings come from](#where-settings-come-from)
   - [All settings](#all-settings)
-  - [The Claude Desktop extension form](#the-claude-desktop-extension-form)
-  - [Beta tools](#beta-tools)
+  - [Places and levels](#places-and-levels)
+  - [The settings page and the Claude Desktop form](#the-settings-page-and-the-claude-desktop-form)
+  - [Review tools and beta tools](#review-tools-and-beta-tools)
   - [Turning tools on and off](#turning-tools-on-and-off)
 - [Profiles](#profiles)
 - [Safety policy](#safety-policy)
@@ -24,8 +25,8 @@ This page lists every setting, the policy file format, the profile format, and e
 
 The server reads its settings from these places. A setting in an earlier place wins over the same setting in a later place:
 
-1. **Environment variables.** The Claude Desktop extension turns its form into environment variables.
-2. **A settings file** (an "env file"): the file that `HERETTO_ENV_FILE` names. If `HERETTO_ENV_FILE` is not set, the server reads `~/.heretto-ccms-mcp/.env`, if that file exists. The server never reads a `.env` file in the folder where it starts. Thus a file in an agent's workspace cannot change the configuration.
+1. **Environment variables.** The Claude Desktop extension turns its form (the connection only) into environment variables.
+2. **A settings file** (an "env file"): the file that the [settings page](#the-settings-page-and-the-claude-desktop-form) writes, or that `HERETTO_ENV_FILE` names. If `HERETTO_ENV_FILE` is not set, the server reads `~/.heretto-ccms-mcp/.env`, if that file exists. The server never reads a `.env` file in the folder where it starts. Thus a file in an agent's workspace cannot change the configuration.
 3. **A profile**, if `HERETTO_PROFILE` names one. A profile is a limit: other settings can only make it narrower. See [Profiles](#profiles).
 
 Rules for every setting:
@@ -43,7 +44,7 @@ In the settings file, each line is `NAME=value`, with no spaces around `=` and n
 
 #### Connection
 
-| Environment variable | Extension form | Default | Effect |
+| Environment variable | Settings page | Default | Effect |
 |---|---|---|---|
 | `HERETTO_ORG` | Organization | Required | Your organization's name: the first part of your Heretto address (`acme` in `acme.heretto.com`) |
 | `HERETTO_ACCOUNT` | Account email | Required | The Heretto account that the agent works as. Use a separate account for the agent |
@@ -51,18 +52,20 @@ In the settings file, each line is `NAME=value`, with no spaces around `=` and n
 | `HERETTO_BASE_URL` | Heretto address | `https://{HERETTO_ORG}.heretto.com` | The address of your Heretto instance. It must be `https://` with nothing after the host name |
 | `TIMEOUT` | — | `30` | The time limit for each request to Heretto, in seconds. This name has no `HERETTO_` prefix. Thus the server cannot find a spelling mistake in it in your environment (only in the settings file) |
 | `HERETTO_ENV_FILE` | — | `~/.heretto-ccms-mcp/.env`, if it exists | The settings file, by absolute path. Empty means the default file |
-| `HERETTO_PROFILE` | Setup, Setup file | None | A [profile](#profiles): a built-in name, a file path, or the name of a file in `~/.heretto-ccms-mcp/profiles/`. You cannot use it together with `HERETTO_POLICY_FILE` |
+| `HERETTO_PROFILE` | Setup | None | A [profile](#profiles): a built-in name, a file path, or the name of a file in `~/.heretto-ccms-mcp/profiles/`. You cannot use it together with `HERETTO_POLICY_FILE` |
 
 #### Access and changes
 
-| Environment variable | Policy file | Extension form | Default | Effect |
+| Environment variable | Policy file | Settings page | Default | Effect |
 |---|---|---|---|---|
-| `HERETTO_ACCESS` | `access` | Allow changes | `read` | The most the agent may do anywhere: `none`, `read` or `write` |
-| `HERETTO_WRITE_PATHS` | `[[scope]]` with `path` and `access = "write"` | Advanced: hard limit on changes | None | Folders where the agent may change content. **If you set `HERETTO_ACCESS=write` and no write paths or write branches, the agent can change content anywhere the account can** |
-| `HERETTO_WRITE_BRANCHES` | `[[scope]]` with `branch` and `access = "write"` | Advanced: branches Claude may change | None | Branches where the agent may change content |
-| `HERETTO_READ_PATHS`, `HERETTO_READ_BRANCHES` | `[[scope]]` with `access = "read"`, and `default_access = "none"` | — | None: the agent can read everything the account can read | If set, the agent can read only these places (and the write paths and branches). With `HERETTO_ACCESS=write`, you must then also set a write path or write branch |
-| `HERETTO_SUGGEST_ONLY` | `suggest_only` (top level) | Suggestions only | `false` | Suggestions-only mode: the agent can propose changes and comment, but cannot change content directly. See [Suggestions-only mode](HOW-IT-WORKS.md#suggestions-only-mode). You can use this variable together with a policy file or a profile: if either one turns the mode on, it is on |
-| `HERETTO_PROTECT_STATUS` | `[protect]` `status = [...]` | — | None | The agent cannot change documents that have one of these status values, for example `approved,published`. Use the stored values |
+| `HERETTO_ACCESS` | `access` | Set from the places (a place above Read only allows changes) | `read` | The most the agent may do anywhere: `none`, `read` or `write` |
+| `HERETTO_WRITE_PATHS` | `[[scope]]` with `path`, `access = "write"`, and optionally `level` and `create` | Where Claude works (folders) | None | Folders where the agent may change content, each as `place:level` (see [Places and levels](#places-and-levels)). **If you set `HERETTO_ACCESS=write` and no write paths or write branches, the agent can change content anywhere the account can** |
+| `HERETTO_WRITE_BRANCHES` | `[[scope]]` with `branch`, `access = "write"`, and optionally `level` and `create` | Where Claude works (branches) | None | Branches where the agent may change content, each as `place:level` |
+| `HERETTO_OWN_STATUSES` | `own_statuses` (top level) | Own statuses | `draft` | The statuses in which a document that the agent's account owns is its own content: the agent edits it directly, whatever the place's level. A document with no status also counts. See [Your content and other people's](HOW-IT-WORKS.md#your-content-and-other-peoples) |
+| — | `default_level`, `default_create` (top level) | Everywhere else | `edit`, and create only at `edit` | With `default_access = "write"`: the level and create permission where no scope applies |
+| `HERETTO_READ_PATHS`, `HERETTO_READ_BRANCHES` | `[[scope]]` with `access = "read"`, and `default_access = "none"` | Everywhere else: No access | None: the agent can read everything the account can read | If set, the agent can read only these places (and the write paths and branches). With `HERETTO_ACCESS=write`, you must then also set a write path or write branch |
+| `HERETTO_SUGGEST_ONLY` | `suggest_only` (top level) | Suggestions only everywhere | `false` | Suggestions-only mode: the agent can propose changes and comment, but cannot change content directly. See [Suggestions-only mode](HOW-IT-WORKS.md#suggestions-only-mode). You can use this variable together with a policy file or a profile: if either one turns the mode on, it is on |
+| `HERETTO_PROTECT_STATUS` | `[protect]` `status = [...]` | Protected statuses | None | The agent cannot change documents that have one of these status values, for example `approved,published`. Use the stored values |
 | `HERETTO_DENY_OPERATIONS` | `[operations]` `deny = [...]` | — | None | [Operations](#operations) that are not allowed anywhere |
 | `HERETTO_WHEN_LOCKED` | `[locking]` `when_locked` | — | `skip` | What a write does when another person holds an exclusive lock: `skip`, `ask` or `wait` |
 | — | `[locking]` `hold`, `when_collaborative`, `wait_timeout` | — | `change`, `skip`, `600` | See [Locking](#locking-work-types-metadata-and-protection) |
@@ -72,49 +75,57 @@ In the settings file, each line is `NAME=value`, with no spaces around `=` and n
 
 #### Agent, files and tools
 
-| Environment variable | Extension form | Default | Effect |
+| Environment variable | Settings page | Default | Effect |
 |---|---|---|---|
-| `HERETTO_AGENT_ID` | Name recorded on changes | None (form: `claude-desktop`) | A short name for the agent, recorded on every commit. Letters, digits and `. _ @ -`, up to 64 characters. **Writing requires it**: with write access and no agent ID, the server does not start |
+| `HERETTO_AGENT_ID` | Name recorded on changes | None | A short name for the agent, recorded on every commit. Letters, digits and `. _ @ -`, up to 64 characters. **Writing requires it**: with write access and no agent ID, the server does not start |
 | `HERETTO_STATE_DIR` | — | `~/.heretto-ccms-mcp` | The folder for the server's local files: the journal, the audit logs, the access picker's choice, publishing output and exported reports |
-| `HERETTO_UPLOAD_DIRS` | Images folder (one folder) | None: no uploads | Folders that `upload_file` and `replace_file` may read from, separated by commas. Without this setting, the upload tools are not available. See [Files](HOW-IT-WORKS.md#files-images-and-uploads) |
+| `HERETTO_UPLOAD_DIRS` | Images folder | None: no uploads | Folders that `upload_file` and `replace_file` may read from, separated by commas. Without this setting, the upload tools are not available. See [Files](HOW-IT-WORKS.md#files-images-and-uploads) |
 | `HERETTO_STYLE_GUIDE` | Style guide | None | A Markdown style guide for `get_style_rules`. See [Style guide](HOW-IT-WORKS.md#style-guide) |
-| `HERETTO_PUBLISH_SCENARIOS` | — | None: no publishing | Publishing scenario IDs that the agent may run, separated by commas. The publishing tools are also [beta tools](#beta-tools). See [Publishing](HOW-IT-WORKS.md#publishing) |
-| `HERETTO_ENABLE_TOOLS` | Turn on beta features (turns on all of them) | None | [Beta tools](#beta-tools) to turn on |
+| `HERETTO_PUBLISH_SCENARIOS` | Beta features: publishing scenarios | None: no publishing | Publishing scenario IDs that the agent may run, separated by commas. The publishing tools are also [beta tools](#beta-tools). See [Publishing](HOW-IT-WORKS.md#publishing) |
+| `HERETTO_ENABLE_TOOLS` | Beta features | None | [Beta tools](#beta-tools) to turn on |
 | `HERETTO_DISABLE_TOOLS` | — | None | Tools to turn off. This wins over `HERETTO_ENABLE_TOOLS` |
 
 Values in lists are separated by commas.
 
-### The Claude Desktop extension form
+### Places and levels
 
-The extension's settings form sets some of the settings above:
+Where the agent may change content, each place has two settings: the **level** for other people's content, and whether the agent **can create** new content there. The agent's own drafts are not limited by the level (see [Your content and other people's](HOW-IT-WORKS.md#your-content-and-other-peoples)).
 
-<img src="images/claude-desktop-more-settings.png" alt="The lower part of the Claude Desktop extension's form: Name recorded on changes, Turn on beta features, Style guide and Images folder" width="460">
+In a settings file or a profile, write each place in `HERETTO_WRITE_BRANCHES` or `HERETTO_WRITE_PATHS` as `place:level`:
+
+| Write | Other people's content | Can create |
+|---|---|---|
+| `staging` or `staging:edit` | Edit | Yes |
+| `staging:edit-create` | Edit | No |
+| `staging:suggest` | Suggest | No |
+| `staging:suggest+create` | Suggest | Yes |
+| `master/docs/admin-guide:comment` | Comment | No |
+| `master/docs/drafts:view+create` | View: the agent only adds new content | Yes |
+
+- Levels: `view`, `comment`, `suggest`, `edit`. Case does not matter. Without a level, a place is `edit`.
+- Creating is on for `edit` and off for the other levels, unless you add `+create` or `-create`.
+- Separate places with commas: `HERETTO_WRITE_BRANCHES=agent-work,staging:suggest`.
+- When you set both folders and branches, a folder's level and creating cannot go beyond its branch's.
+- In a policy file, give a write scope `level = "suggest"` and `create = true`.
+- With a profile, a place that you add can only narrow the profile: a lower level, or no creating.
+
+The access picker can lower the level and turn off creating during a chat, at any place.
+
+### The settings page and the Claude Desktop form
+
+**The settings page** sets everything in this section, from lists that it reads from Heretto. It writes your settings file. Open it with "open Heretto settings" in a Claude Desktop chat, or `heretto-ccms-mcp configure` in a terminal. See [The settings page](HOW-IT-WORKS.md#the-settings-page).
+
+**The Claude Desktop extension's form** has only the connection:
 
 | Field | What it sets |
 |---|---|
-| Organization, Heretto address, Account email, API token | `HERETTO_ORG`, `HERETTO_BASE_URL`, `HERETTO_ACCOUNT`, `HERETTO_API_TOKEN`. Claude Desktop keeps the token encrypted. It is not in a file |
-| Setup | `HERETTO_PROFILE`: a built-in profile name, or the full path of a profile file. Case and spaces do not matter, and the setup names also work (`Trusted maintainer` is `maintainer`). It is a text field, not a list of choices, because Claude Desktop extension forms have no dropdown lists (see the note below) |
-| Setup file | `HERETTO_PROFILE`: a profile file that you choose. Use Setup or Setup file, not both |
-| Allow changes | On: Claude may make changes as the profile allows, or without a profile as the settings file's policy file allows, or else with `HERETTO_ACCESS=write`. Off: read-only, whatever the settings file or the profile says |
+| Organization, Heretto address, Account email, API token | `HERETTO_ORG`, `HERETTO_BASE_URL`, `HERETTO_ACCOUNT`, `HERETTO_API_TOKEN`. Claude Desktop keeps the token in secure storage, not in a file |
 
-> **Note: the form's limits come from Claude Desktop.** A Claude Desktop extension form can have only text, number, on/off, folder and file fields. It cannot have dropdown lists or other lists of choices, and it cannot check one field against another. These are limits of Claude Desktop, not of this server. So the server checks the values when it starts: a wrong value stops it with a message that lists the correct values. To give authors a fixed setup with no typing, build a team extension with the setup built in (see [Rolling out to a team](DEPLOYING.md)).
-| Suggestions only | On: `HERETTO_SUGGEST_ONLY=true`. Off: the settings file or the profile decides. It has an effect only when Allow changes is on |
-| Advanced: hard limit on changes | `HERETTO_WRITE_PATHS`. Most people leave it blank and choose folders in the [access picker](HOW-IT-WORKS.md#the-access-picker) |
-| Advanced: branches Claude may change | `HERETTO_WRITE_BRANCHES`. Leave it blank unless your setup needs a branch (the `branch` profile does) |
-| Name recorded on changes | `HERETTO_AGENT_ID` (default `claude-desktop`) |
-| Turn on beta features | `HERETTO_ENABLE_TOOLS` with **all** [beta tools](#beta-tools): whole-topic comments, translation jobs and publishing. The publishing tools stay hidden: they also need `HERETTO_PUBLISH_SCENARIOS`, which the form does not have. With a profile, this switch has no effect |
-| Style guide | `HERETTO_STYLE_GUIDE` |
-| Images folder | `HERETTO_UPLOAD_DIRS`, one folder |
+The extension also reads the settings file, `~/.heretto-ccms-mcp/.env`. The form's connection fields win over the same settings in the file. Until the settings file allows changes, Claude only reads.
 
-Blank fields are ignored.
+> **Why so few fields?** A Claude Desktop extension form can have only text, number, on/off, folder and file fields. It cannot list your branches, search your folders or offer a list of choices. These are limits of Claude Desktop, not of this server. So the form only connects, and the settings page does the rest.
 
-**The extension also reads the settings file** `~/.heretto-ccms-mcp/.env`, if it exists. Use it for settings that the form does not have, such as `HERETTO_PUBLISH_SCENARIOS`, `HERETTO_PROTECT_STATUS`, `HERETTO_READ_PATHS` or `HERETTO_POLICY_FILE`. The form wins over the file:
-
-- **Allow changes off is read-only**, whatever the settings file says.
-- **Allow changes on** lets Claude make changes as the settings file allows: by its policy file, if it names one, or else by its simple settings (with `HERETTO_ACCESS` taken as `write`). **With nothing in the file and a blank hard limit, Claude can change content anywhere the account can**, until you narrow it in the access picker.
-- **Suggestions only on** turns the mode on. Off leaves it to the settings file.
-- **Turn on beta features on** turns on all beta tools, and the file's `HERETTO_ENABLE_TOOLS` line is not used. Off: the file's line applies. Thus to turn on only some beta tools, leave the switch off and name them in the file.
-- For the other fields, a field that you fill in wins over the same setting in the file.
+An extension that an administrator built for a team (see [DEPLOYING.md](DEPLOYING.md)) has its profile built in. Its form also asks for the folders or the branch that the profile needs, if any.
 
 ### Review tools and beta tools
 
@@ -213,14 +224,15 @@ A profile cannot have `account`, `api_token` (these belong to each person), `pol
 
 ### How a profile combines with other settings
 
-The profile is a limit. Your other settings (environment variables, the settings file, the extension form) can make it narrower. They cannot make it wider. A setting that would make it wider stops the server, with a message such as `Profile 'Reviewer': HERETTO_SUGGEST_ONLY=false would turn off suggestions-only mode; your settings can only narrow a profile, never widen it`.
+The profile is a limit. Your other settings (environment variables, the settings file, the settings page) can make it narrower. They cannot make it wider. A setting that would make it wider stops the server, with a message such as `Profile 'Reviewer': HERETTO_SUGGEST_ONLY=false would turn off suggestions-only mode; your settings can only narrow a profile, never widen it`.
 
 ![Nested boxes: the Heretto permissions of the agent's account contain the profile, which contains the settings file and extension form, which contain the access picker. Each layer can only narrow the one outside it, and Heretto's own rules apply inside every layer.](images/setup-limits.svg)
 
 | Your setting | With a profile |
 |---|---|
 | `HERETTO_ACCESS` | Can lower the profile's access (for example `read`), not raise it |
-| `HERETTO_WRITE_PATHS`, `HERETTO_WRITE_BRANCHES`, `HERETTO_READ_PATHS`, `HERETTO_READ_BRANCHES`, `HERETTO_DENY_OPERATIONS` | Narrow where the agent may read or change content. A place outside the profile's access stops the server |
+| `HERETTO_WRITE_PATHS`, `HERETTO_WRITE_BRANCHES`, `HERETTO_READ_PATHS`, `HERETTO_READ_BRANCHES`, `HERETTO_DENY_OPERATIONS` | Narrow where the agent may read or change content. A place's level and creating can only be lower than the profile's there. A place outside the profile's access stops the server |
+| `HERETTO_OWN_STATUSES` | Can name only statuses that the profile counts as own (fewer is stricter) |
 | `HERETTO_SUGGEST_ONLY` | `true` turns the mode on. `false` stops the server if the profile turns the mode on |
 | `HERETTO_PROTECT_STATUS` | Adds protected statuses to the profile's |
 | `HERETTO_ENABLE_TOOLS` | Can name only beta tools that the profile turns on. If the profile turns on no beta tools, any value stops the server |
@@ -230,11 +242,7 @@ The profile is a limit. Your other settings (environment variables, the settings
 | `HERETTO_POLICY_FILE` | Not allowed with a profile: the server does not start. Use the profile's `[policy]` table |
 | Other settings (`HERETTO_BASE_URL`, `HERETTO_AGENT_ID`, `HERETTO_STATE_DIR`, `HERETTO_STYLE_GUIDE`, `HERETTO_WHEN_LOCKED`, `TIMEOUT`) | These are not permissions. The profile's value is a default, and your setting replaces it |
 
-In the Claude Desktop extension:
-
-- **Allow changes** must be on for a profile that changes content. Off, the session is read-only, and the profile's `needs` for folders or branches do not apply.
-- With a profile, the **Turn on beta features** switch has no effect: the profile decides the beta tools.
-- In an extension that an administrator built with a profile, the profile is always selected, and the form does not show **Setup**, **Allow changes** or **Turn on beta features**. See [DEPLOYING.md](DEPLOYING.md).
+In the settings page, a profile shows as the selected setup, and the page offers only what narrows it. In an extension that an administrator built with a profile, the profile is always selected. See [DEPLOYING.md](DEPLOYING.md).
 
 The `connection` in the results of `begin_work` and `current_work` names the profile.
 
@@ -296,6 +304,7 @@ version = 1               # required, and must be 1
 access = "write"          # the ceiling: none | read | write
 default_access = "read"   # the level for places that no scope matches
 suggest_only = false      # true: suggestions-only mode
+own_statuses = ["draft"]  # where the agent's own documents are its own
 
 [operations]
 deny = ["create_folder"]  # or allow = [...], as an allowlist
@@ -303,6 +312,12 @@ deny = ["create_folder"]  # or allow = [...], as an allowlist
 [[scope]]
 path = "dev/docs/documents/sandbox"   # or folder = "<uuid>", or branch = "dev"
 access = "write"
+
+[[scope]]
+branch = "staging"
+access = "write"
+level = "suggest"   # other people's content: view | comment | suggest | edit
+create = false      # default: true only at edit
 
 [[scope]]
 path = "dev/docs/documents/sandbox/published"
@@ -318,6 +333,7 @@ Unknown keys stop the server. Thus a spelling mistake cannot make access wider.
 2. For the target's path, the most specific (longest) matching scope gives the access level. A path that no scope matches gets `default_access`.
 3. Nothing is more than the global `access` ceiling.
 4. The `operations.deny` lists of all matching scopes add together.
+5. Where changes are allowed, the same scope gives the level for other people's content and whether creating is allowed (`default_level` and `default_create` where no scope matches). See [Places and levels](#places-and-levels).
 
 **When reads are limited** (`default_access` or a scope below `read`):
 

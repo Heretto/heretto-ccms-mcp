@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     heretto_deny_operations: Optional[str] = None
     heretto_when_locked: Optional[str] = None
     heretto_protect_status: Optional[str] = None
+    # Statuses in which a document the agent's account owns is the agent's own
+    # (edited directly whatever the place's level). Default: draft.
+    heretto_own_statuses: Optional[str] = None
     # Suggestions only: every change is a tracked change or a comment for a
     # person to accept. Combines with a policy file (either turns it on).
     heretto_suggest_only: Optional[bool] = None
@@ -421,6 +424,7 @@ _SIMPLE_POLICY = (
     "deny_operations",
     "when_locked",
     "protect_status",
+    "own_statuses",
 )
 
 
@@ -450,6 +454,18 @@ def policy_config(settings: Settings) -> PolicyConfig:
                 set(protect.get("status", [])) | _names(simple["protect_status"])
             )
             config = config.model_copy(update={"protect": protect})
+        if simple["own_statuses"]:
+            mine = {v.casefold() for v in _names(simple["own_statuses"])}
+            extra = sorted(mine - {v.casefold() for v in config.own_statuses})
+            if extra:
+                raise PolicyError(
+                    f"Profile {settings.profile.name!r}: HERETTO_OWN_STATUSES adds "
+                    f"{', '.join(extra)}; your settings can only narrow a profile, "
+                    "never widen it"
+                )
+            config = config.model_copy(
+                update={"own_statuses": sorted(_names(simple["own_statuses"]))}
+            )
         if simple["when_locked"]:
             locking = config.locking.model_copy(
                 update={"when_locked": simple["when_locked"].strip()}

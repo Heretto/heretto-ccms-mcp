@@ -135,6 +135,7 @@ class Doc:
     lock: Optional[tuple[str, str]] = None  # (kind, user): "exclusive"/"collaborative"
     folder: bool = False
     mime_type: str = "application/xml"
+    owner: Optional[str] = None  # the account that owns it (<owner>)
 
 
 @dataclass
@@ -208,8 +209,15 @@ class FakeHeretto:
         return fid
 
     def add_doc(
-        self, folder_id: str, name: str, content=b"<topic/>", mime_type=None, **meta
+        self,
+        folder_id: str,
+        name: str,
+        content=b"<topic/>",
+        mime_type=None,
+        owner: str = "writer@acme.com",
+        **meta,
     ) -> str:
+        """A document someone else owns, unless ``owner`` says otherwise."""
         did = f"doc-{next(self._ids)}"
         meta = {**self._signals(content), **meta}
         self.docs[did] = Doc(
@@ -218,6 +226,7 @@ class FakeHeretto:
             content,
             meta,
             mime_type=self._content_type(content, mime_type or "application/xml"),
+            owner=owner,
         )
         return did
 
@@ -262,6 +271,7 @@ class FakeHeretto:
             .decode()
             .split(":")[0]
         )
+        self.current_user = user  # owns what this request creates
         parts = request.url.path.strip("/").split("/")
         if parts[:4] == L10N:
             return self._localization(request, parts[4:], user)
@@ -515,6 +525,7 @@ class FakeHeretto:
                 meta=meta,
                 folder=el.tag == "folder",
                 mime_type=self._rest_type(el.findtext("mime-type"), name),
+                owner=self.current_user,
             )
             return httpx.Response(201, text=f'<{el.tag} id="{new_id}"/>')
         if sub == "lock":
@@ -626,7 +637,7 @@ class FakeHeretto:
             if existing and existing.lock and existing.lock[1] != user:
                 exceptions[name] = {"exception": "locked by another user"}
                 continue
-            doc = existing or Doc(f"doc-{next(self._ids)}", path)
+            doc = existing or Doc(f"doc-{next(self._ids)}", path, owner=user)
             doc.content = data
             doc.meta.update(self._signals(data))
             doc.mime_type = self._content_type(
@@ -808,6 +819,8 @@ class FakeHeretto:
                 + "</children>"
             )
         mime = "" if doc.folder else f"<mime-type>{doc.mime_type}</mime-type>"
+        if doc.owner:
+            mime += f"<owner>{doc.owner}</owner>"
         return (
             f'<{tag} id="{doc.id}"><name>{doc.path.rsplit("/", 1)[-1]}</name>'
             f"<xmldb-uri>{doc.path}</xmldb-uri>{mime}<metadata>{metas}</metadata>"

@@ -83,6 +83,9 @@ A refusal is a normal result. Nothing in Heretto changed. Do not ask the agent t
 | The message contains | Meaning |
 |---|---|
 | `Policy does not allow '...' on ...` | The document is outside the places where the agent may make changes. The message ends with the account and where changes are allowed. If that is not the setup you expect, the session has the wrong settings |
+| `the settings allow only suggestions` (or `only comments`, `only reading`) `on other people's content` | The document belongs to someone else, and its place's level is lower than the change needs. Ask for tracked changes or comments, or raise the level in the settings page. See [Your content and other people's](HOW-IT-WORKS.md#your-content-and-other-peoples) |
+| `it's no longer a draft` | The agent created the document, but it has been handed on (its status is not an own status), so the place's level applies |
+| `New content can't be created in` | The place allows changes but not creating. Turn on **Can create** for it in the settings page, or ask the agent to create the content somewhere that allows it |
 | `Suggestions-only mode is on` | The setup allows only tracked changes and comments. Ask for a suggestion or a comment instead |
 | `is a beta tool and isn't turned on` | Turn the tool on (see [Beta tools](REFERENCE.md#beta-tools)), if you want it |
 | `is turned off by the administrator` | `HERETTO_DISABLE_TOOLS` turns the tool off |

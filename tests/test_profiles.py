@@ -17,7 +17,7 @@ from heretto_ccms_mcp.config import (
     policy_config,
     read_settings,
 )
-from heretto_ccms_mcp.desktop import FormError, prepare_env
+from heretto_ccms_mcp.desktop import prepare_env
 from heretto_ccms_mcp.policy import (
     Access,
     PolicyError,
@@ -487,21 +487,10 @@ def form(**values):
     return env
 
 
-def test_setup_field_selects_a_profile():
-    env = form(HERETTO_PROFILE="reviewer", DESKTOP_BETA_TOOLS="true")
-    prepare_env(env)
-    assert env == {"HERETTO_PROFILE": "reviewer"}  # beta switch: the profile's
-
-
-def test_setup_file_field_selects_a_profile():
-    env = form(DESKTOP_SETUP_FILE="/Users/me/acme.toml")
-    prepare_env(env)
-    assert env == {"HERETTO_PROFILE": "/Users/me/acme.toml"}
-
-
-def test_setup_by_name_and_file_is_refused():
-    with pytest.raises(FormError, match="not both"):
-        prepare_env(form(HERETTO_PROFILE="reviewer", DESKTOP_SETUP_FILE="/a.toml"))
+def test_a_team_build_passes_its_profile():
+    env = form(HERETTO_PROFILE="/ext/profile.toml", DESKTOP_ALLOW_CHANGES="true")
+    assert prepare_env(env) == "write"
+    assert env == {"HERETTO_PROFILE": "/ext/profile.toml"}
 
 
 # Building an extension for a profile
@@ -531,14 +520,8 @@ def test_build_for_the_reviewer_profile():
     env = m["server"]["mcp_config"]["env"]
     assert env["HERETTO_PROFILE"] == "${__dirname}/profile.toml"
     assert env["DESKTOP_ALLOW_CHANGES"] == "true"
-    assert set(m["user_config"]) == {
-        "org",
-        "base_url",
-        "account",
-        "api_token",
-        "agent_id",
-        "style_guide",
-    }  # no upload folder: suggestions only refuses uploads
+    # The form only connects: the settings page does the rest.
+    assert set(m["user_config"]) == {"org", "base_url", "account", "api_token"}
     # Every variable refers to a field that's still there.
     for value in env.values():
         if "user_config." in value:
@@ -551,7 +534,8 @@ def test_build_for_a_profile_that_needs_a_folder():
     assert m["display_name"] == "Heretto CCMS (Sandbox)"
     field = m["user_config"]["write_paths"]
     assert field["required"] is True and field["title"] == "Folders Claude may change"
-    assert "suggest_only" in m["user_config"]
+    env = m["server"]["mcp_config"]["env"]
+    assert env["HERETTO_WRITE_PATHS"] == "${user_config.write_paths}"
     assert "write_branches" not in m["user_config"]
     assert "HERETTO_WRITE_BRANCHES" not in m["server"]["mcp_config"]["env"]
 
@@ -561,14 +545,7 @@ def test_build_for_a_read_only_profile_asks_only_for_credentials():
     m = build.profile_manifest(
         base_manifest(), read_profile(BUILT_IN / "researcher.toml")
     )
-    assert set(m["user_config"]) == {
-        "org",
-        "base_url",
-        "account",
-        "api_token",
-        "style_guide",
-        "upload_dir",
-    }
+    assert set(m["user_config"]) == {"org", "base_url", "account", "api_token"}
 
 
 def test_build_for_a_profile_that_names_the_instance(tmp_path):
@@ -654,19 +631,6 @@ async def test_server_refuses_to_widen_a_profile(profile_server, monkeypatch, tm
     with pytest.raises(PolicyError, match="only narrow"):
         await profile_server.initialize()
     assert profile_server.client is None
-
-
-def test_a_suggestions_only_build_asks_for_no_upload_folder():
-    build = build_module()
-    m = build.profile_manifest(
-        base_manifest(), read_profile(BUILT_IN / "reviewer.toml")
-    )
-    assert "upload_dir" not in m["user_config"]
-    assert "HERETTO_UPLOAD_DIRS" not in m["server"]["mcp_config"]["env"]
-    sandbox = build.profile_manifest(
-        base_manifest(), read_profile(BUILT_IN / "sandbox.toml")
-    )
-    assert "upload_dir" in sandbox["user_config"]
 
 
 @pytest.mark.parametrize(

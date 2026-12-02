@@ -83,9 +83,21 @@ async def test_choose_access_gives_the_page_what_the_settings_allow(picker):
         {
             "name": "dev",
             "can_change": False,
+            "max_level": "view",
+            "may_create": False,
             "repositories": [
-                {"name": "docs", "can_change": False},
-                {"name": "other", "can_change": False},
+                {
+                    "name": "docs",
+                    "can_change": False,
+                    "max_level": "view",
+                    "may_create": False,
+                },
+                {
+                    "name": "other",
+                    "can_change": False,
+                    "max_level": "view",
+                    "may_create": False,
+                },
             ],
         }
     ]
@@ -120,7 +132,7 @@ async def test_saving_narrows_the_policy_and_persists(picker, client, settings):
     )
     assert len(saved) == 1
     assert json.loads(saved[0].read_text())["locations"] == [
-        {"path": "dev/docs/documents", "level": "read"}
+        {"path": "dev/docs/documents", "level": "read", "create": False}
     ]
 
 
@@ -144,7 +156,14 @@ async def test_saved_choice_is_shown_with_what_may_change(picker):
     )
     data = (await call_tool(picker, "choose_access", {})).structuredContent
     assert data["picks"]["locations"] == [
-        {"path": "dev/docs/documents/sandbox", "level": "change", "can_change": True}
+        {
+            "path": "dev/docs/documents/sandbox",
+            "level": "edit",
+            "create": True,
+            "can_change": True,
+            "max_level": "edit",
+            "may_create": True,
+        }
     ]
 
 
@@ -251,7 +270,14 @@ async def test_find_folders_returns_only_readable_folders_inside(picker, api):
         picker, "access_find_folders", {"within": "dev/docs", "query": "sandbox"}
     )
     assert json.loads(result.content[0].text) == {
-        "folders": [{"path": "dev/docs/documents/sandbox", "can_change": True}]
+        "folders": [
+            {
+                "path": "dev/docs/documents/sandbox",
+                "can_change": True,
+                "max_level": "edit",
+                "may_create": True,
+            }
+        ]
     }
     sent = json.loads(api.last.content)
     assert sent["searchResultType"] == "FOLDERS_ONLY"

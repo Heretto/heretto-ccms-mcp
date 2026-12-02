@@ -4,7 +4,7 @@
   "display_name": "Heretto CCMS",
   "version": "1.0.0",
   "description": "Read, write and review DITA content in Heretto CCMS.",
-  "long_description": "Lets Claude search and read your Heretto CCMS content and, if you allow it, edit, review and publish it. Every change is attributed to a unit of work and committed with a reason, so a reviewer can see what changed and why. Changes are off until you turn them on in these settings.\n\nTo choose which branches and folders Claude works in, don't use these settings: start a chat and ask Claude to \"limit where you can work\". A panel opens where you can browse your Heretto folders and pick them.\n\nChoose a setup: https://github.com/Heretto/heretto-ccms-mcp/blob/main/docs/SETUPS.md\nTry it (guide for writers): https://github.com/Heretto/heretto-ccms-mcp/blob/main/docs/TESTING.md\nReport a problem: https://github.com/Heretto/heretto-ccms-mcp/issues",
+  "long_description": "Lets Claude search and read your Heretto CCMS content and, if you allow it, edit, review and publish it. Every change is attributed to a unit of work and committed with a reason, so a reviewer can see what changed and why.\n\nThis form only connects Claude to Heretto. Claude starts read-only. To choose what Claude may do, and where, start a chat and ask Claude to \"open Heretto settings\". A settings page opens in your browser, where you can pick branches and folders from Heretto and choose a level for each.\n\nSettings guide: https://github.com/Heretto/heretto-ccms-mcp/blob/main/docs/SETUPS.md\nTry it (guide for writers): https://github.com/Heretto/heretto-ccms-mcp/blob/main/docs/TESTING.md\nReport a problem: https://github.com/Heretto/heretto-ccms-mcp/issues",
   "author": {
     "name": "Heretto"
   },
@@ -33,17 +33,7 @@
         "HERETTO_ORG": "${user_config.org}",
         "HERETTO_BASE_URL": "${user_config.base_url}",
         "HERETTO_ACCOUNT": "${user_config.account}",
-        "HERETTO_API_TOKEN": "${user_config.api_token}",
-        "DESKTOP_ALLOW_CHANGES": "${user_config.allow_changes}",
-        "DESKTOP_SUGGEST_ONLY": "${user_config.suggest_only}",
-        "HERETTO_WRITE_PATHS": "${user_config.write_paths}",
-        "HERETTO_AGENT_ID": "${user_config.agent_id}",
-        "DESKTOP_BETA_TOOLS": "${user_config.beta_tools}",
-        "HERETTO_STYLE_GUIDE": "${user_config.style_guide}",
-        "HERETTO_UPLOAD_DIRS": "${user_config.upload_dir}",
-        "HERETTO_PROFILE": "${user_config.setup}",
-        "DESKTOP_SETUP_FILE": "${user_config.setup_file}",
-        "HERETTO_WRITE_BRANCHES": "${user_config.write_branches}"
+        "HERETTO_API_TOKEN": "${user_config.api_token}"
       }
     }
   },
@@ -69,69 +59,9 @@
     "api_token": {
       "type": "string",
       "title": "API token",
-      "description": "The account's API token. Signed in to Heretto as that account, open /tools/token-management/tokens.xql on your Heretto address (for example https://acme.heretto.com/tools/token-management/tokens.xql), name a token \"Claude Desktop\" and create it. Step by step: https://github.com/Heretto/heretto-ccms-mcp/blob/main/README.md#getting-your-api-token",
+      "description": "The account's API token. Create one in Heretto while signed in as that account (see Heretto's documentation on API tokens). Claude Desktop keeps it in secure storage.",
       "sensitive": true,
       "required": true
-    },
-    "setup": {
-      "type": "string",
-      "title": "Setup",
-      "description": "Optional. Type the name of a ready-made setup (Claude Desktop forms can't show a list of choices): researcher (read only), reviewer (suggestions and comments only), sandbox (changes only in the folders in the first advanced field below), branch (changes only in the branch in the second advanced field), or maintainer (changes anywhere the account can, except published documents). Or the full path of a setup file from your administrator. A setup is a limit: the settings below can narrow it, never widen it, and Allow changes must still be on for any change. Blank: the settings below decide.",
-      "required": false
-    },
-    "setup_file": {
-      "type": "file",
-      "title": "Setup file",
-      "description": "Optional. A setup file (.toml) from your administrator, instead of typing its path under Setup.",
-      "required": false
-    },
-    "allow_changes": {
-      "type": "boolean",
-      "title": "Allow changes",
-      "description": "Off: Claude can only read, whatever other settings say. On: Claude can also change content. Each change is recorded with a reason. With no limit set, Claude can change content anywhere the account can. To limit it, ask Claude in a chat to \"limit where you can work\".",
-      "default": false
-    },
-    "suggest_only": {
-      "type": "boolean",
-      "title": "Suggestions only",
-      "description": "On: Claude proposes every change as a suggestion (tracked change) or comment for a person to accept. It can't edit directly, create documents or folders, upload files, set metadata, accept suggestions, publish or start translation jobs. Off: the setup or settings file decides.",
-      "default": false
-    },
-    "write_paths": {
-      "type": "string",
-      "title": "Advanced: hard limit on changes (most people leave this blank)",
-      "description": "Leave this blank unless your setup asks for it (the sandbox setup does). To choose folders, ask Claude in a chat to \"limit where you can work\": a panel opens where you can browse and pick them. This field is for administrators who want a limit the chat can never go past. Paths look like branch/repository/documents/folder; separate several with commas. More: https://github.com/Heretto/heretto-ccms-mcp/blob/main/README.md#choosing-where-claude-works-the-access-picker",
-      "required": false
-    },
-    "write_branches": {
-      "type": "string",
-      "title": "Advanced: branches Claude may change (most people leave this blank)",
-      "description": "Leave this blank unless your setup asks for it (the branch setup does). The branch names Claude may change, such as dev; separate several with commas. Like the field above, it's a limit the chat can never go past.",
-      "required": false
-    },
-    "agent_id": {
-      "type": "string",
-      "title": "Name recorded on changes",
-      "description": "A short name recorded on every change Claude makes (letters, digits, . _ @ -).",
-      "default": "claude-desktop"
-    },
-    "beta_tools": {
-      "type": "boolean",
-      "title": "Turn on beta features",
-      "description": "Publishing, starting translation jobs, and whole-topic comments (publishing also needs scenarios allowed in the settings file). These are still being tested. Suggestions, comments and the other review tools are always on when changes are allowed. With a setup chosen, the setup decides which beta features are on.",
-      "default": false
-    },
-    "style_guide": {
-      "type": "file",
-      "title": "Style guide",
-      "description": "Optional. Your house style guide (a Markdown or text file). Claude reads it before writing or reviewing.",
-      "required": false
-    },
-    "upload_dir": {
-      "type": "directory",
-      "title": "Images folder",
-      "description": "Optional. A folder of images (PNG, JPEG, GIF, WebP, SVG), PDFs and MP4 videos Claude may upload to Heretto.",
-      "required": false
     }
   },
   "compatibility": {

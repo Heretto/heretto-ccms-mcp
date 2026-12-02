@@ -34,6 +34,10 @@
     --line: var(--color-border-primary, #44403c);
     --accent: #60a5fa; --danger: #f87171; --ok: #4ade80;
   }
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
+  input:disabled { opacity: .4; cursor: default; }
+  input:disabled + * , label:has(input:disabled) { cursor: default; }
   * { box-sizing: border-box; }
   body {
     margin: 0; padding: 16px; background: var(--bg); color: var(--fg);
@@ -66,6 +70,11 @@
   .status.ok { color: var(--ok); }
   .actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
   #branches { max-height: 320px; overflow: auto; }
+  .create { font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .create input { vertical-align: -2px; margin-right: 4px; }
+  .legend { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 6px 0 2px; font-size: 13px; }
+  .legend b { font-weight: 600; }
+  .note { font-size: 13px; margin-top: 6px; padding: 6px 8px; border-left: 3px solid var(--accent); background: var(--bg); border-radius: 0 6px 6px 0; }
 </style>
 </head>
 <body>
@@ -80,6 +89,16 @@
 
 <h2>Chosen locations</h2>
 <div class="box" id="chosen"></div>
+<details id="levels-help">
+  <summary class="muted">What do the levels mean?</summary>
+  <div class="legend">
+    <b>Read</b><span>Claude can read here, and changes nothing.</span>
+    <b>Comment</b><span>Claude can comment on other people's content.</span>
+    <b>Suggest</b><span>Claude can also propose changes as tracked changes.</span>
+    <b>Edit</b><span>Claude can also change other people's content directly.</span>
+  </div>
+  <p class="note">Levels apply to other people's content. Claude always edits its own drafts directly, so they stay clean. "Can create" lets Claude add new topics and folders there.</p>
+</details>
 
 <h2>Add a location</h2>
 <div class="box">
@@ -131,7 +150,9 @@ async function callTool(name, args) {
 
 // State
 let data = null;            // structuredContent from choose_access
-const chosen = new Map();   // path -> { level: "read" | "change", canChange }
+const chosen = new Map();   // path -> { level, create, maxLevel, mayCreate }
+const LEVELS = [["read", "Read"], ["comment", "Comment"], ["suggest", "Suggest"], ["edit", "Edit"]];
+const RANK = { read: 0, view: 0, comment: 1, suggest: 2, edit: 3 };
 
 function el(tag, attrs, ...children) {
   const node = document.createElement(tag);
@@ -164,25 +185,40 @@ function renderChosen() {
     box.append(el("p", { class: "muted" }, "None yet. Without chosen locations, Claude can read everything your settings allow and change nothing."));
   }
   for (const [path, entry] of [...chosen.entries()].sort()) {
+    const most = entry.canChange ? RANK[entry.maxLevel] : 0;
     const select = el("select", {
-      "aria-label": "Access for " + path,
-      onchange: (e) => { entry.level = e.target.value; },
-    },
-      el("option", { value: "read", selected: entry.level === "read" }, "Read"),
-      el("option", { value: "change", selected: entry.level === "change", disabled: !entry.canChange }, "Read and change"),
-    );
+      "aria-label": "What Claude may do in " + path,
+      onchange: (e) => { entry.level = e.target.value; if (entry.level === "read") entry.create = false; renderChosen(); },
+    }, ...LEVELS.map(([value, label]) => el("option", {
+      value, selected: entry.level === value, disabled: RANK[value] > most,
+    }, label)));
+    const canCreate = entry.canChange && entry.mayCreate && entry.level !== "read";
+    const create = el("label", { class: "create", title: canCreate ? "" : "Your settings don't allow creating here" },
+      el("input", { type: "checkbox", checked: Boolean(entry.create && canCreate), disabled: !canCreate,
+        onchange: (e) => { entry.create = e.target.checked; } }),
+      "Can create");
     box.append(el("div", { class: "row" },
       el("span", { class: "path" }, path),
       select,
+      create,
       el("button", { class: "link", onclick: () => { chosen.delete(path); renderChosen(); } }, "Remove"),
     ));
   }
   resize();
 }
-// canChange comes from the server, which checks the choice again on saving.
-function add(path, canChange) {
-  canChange = Boolean(data.can_change && canChange);
-  if (!chosen.has(path)) chosen.set(path, { level: canChange ? "change" : "read", canChange });
+// The limits come from the server, which checks the choice again on saving.
+function entryFor(limits, level, create) {
+  const canChange = Boolean(data.can_change && limits.can_change);
+  const maxLevel = limits.max_level === "view" ? "read" : (limits.max_level || "edit");
+  const mayCreate = Boolean(limits.may_create);
+  if (level === undefined) {
+    level = canChange ? maxLevel : "read";
+    create = canChange && mayCreate && level === "edit";
+  }
+  return { level, create: Boolean(create), canChange, maxLevel, mayCreate };
+}
+function add(path, limits) {
+  if (!chosen.has(path)) chosen.set(path, entryFor(limits));
   renderChosen();
   setStatus("Added " + path + ". Save when you're done.");
 }
@@ -196,7 +232,7 @@ function renderBranches() {
     const details = el("details", {},
       el("summary", {}, el("span", { class: "row" },
         el("span", {}, branch.name),
-        el("button", { class: "link", onclick: (e) => { e.preventDefault(); add(branch.name, branch.can_change); } }, "Add branch"),
+        el("button", { class: "link", onclick: (e) => { e.preventDefault(); add(branch.name, branch); } }, "Add branch"),
       )),
     );
     const repos = el("div", { class: "indent" });
@@ -204,7 +240,7 @@ function renderBranches() {
       const path = branch.name + "/" + repo.name;
       repos.append(el("div", { class: "row" },
         el("span", { class: "path" }, path),
-        el("button", { class: "link", onclick: () => add(path, repo.can_change) }, "Add"),
+        el("button", { class: "link", onclick: () => add(path, repo) }, "Add"),
       ));
     }
     details.append(repos);
@@ -234,7 +270,7 @@ async function findFolders() {
     for (const folder of result.folders) {
       found.append(el("div", { class: "row" },
         el("span", { class: "path" }, folder.path),
-        el("button", { class: "link", onclick: () => add(folder.path, folder.can_change) }, "Add"),
+        el("button", { class: "link", onclick: () => add(folder.path, folder) }, "Add"),
       ));
     }
     setStatus("");
@@ -248,7 +284,7 @@ async function save(reset) {
   const readAll = document.querySelector('input[name="read"]:checked').value === "all";
   const args = reset ? { reset: true } : {
     read_everywhere: readAll,
-    locations: [...chosen.entries()].map(([path, entry]) => ({ path, level: entry.level })),
+    locations: [...chosen.entries()].map(([path, entry]) => ({ path, level: entry.level, create: entry.level !== "read" && entry.create })),
   };
   if (!reset && !readAll && !chosen.size) {
     setStatus("Choose at least one location, or let Claude read everything.", "error");
@@ -277,7 +313,7 @@ function show(content) {
   chosen.clear();
   if (data.picks) {
     for (const location of data.picks.locations) {
-      chosen.set(location.path, { level: location.level, canChange: Boolean(data.can_change && location.can_change) });
+      chosen.set(location.path, entryFor(location, location.level === "change" ? "edit" : location.level, location.create));
     }
     document.querySelector(data.picks.read_everywhere ? 'input[value="all"]' : 'input[value="chosen"]').checked = true;
   }

@@ -57,6 +57,7 @@ POLICY_KEYS = (
     "deny_operations",
     "when_locked",
     "protect_status",
+    "own_statuses",
 )
 # Settings a profile may give, without the HERETTO_ prefix.
 SETTINGS_KEYS = (

@@ -8,26 +8,44 @@ within limits an administrator sets, with every change attributed, reviewed
 and recorded.
 
 ### Install
-- **Claude Desktop:** the extension (`heretto-ccms-1.0.0.mcpb`), with a
-  settings form. Claude Desktop installs Python and the dependencies.
+- **Claude Desktop:** the extension (`heretto-ccms-1.0.0.mcpb`). Its form
+  only connects (organization, address, account, token). Claude Desktop
+  installs Python and the dependencies.
+- **The settings page:** a local page in your browser that sets everything
+  else, with your branches, folders and statuses read from Heretto: a
+  ready-made setup or your own, where Claude works and at what level, and how
+  it works. It can also connect Claude Code, Claude Desktop and Codex. Open it
+  with "open Heretto settings" in a chat, or `heretto-ccms-mcp configure`.
 - **Claude Code and other clients:** install the package and register the
   server (see the [README](README.md#quick-start)).
 - The API token can be kept in the system keychain (macOS Keychain, Windows
   Credential Manager, Linux Secret Service) instead of a settings file.
+
+### Your content and other people's
+- **Levels per place.** Each branch or folder where Claude may change content
+  has a level for other people's content (view, comment, suggest or edit,
+  Heretto's own editing modes) and says whether Claude may create content
+  there. In settings files and profiles: `place:level`, for example
+  `HERETTO_WRITE_BRANCHES=agent-work,staging:suggest`.
+- **Claude's own drafts stay clean.** A document that Claude's account owns
+  and that is still a draft (`HERETTO_OWN_STATUSES`) is edited directly,
+  whatever the level: no tracked changes or comments on its own work. Once
+  it is handed on (for example set to In Review), the place's level applies.
+- The access picker sets a level and creating for each location it narrows.
 
 ### Setups and profiles
 - Five documented setups, from the least access to the most: Researcher
   (the default, read-only), Reviewer, Sandbox author, Branch author and
   Trusted maintainer ([docs/SETUPS.md](docs/SETUPS.md)).
 - **Profiles:** one TOML file defines a whole setup (`HERETTO_PROFILE`, or
-  the extension's Setup field). The five setups are built-in profiles, with
+  the settings page's Setup). The five setups are built-in profiles, with
   copies in `examples/profiles/`. Other settings can only narrow a profile.
 - **A team's own extension:** `desktop-extension/build.py --profile ...
   --name ...` builds a Claude Desktop extension with a profile built in. The
   profile is always selected, and authors cannot choose another setup in the
   form ([docs/DEPLOYING.md](docs/DEPLOYING.md)).
 - **Suggestions-only mode** (`HERETTO_SUGGEST_ONLY`, `suggest_only` in a
-  policy file or profile, or "Suggestions only" in the extension): every change is a
+  policy file or profile, or in the settings page): every change is a
   tracked change or a comment for a person to accept. Direct edits, new
   documents, uploads, metadata changes, resolving suggestions, publishing and
   localization jobs are refused.

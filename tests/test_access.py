@@ -169,7 +169,9 @@ def test_duplicate_locations_keep_the_higher_level():
         },
         ORG,
     )
-    assert choice.locations == ((("dev",), Access.WRITE),)
+    assert [(loc.path, loc.access, loc.level) for loc in choice.locations] == [
+        (("dev",), Access.WRITE, "edit")
+    ]
 
 
 def test_saved_choice_round_trips(tmp_path):
@@ -224,4 +226,52 @@ def test_describe_shows_nested_carve_outs_both_ways():
         "everywhere": False,
         "only": ["/".join(SANDBOX), "/".join(open_again)],
         "except": ["/".join(locked)],
+    }
+
+
+# Levels for other people's content
+
+
+def _ceiling(level="suggest", create=False):
+    return Policy(
+        access=Access.WRITE,
+        default_access=Access.READ,
+        scopes=(Scope(("dev",), Access.WRITE, level=level, create=create),),
+    )
+
+
+def test_a_location_can_lower_the_level_and_creating():
+    picks = parse_picks(
+        {
+            "read_everywhere": True,
+            "locations": [{"path": "dev/docs", "level": "comment"}],
+        },
+        "acme",
+    )
+    check_within(_ceiling(), picks)
+    policy = narrow(_ceiling(), picks)
+    assert policy.others_level_at(("dev", "docs", "a")) == "comment"
+    assert policy.others_level_at(("dev", "other")) == "view"  # not chosen: read
+    assert not policy.may_create_at(("dev", "docs"))
+
+
+@pytest.mark.parametrize(
+    "location,message",
+    [
+        ({"path": "dev", "level": "edit"}, "at most suggest"),
+        ({"path": "dev", "level": "comment", "create": True}, "creating"),
+    ],
+)
+def test_a_location_cant_go_beyond_the_settings(location, message):
+    picks = parse_picks({"read_everywhere": True, "locations": [location]}, "acme")
+    with pytest.raises(PolicyError, match=message):
+        check_within(_ceiling(), picks)
+
+
+def test_places_lists_levels():
+    from heretto_ccms_mcp.access import places
+
+    assert places(_ceiling("comment", True)) == {
+        "places": [{"place": "dev", "others": "comment", "create": True}],
+        "elsewhere": None,
     }

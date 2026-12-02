@@ -374,16 +374,26 @@ def test_empty_values_from_the_environment_stop_the_server(monkeypatch, tmp_path
 def test_write_paths_and_branches_together_mean_both():
     from heretto_ccms_mcp.policy import PolicyError, write_targets
 
+    edit = {"level": "edit", "create": True}
     assert write_targets(
         ["/db/organizations/acme/repositories/work/docs/documents/guides"], ["work"]
-    ) == [{"path": "/db/organizations/acme/repositories/work/docs/documents/guides"}]
+    ) == [
+        {
+            "path": "/db/organizations/acme/repositories/work/docs/documents/guides",
+            **edit,
+        }
+    ]
     assert write_targets(["work/docs/documents/guides"], ["work"]) == [
-        {"path": "work/docs/documents/guides"}
+        {"path": "work/docs/documents/guides", **edit}
     ]
     assert write_targets(["work/docs/documents/guides"], []) == [
-        {"path": "work/docs/documents/guides"}
+        {"path": "work/docs/documents/guides", **edit}
     ]
-    assert write_targets([], ["work"]) == [{"branch": "work"}]
+    assert write_targets([], ["work"]) == [{"branch": "work", **edit}]
+    # A folder's level can't go beyond its branch's.
+    assert write_targets(["work/docs:edit"], ["work:comment"]) == [
+        {"path": "work/docs", "level": "comment", "create": False}
+    ]
     import pytest
 
     with pytest.raises(PolicyError, match="isn't on HERETTO_WRITE_BRANCHES"):

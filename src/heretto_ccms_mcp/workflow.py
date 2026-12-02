@@ -66,8 +66,15 @@ from .editing import (
 from .files import BINARY_TYPES, is_text, normalize, stored_type
 from .impact import MAX_DOCUMENTS, analyze_impact
 from .locks import Lock, LockKind, classify
-from .orgconfig import fill_template
-from .policy import PolicyConfig, PolicyDenied, PolicyError, is_within
+from .orgconfig import ACTION_NEEDS, EDITING_MODES, fill_template
+from .policy import (
+    LEVEL_MODES,
+    PolicyConfig,
+    PolicyDenied,
+    PolicyError,
+    is_within,
+    normalize_path,
+)
 from .reviews import check_anchors, check_draft_comments, open_reviews, reviews
 from .state import BUSY, AgentState, now
 from .tracking import resolve
@@ -139,6 +146,9 @@ class WorkflowSettings:
     allowed_metadata: dict[str, frozenset[str]]
     protected: dict[str, frozenset[str]]
     suggest_only: bool = False
+    # Statuses in which a document the agent's account owns is its own: edited
+    # as the agent likes, whatever the place's level for others' content.
+    own_statuses: frozenset[str] = frozenset({"draft"})
 
     def lock_settings(self, work_type: Optional[str]) -> LockSettings:
         if work_type is None:
@@ -175,6 +185,7 @@ def build_workflow_settings(config: PolicyConfig) -> WorkflowSettings:
             if values
         },
         suggest_only=config.suggest_only,
+        own_statuses=frozenset(v.strip().casefold() for v in config.own_statuses),
     )
 
 
@@ -2579,7 +2590,8 @@ class WorkManager:
         self.check_suggest_only("metadata" if kind == "metadata" else action or "")
         reason = _require_reason(reason)
         await self._expire_change()
-        info = await self._document(document_id, action)
+        place_action = "edit" if kind == "metadata" else None
+        info = await self._document(document_id, action, place_action)
         if check:
             check(info)
         if content is not None and is_xml(info["mime_type"], info["name"]):
@@ -2598,7 +2610,7 @@ class WorkManager:
         try:
             # Re-read now that we hold the lock: while we waited, someone may
             # have approved or published the document.
-            info = await self._document(document_id, action)
+            info = await self._document(document_id, action, place_action)
             if verify:
                 await verify(info)
             commit_id = (
@@ -2816,9 +2828,16 @@ class WorkManager:
             "a comment for a person to accept." + (f" {hint}." if hint else "")
         )
 
-    async def _document(self, document_id: str, action: Optional[str] = None) -> dict:
+    async def _document(
+        self,
+        document_id: str,
+        action: Optional[str] = None,
+        place_action: Optional[str] = None,
+    ) -> dict:
         """The document's details, refusing it if its rules forbid the change:
-        protection, and with ``action``, its status's editing rule."""
+        protection, and with ``action``, its status's editing rule and the
+        place's level for other people's content. ``place_action`` checks only
+        the place's level (metadata changes, which no status rule covers)."""
         info = await self.client.get_document_info(document_id)
         metadata = _flat_metadata(info)
         path = (info.get("xmldb-uri") or {}).get("_text")
@@ -2841,6 +2860,9 @@ class WorkManager:
                 )
         if action is not None:
             await self._editing_rule(path or document_id, metadata, action)
+        owner = (info.get("owner") or {}).get("_text")
+        if action or place_action:
+            await self._place_rule(path, owner, metadata, action or place_action)
         return {
             "path": path,
             "metadata": metadata,
@@ -2901,6 +2923,69 @@ class WorkManager:
                 )
             result[field] = found.name
         return result
+
+    async def is_own(self, owner: Optional[str], metadata: dict) -> bool:
+        """Whether a document is the agent's own: its account owns it, and its
+        status is one of the own statuses (or it has none). Others' content,
+        and the agent's once handed on (for example set to In Review), gets
+        the place's level."""
+        if (owner or "").strip().casefold() != self.account.casefold():
+            return False
+        value = next(
+            (v for k, v in metadata.items() if (k or "").casefold() == "status"), ""
+        )
+        value = (value or "").strip().casefold()
+        if not value:
+            return True
+        own = self.settings.own_statuses
+        if value in own:
+            return True
+        config = await self.client.org_config()
+        status = None if config.unavailable else config.status(value)
+        return status is not None and (
+            status.name.casefold() in own or status.label.casefold() in own
+        )
+
+    async def _place_rule(
+        self, path: Optional[str], owner: Optional[str], metadata: dict, action: str
+    ) -> None:
+        """Refuse ``action`` on someone else's document beyond the level your
+        settings give other people's content where it is."""
+        if not path:
+            return
+        policy = self.client.policy
+        where = normalize_path(path, self.client.settings.heretto_org)
+        level = policy.others_level_at(where)
+        if level == "edit" or await self.is_own(owner, metadata):
+            return
+        needs = ACTION_NEEDS.get(action, "full")
+        if EDITING_MODES.index(LEVEL_MODES[level]) >= EDITING_MODES.index(needs):
+            return
+        whose = (
+            "Claude's own, but it's no longer a draft (its status counts as "
+            "handed on)"
+            if (owner or "").casefold() == self.account.casefold()
+            else f"owned by {owner}" if owner else "someone else's"
+        )
+        allowed = {
+            "view": "only reading",
+            "comment": "only comments",
+            "suggest": "only suggestions (tracked changes) and comments",
+        }[level]
+        hint = {
+            "suggest": (
+                "Propose it as tracked changes: set track_changes to true on "
+                "edit_document, or use suggest_change"
+            ),
+            "comment": "Leave a comment (add_comment or add_draft_comment) instead",
+            "view": "Tell the user what you'd change instead",
+        }[level]
+        if action == "resolve" and level != "view":
+            hint = "Leave accepting or rejecting it to the document's owner"
+        raise PolicyDenied(
+            f"{path} is {whose}. Where it is, the settings allow {allowed} on "
+            f"other people's content, so this isn't allowed. {hint}."
+        )
 
     async def _editing_rule(self, where: str, metadata: dict, action: str) -> None:
         """Refuse ``action`` if the document's status allows less in Heretto's

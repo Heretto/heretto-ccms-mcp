@@ -390,3 +390,123 @@ def test_commit_operations_can_be_denied():
     )
     assert not policy.check("open_commit").allowed
     assert policy.check("finalize_commit").allowed
+
+
+# Levels for other people's content, and creating
+
+
+@pytest.mark.parametrize(
+    "entry,expected",
+    [
+        ("staging", ("staging", "edit", True)),
+        ("staging:edit", ("staging", "edit", True)),
+        ("staging:suggest", ("staging", "suggest", False)),
+        (" staging : Comment ", ("staging", "comment", False)),
+        ("master/docs/drafts:view+create", ("master/docs/drafts", "view", True)),
+        ("agent-work:edit-create", ("agent-work", "edit", False)),
+        (
+            "/db/organizations/acme/repositories/dev/docs",
+            ("/db/organizations/acme/repositories/dev/docs", "edit", True),
+        ),
+    ],
+)
+def test_parse_place(entry, expected):
+    from heretto_ccms_mcp.policy import format_place, parse_place
+
+    assert parse_place(entry) == expected
+    assert parse_place(format_place(*expected)) == expected
+
+
+@pytest.mark.parametrize(
+    "entry", ["staging:write", ":suggest", "staging:suggest+maybe"]
+)
+def test_parse_place_refuses_bad_levels(entry):
+    from heretto_ccms_mcp.policy import parse_place
+
+    with pytest.raises(PolicyError, match="place:level"):
+        parse_place(entry)
+
+
+async def test_env_levels_per_branch():
+    policy = await build(
+        config_from_env(access="write", write_branches="staging:suggest, dev")
+    )
+    assert policy.others_level_at(("staging", "docs", "a")) == "suggest"
+    assert not policy.may_create_at(("staging", "docs"))
+    assert policy.check("update_metadata", ("staging", "docs", "a")).allowed
+    denied = policy.check("create_document", ("staging", "docs", "a.dita"))
+    assert not denied.allowed and "can't be created" in denied.reason
+    assert policy.others_level_at(("dev", "x")) == "edit"
+    assert policy.check("create_document", ("dev", "x", "a.dita")).allowed
+    assert policy.others_level_at(("main", "x")) == "view"
+    assert policy.possible("create_document")
+
+
+async def test_folder_level_is_capped_by_its_branch():
+    policy = await build(
+        config_from_env(
+            access="write",
+            write_branches="dev:suggest",
+            write_paths="dev/docs/documents/sandbox:edit",
+        )
+    )
+    assert policy.others_level_at(SANDBOX + ("a",)) == "suggest"
+    assert not policy.may_create_at(SANDBOX)
+
+
+async def test_view_plus_create_only_adds_new_content():
+    policy = await build(
+        config_from_env(
+            access="write", write_paths="dev/docs/documents/sandbox:view+create"
+        )
+    )
+    assert policy.may_create_at(SANDBOX)
+    assert policy.others_level_at(SANDBOX + ("a",)) == "view"
+
+
+async def test_intersect_takes_the_lower_level_and_create():
+    from heretto_ccms_mcp.policy import intersect
+
+    a = await build(config_from_env(access="write", write_branches="dev"))
+    b = await build(config_from_env(access="write", write_paths="dev/docs:comment"))
+    both = intersect(a, b)
+    assert both.others_level_at(("dev", "docs", "x")) == "comment"
+    assert not both.may_create_at(("dev", "docs"))
+    assert both.others_level_at(("dev", "other")) == "view"
+
+
+async def test_policy_file_levels(tmp_path):
+    config = config_from_file(
+        write_policy(
+            tmp_path,
+            """
+version = 1
+access = "write"
+default_access = "write"
+default_level = "comment"
+own_statuses = ["draft", "work_in_progress"]
+
+[[scope]]
+branch = "dev"
+access = "write"
+level = "suggest"
+create = true
+""",
+        )
+    )
+    policy = await build(config)
+    assert policy.others_level_at(("dev", "x")) == "suggest"
+    assert policy.may_create_at(("dev", "x"))
+    assert policy.others_level_at(("main", "x")) == "comment"
+    assert not policy.may_create_at(("main", "x"))
+    assert config.own_statuses == ["draft", "work_in_progress"]
+
+
+async def test_level_needs_write_access(tmp_path):
+    with pytest.raises(PolicyError, match="need access"):
+        config_from_file(
+            write_policy(
+                tmp_path,
+                'version = 1\n[[scope]]\nbranch = "x"\naccess = "read"\nlevel = "edit"',
+            )
+        )

@@ -9,6 +9,7 @@ This page tells how the agent works in Heretto: how it reads, how it makes chang
 - [Branches](#branches)
 - [Commits and reasons](#commits-and-reasons)
 - [Locks](#locks)
+- [Your content and other people's](#your-content-and-other-peoples)
 - [Direct edits and tracked changes](#direct-edits-and-tracked-changes)
 - [Suggestions-only mode](#suggestions-only-mode)
 - [Review panel cards](#review-panel-cards)
@@ -22,6 +23,7 @@ This page tells how the agent works in Heretto: how it reads, how it makes chang
 - [Style guide](#style-guide)
 - [Publishing](#publishing)
 - [Localization](#localization)
+- [The settings page](#the-settings-page)
 - [The access picker](#the-access-picker)
 - [Sessions and local files](#sessions-and-local-files)
 - [What the agent is told](#what-the-agent-is-told)
@@ -136,6 +138,42 @@ If another person has the document locked, or has it open in Heretto's editor, t
 
 These are normal results, not errors. By default the agent skips locked documents and continues. The administrator can change this (see [Locking](REFERENCE.md#locking-work-types-metadata-and-protection)). The agent cannot break a lock.
 
+## Your content and other people's
+
+The agent treats its own work differently from other people's work.
+
+**The agent's own content** is a document that its account owns (Heretto makes the account that creates a document its owner) and that is still a draft. The agent edits its own content directly. It does not put tracked changes or comments on its own drafts, so they stay clean. It adds a comment to its own document only to bring a person in, with one specific question.
+
+**Other people's content** gets the level that your settings give its place:
+
+| Level | On other people's content, the agent can |
+|---|---|
+| **View** (Read only) | Read. It changes nothing. |
+| **Comment** | Add Review panel comments and draft comments, reply, and resolve or archive comments. |
+| **Suggest** | Also propose changes as tracked changes. |
+| **Edit** | Also change content directly, accept or reject suggestions, change metadata, and replace files. |
+
+Each place also says if the agent **can create** new content there: topics, maps, folders and uploads. What it creates is its own content.
+
+For example:
+
+| Place | Other people's content | Can create |
+|---|---|---|
+| The `agent-work` branch | Edit | Yes |
+| The `staging` branch | Suggest | No |
+| `master/docs/admin-guide` | Comment | No |
+| Everywhere else | View | No |
+
+Here the agent writes new topics cleanly on `agent-work`. On `staging`, every change to a writer's topic is a suggestion for the writer to accept.
+
+**When the agent's content becomes shared.** A document stops being the agent's own when it leaves a draft status, for example when the agent sets it to In Review, or when a person takes ownership of it in Heretto. Then the place's level applies to it, as to anyone else's content. Your administrator can choose which statuses count as the agent's own (`HERETTO_OWN_STATUSES`, by default `draft`; a document with no status also counts).
+
+**Other rules still apply.** Heretto's [status rules](#herettos-statuses-and-editing-rules) apply to all content, also the agent's own. [Suggestions-only mode](#suggestions-only-mode) applies to all content. Protected statuses, locks and the reason on every change apply as before.
+
+**If the agent goes beyond the level,** the server refuses the change before anything is sent. It tells the agent who owns the document and what to do instead, for example "propose it as tracked changes".
+
+You set the levels in the [settings page](#the-settings-page), in the [access picker](#the-access-picker) during a chat, or as `place:level` in a settings file (see [Places and levels](REFERENCE.md#places-and-levels)).
+
 ## Direct edits and tracked changes
 
 The agent can change an existing document in two ways:
@@ -146,8 +184,9 @@ The agent can change an existing document in two ways:
 **By default, edits are direct.** The agent makes a tracked change only in these cases:
 
 1. **You ask for it.** For example: "Propose your changes as tracked changes" or "Suggest the changes; don't edit directly".
-2. **The document's status requires it.** In Heretto, an administrator can set a status (for example In Review) to allow only suggestions. The agent follows the same rule. See [Heretto's statuses and editing rules](#herettos-statuses-and-editing-rules).
-3. **Suggestions-only mode is on.** See the next section.
+2. **The document is someone else's, and its place's level is Suggest.** See [Your content and other people's](#your-content-and-other-peoples).
+3. **The document's status requires it.** In Heretto, an administrator can set a status (for example In Review) to allow only suggestions. The agent follows the same rule. See [Heretto's statuses and editing rules](#herettos-statuses-and-editing-rules).
+4. **Suggestions-only mode is on.** See the next section.
 
 ![A decision flow. If the session is read-only, nothing changes. If suggestions-only mode is on, the document's status allows only suggestions, or you asked for tracked changes, the edit is a tracked change with a Review panel card. Otherwise it is a direct edit.](images/edits-direct-or-tracked.svg)
 
@@ -345,9 +384,22 @@ The agent can see what needs translation, and, if the beta tool is on, send a ma
 - **`list_localization_jobs`** lists jobs, newest first.
 - **`create_localization_job`** (beta) starts an XLIFF or source package job on a map. It needs write access where the map is, an active unit of work on the map's branch, and a reason. The agent's account manages the job. The agent cannot start XTM jobs, which send content to an outside service. People download packages and upload translations in Heretto.
 
+## The settings page
+
+The settings page is where you set up the server: the connection, a ready-made setup or your own, the places where Claude works with a level for each, and how Claude works. It runs on your computer and opens in your browser. It reads your branches, folders and statuses from Heretto, so you choose from lists instead of typing names.
+
+To open it:
+
+- **Claude Desktop:** in a chat, ask Claude to "open Heretto settings". A panel opens in the chat. Click **Open settings**.
+- **Claude Code and other clients:** run `heretto-ccms-mcp configure` in a terminal (the full path is in the [quick start](../README.md#claude-code)).
+
+The page saves your settings file, `~/.heretto-ccms-mcp/.env`. It can also connect Claude Code, Claude Desktop or Codex to the server for you, after you confirm.
+
+**It is private to you.** The page runs only on your computer (127.0.0.1), with a one-time key in its address, and closes after a time without use. The model never sees its address. It never shows your API token: a new token goes to the system keychain. A [profile](SETUPS.md#your-own-setup-profiles) from your administrator is still the limit: the page can only narrow it. See [SECURITY.md](SECURITY.md).
+
 ## The access picker
 
-In Claude Desktop, and other clients that show [MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps), you can narrow where Claude works in a chat. Ask Claude to "limit where you can work". A panel opens. It lists the branches and repositories that the settings allow, and you can search for folders by name. Choose locations, mark each one **Read** or **Read and change**, choose if Claude can still read everything else, and save.
+In Claude Desktop, and other clients that show [MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps), you can narrow where Claude works in a chat. Ask Claude to "limit where you can work". A panel opens. It lists the branches and repositories that the settings allow, and you can search for folders by name. Choose locations, give each one a level (**Read**, **Comment**, **Suggest** or **Edit**) and, where your settings allow it, **Can create**. Choose if Claude can still read everything else, and save. Levels the settings do not allow at a location are greyed out.
 
 - **It only narrows.** The settings are the limit. The picker cannot give more than the settings give.
 - **Only you can save a choice.** The picker's own tools are hidden from the model.

@@ -12,6 +12,12 @@ Model
 * Operation deny lists accumulate: the global list plus the list of every scope
   that matches the target. A global ``allow`` list, if given, is an allowlist.
 
+Each place where changes are allowed also has a *level* for other people's
+content (``view`` < ``comment`` < ``suggest`` < ``edit``, Heretto's own editing
+modes) and says whether new content may be created there. The agent's own
+documents aren't limited by the level (workflow.py decides what is the agent's
+own); creating needs the place's create permission.
+
 Configuration comes from simple ``HERETTO_*`` environment variables or from a
 TOML policy file (``HERETTO_POLICY_FILE``), never both. Anything invalid or
 unknown is an error, so a typo can never silently widen access.
@@ -157,11 +163,67 @@ def is_within(path: Path, prefix: Path) -> bool:
     return path[: len(prefix)] == prefix
 
 
+# What the agent may do to other people's content at a place, least first:
+# Heretto's editing modes (orgconfig.EDITING_MODES) by the names people use.
+LEVELS = ("view", "comment", "suggest", "edit")
+LEVEL_MODES = {
+    "view": "viewing",
+    "comment": "commenting",
+    "suggest": "suggesting",
+    "edit": "full",
+}
+# Operations that add content, refused where the place doesn't allow creating.
+CREATE_OPERATIONS = frozenset({"create_document", "create_folder"})
+
+
+def lower_level(a: str, b: str) -> str:
+    return min(a, b, key=LEVELS.index)
+
+
+def parse_place(entry: str) -> tuple[str, str, bool]:
+    """A ``place[:level][+create|-create]`` setting: the place (a branch or a
+    folder path), the level for other people's content there, and whether new
+    content may be created. No level means edit; edit may create unless
+    ``-create``, the other levels only with ``+create``."""
+    raw = entry.strip()
+    place, sep, rest = raw.rpartition(":")
+    if not sep:
+        place, rest = raw, ""
+    place = place.strip()
+    rest = rest.strip().lower()
+    create: Optional[bool] = None
+    for suffix, value in (("+create", True), ("-create", False)):
+        if rest.endswith(suffix):
+            rest, create = rest[: -len(suffix)].strip(), value
+    level = rest or "edit"
+    if not place or level not in LEVELS:
+        raise PolicyError(
+            f"Invalid place {entry!r}: write it as place:level, where level is "
+            f"{', '.join(LEVELS)} (for example staging:suggest, or "
+            "master/docs/drafts:view+create)"
+        )
+    return place, level, (level == "edit") if create is None else create
+
+
+def format_place(place: str, level: str, create: bool) -> str:
+    """The setting parse_place reads back as the same place, level and
+    create permission, as short as possible."""
+    default = level == "edit"
+    text = place if default and create else f"{place}:{level}"
+    if create != default:
+        text += "+create" if create else "-create"
+    return text
+
+
 @dataclass(frozen=True)
 class Scope:
     path: Path
     access: Access
     deny: frozenset[str] = frozenset()
+    # Where changes are allowed: the level for other people's content, and
+    # whether new content may be created. Unused where only reading is.
+    level: str = "edit"
+    create: bool = True
 
 
 @dataclass(frozen=True)
@@ -179,22 +241,45 @@ class Policy:
         allow: Optional[frozenset[str]] = None,
         deny: frozenset[str] = frozenset(),
         scopes: tuple[Scope, ...] = (),
+        default_level: str = "edit",
+        default_create: bool = True,
     ):
         self.access = access
         self.default_access = default_access
         self.allow = allow
         self.deny = deny
         self.scopes = scopes
+        # For places no scope covers, when default_access allows changes.
+        self.default_level = default_level
+        self.default_create = default_create
 
     # Evaluation
 
+    def _scope_at(self, path: Optional[Path]) -> Optional[Scope]:
+        if path is None:
+            return None
+        matching = [s for s in self.scopes if is_within(path, s.path)]
+        return max(matching, key=lambda s: len(s.path)) if matching else None
+
     def _level_at(self, path: Optional[Path]) -> Access:
-        level = self.default_access
-        if path is not None:
-            matching = [s for s in self.scopes if is_within(path, s.path)]
-            if matching:
-                level = max(matching, key=lambda s: len(s.path)).access
+        scope = self._scope_at(path)
+        level = scope.access if scope else self.default_access
         return min(level, self.access)
+
+    def others_level_at(self, path: Optional[Path]) -> str:
+        """What the agent may do to other people's content at ``path``:
+        view, comment, suggest or edit."""
+        if self._level_at(path) < Access.WRITE:
+            return "view"
+        scope = self._scope_at(path)
+        return scope.level if scope else self.default_level
+
+    def may_create_at(self, path: Optional[Path]) -> bool:
+        """Whether new content may be created at ``path``."""
+        if self._level_at(path) < Access.WRITE:
+            return False
+        scope = self._scope_at(path)
+        return scope.create if scope else self.default_create
 
     def level_at(self, path: Optional[Path]) -> Access:
         """The access level at ``path`` (None: anywhere no scope covers)."""
@@ -215,6 +300,8 @@ class Policy:
         return self.allow is None or op in self.allow
 
     def _permits_at(self, op: str, path: Optional[Path]) -> bool:
+        if op in CREATE_OPERATIONS and not self.may_create_at(path):
+            return False
         return self._level_at(path) >= OPERATIONS[
             op
         ].level and op not in self._denies_at(path)
@@ -255,6 +342,18 @@ class Policy:
                 raise ValueError(f"{op} needs a target path under this policy")
             if not self._permits_at(op, path):
                 where = "/".join(path) if path else "this location"
+                if (
+                    op in CREATE_OPERATIONS
+                    and self._level_at(path) >= Access.WRITE
+                    and op not in self._denies_at(path)
+                ):
+                    return Decision(
+                        op,
+                        False,
+                        f"New content can't be created in {where}: your settings "
+                        "allow changes there, but not creating. Ask the user to "
+                        "allow creating there, or work somewhere that allows it",
+                    )
                 return Decision(op, False, f"Policy does not allow '{op}' on {where}")
         elif not self.possible(op):
             return Decision(op, False, f"Policy does not allow '{op}'")
@@ -316,15 +415,24 @@ def intersect(a: Policy, b: Policy) -> Policy:
         allow=allow,
         deny=a.deny | b.deny,
         scopes=tuple(
-            Scope(path, min(a.level_at(path), b.level_at(path)), denies[path])
+            Scope(
+                path,
+                min(a.level_at(path), b.level_at(path)),
+                denies[path],
+                lower_level(a.others_level_at(path), b.others_level_at(path)),
+                a.may_create_at(path) and b.may_create_at(path),
+            )
             for path in paths
         ),
+        default_level=lower_level(a.others_level_at(None), b.others_level_at(None)),
+        default_create=a.may_create_at(None) and b.may_create_at(None),
     )
 
 
 # Configuration
 
 Level = Literal["none", "read", "write"]
+EditLevel = Literal["view", "comment", "suggest", "edit"]
 
 
 class _Strict(BaseModel):
@@ -346,9 +454,15 @@ class _ScopeConfig(_Strict):
     folder: Optional[str] = None
     access: Level
     operations: _ScopeOps = _ScopeOps()
+    # Where access is write: the level for other people's content (default
+    # edit) and whether new content may be created (default: only at edit).
+    level: Optional[EditLevel] = None
+    create: Optional[bool] = None
 
     @model_validator(mode="after")
     def _one_target(self):
+        if self.access != "write" and (self.level or self.create is not None):
+            raise ValueError("'level' and 'create' need access = \"write\"")
         if self.path and self.folder:
             raise ValueError("a scope takes 'path' or 'folder', not both")
         if not (self.branch or self.path or self.folder):
@@ -409,6 +523,14 @@ class PolicyConfig(_Strict):
     # accept: no direct edits, new documents or folders, metadata changes,
     # resolving suggestions, publishing or localization jobs.
     suggest_only: bool = False
+    # Where default_access is write: the level for other people's content and
+    # whether new content may be created there.
+    default_level: EditLevel = "edit"
+    default_create: Optional[bool] = None
+    # The statuses in which a document the agent's account owns counts as the
+    # agent's own (edited directly, whatever the place's level). A document
+    # with no status counts too.
+    own_statuses: list[str] = ["draft"]
 
 
 def _split(value: Optional[str]) -> list[str]:
@@ -424,20 +546,34 @@ def _branch_of(path: str) -> str:
     return parts[0]
 
 
-def write_targets(paths: list, branches: list) -> list:
-    """Where changes are allowed, from write paths and write branches. Both
-    given: changes only in those folders, and each folder must be on one of
-    the branches (both must match, never either)."""
-    if paths and branches:
-        stray = [p for p in paths if _branch_of(p) not in branches]
+def write_targets(paths, branches) -> list:
+    """Where changes are allowed, from write paths and write branches, each
+    ``place[:level][+create]`` (see parse_place). Both given: changes only in
+    those folders, and each folder must be on one of the branches (both must
+    match, never either); a folder's level and create permission can't go
+    beyond its branch's."""
+
+    def target(kind, entry):
+        place, level, create = parse_place(entry)
+        return {kind: place, "level": level, "create": create}
+
+    folders = [target("path", p) for p in sorted(paths)]
+    trunks = [target("branch", b) for b in sorted(branches)]
+    if folders and trunks:
+        by_branch = {t["branch"]: t for t in trunks}
+        stray = [t["path"] for t in folders if _branch_of(t["path"]) not in by_branch]
         if stray:
             raise PolicyError(
                 f"HERETTO_WRITE_PATHS {', '.join(stray)} isn't on "
-                f"HERETTO_WRITE_BRANCHES {', '.join(branches)}: with both set, "
+                f"HERETTO_WRITE_BRANCHES {', '.join(by_branch)}: with both set, "
                 "changes are allowed only in those folders on those branches"
             )
-        return [{"path": p} for p in paths]
-    return [{"path": p} for p in paths] + [{"branch": b} for b in branches]
+        for t in folders:
+            branch = by_branch[_branch_of(t["path"])]
+            t["level"] = lower_level(t["level"], branch["level"])
+            t["create"] = t["create"] and branch["create"]
+        return folders
+    return folders + trunks
 
 
 def config_from_env(
@@ -449,6 +585,7 @@ def config_from_env(
     deny_operations: Optional[str] = None,
     when_locked: Optional[str] = None,
     protect_status: Optional[str] = None,
+    own_statuses: Optional[str] = None,
 ) -> PolicyConfig:
     """Build a policy from the simple ``HERETTO_*`` environment variables.
 
@@ -468,12 +605,15 @@ def config_from_env(
         {"branch": b} for b in _split(read_branches)
     ]
     writes = write_targets(_split(write_paths), _split(write_branches))
+    # A place listed for reading and for changes is a place for changes.
+    written = {(t.get("path"), t.get("branch")) for t in writes}
+    reads = [t for t in reads if (t.get("path"), t.get("branch")) not in written]
     if level == "write" and reads and not writes:
         raise PolicyError(
             "HERETTO_ACCESS=write with read limits needs HERETTO_WRITE_PATHS or "
             "HERETTO_WRITE_BRANCHES"
         )
-    if reads:
+    if read_paths or read_branches:
         default = "none"
     elif level == "write" and not writes:
         default = "write"
@@ -489,6 +629,7 @@ def config_from_env(
             + [{**t, "access": "write"} for t in writes],
             locking={"when_locked": when_locked.strip()} if when_locked else {},
             protect={"status": _split(protect_status)} if protect_status else {},
+            **({"own_statuses": _split(own_statuses)} if own_statuses else {}),
         )
     except ValidationError as e:
         raise PolicyError(f"Invalid HERETTO_* policy settings: {e}") from None
@@ -548,7 +689,9 @@ async def build_policy(
                 f"Scope {'/'.join(path)} grants {sc.access} but global access is "
                 f"{config.access}; capping"
             )
-        scopes.append(Scope(path, level, ops(sc.operations.deny)))
+        others = sc.level or "edit"
+        create = (others == "edit") if sc.create is None else sc.create
+        scopes.append(Scope(path, level, ops(sc.operations.deny), others, create))
 
     paths = [s.path for s in scopes]
     duplicates = {"/".join(p) for p in paths if paths.count(p) > 1}
@@ -561,4 +704,10 @@ async def build_policy(
         allow=None if config.operations.allow is None else ops(config.operations.allow),
         deny=ops(config.operations.deny),
         scopes=tuple(scopes),
+        default_level=config.default_level,
+        default_create=(
+            config.default_level == "edit"
+            if config.default_create is None
+            else config.default_create
+        ),
     )

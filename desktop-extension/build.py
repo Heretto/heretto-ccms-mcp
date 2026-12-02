@@ -57,13 +57,16 @@ NEEDED_FIELDS = {
         "description": (
             "Required by this setup. The folders Claude may change, such as "
             "branch/repository/documents/folder; separate several with commas. "
+            "Add a level for other people's content if your administrator says "
+            "so, for example branch/docs/guides:suggest. "
             "Ask your administrator if you don't know them."
         ),
     },
     "write_branches": {
         "title": "Branch Claude may change",
         "description": (
-            "Required by this setup. The branch Claude may change, such as dev. "
+            "Required by this setup. The branch Claude may change, such as dev, "
+            "or with a level for other people's content, such as dev:suggest. "
             "Ask your administrator if you don't know it."
         ),
     },
@@ -115,6 +118,7 @@ def profile_manifest(manifest: dict, profile, display_name=None) -> dict:
                 **NEEDED_FIELDS[field],
                 "required": True,
             }
+            env[f"HERETTO_{field.upper()}"] = "${user_config." + field + "}"
         else:
             drop.add(field)
     for field in drop:

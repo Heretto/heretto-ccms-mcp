@@ -10,7 +10,6 @@ import pytest
 from heretto_ccms_mcp import __version__
 from heretto_ccms_mcp.config import Settings
 from heretto_ccms_mcp.desktop import FORM_VARIABLES, prepare_env
-from heretto_ccms_mcp.server import BETA_TOOLS
 
 MANIFEST = Path(__file__).parent.parent / "desktop-extension" / "manifest.json"
 
@@ -29,9 +28,9 @@ def test_blank_form_fields_are_dropped():
 
 
 def test_unfilled_placeholders_are_dropped():
-    env = form(HERETTO_STYLE_GUIDE="${user_config.style_guide}")
+    env = form(HERETTO_BASE_URL="${user_config.base_url}")
     prepare_env(env)
-    assert "HERETTO_STYLE_GUIDE" not in env
+    assert "HERETTO_BASE_URL" not in env
 
 
 def test_blank_values_outside_the_form_are_left_for_the_server_to_refuse():
@@ -40,36 +39,15 @@ def test_blank_values_outside_the_form_are_left_for_the_server_to_refuse():
     assert env == {"HERETTO_DENY_OPERATIONS": ""}
 
 
-def test_read_only_unless_changes_are_allowed():
-    env = form(
-        DESKTOP_ALLOW_CHANGES="false",
-        HERETTO_WRITE_PATHS="dev/docs/documents/sandbox",
-        HERETTO_AGENT_ID="claude-desktop",
-    )
-    assert prepare_env(env) == "read"
-    assert env == {}
+def test_the_settings_file_decides_changes():
+    """The form only connects; the settings page writes the settings file."""
+    assert prepare_env(form(HERETTO_ORG="acme")) == "file"
 
 
-def test_allowing_changes_turns_on_writing():
-    env = form(
-        DESKTOP_ALLOW_CHANGES="true",
-        HERETTO_WRITE_PATHS="dev/docs/documents/sandbox",
-        HERETTO_AGENT_ID="claude-desktop",
-    )
+def test_a_team_build_lets_its_profile_decide():
+    env = form(DESKTOP_ALLOW_CHANGES="true", HERETTO_WRITE_BRANCHES="dev:suggest")
     assert prepare_env(env) == "write"
-    assert env == {
-        "HERETTO_WRITE_PATHS": "dev/docs/documents/sandbox",
-        "HERETTO_AGENT_ID": "claude-desktop",
-    }
-
-
-def test_suggestions_only_switch():
-    env = form(DESKTOP_ALLOW_CHANGES="true", DESKTOP_SUGGEST_ONLY="true")
-    prepare_env(env)
-    assert env == {"HERETTO_SUGGEST_ONLY": "true"}
-    env = form(DESKTOP_ALLOW_CHANGES="true", DESKTOP_SUGGEST_ONLY="false")
-    prepare_env(env)
-    assert env == {}  # off leaves it to the settings file
+    assert env == {"HERETTO_WRITE_BRANCHES": "dev:suggest"}
 
 
 # The form wins over the user's settings file (~/.heretto-ccms-mcp/.env).
@@ -106,53 +84,22 @@ GRANTS_WRITES = "HERETTO_ACCESS=write\nHERETTO_AGENT_ID=bot\n"
 WRITE_POLICY = 'version = 1\naccess = "write"\ndefault_access = "write"\n'
 
 
-@pytest.mark.parametrize("policy", [None, WRITE_POLICY])
-def test_allow_changes_off_is_read_only_whatever_the_settings_file_says(
-    desktop, policy
-):
-    config = desktop(
-        GRANTS_WRITES if policy is None else "", policy, DESKTOP_ALLOW_CHANGES="false"
-    )
-    assert config.access == "read"
+def test_read_only_until_the_settings_file_allows_changes(desktop):
+    assert desktop("").access == "read"
+    assert desktop(GRANTS_WRITES).access == "write"
 
 
-def test_allow_changes_on_wins_over_the_settings_files_access(desktop):
-    config = desktop(
-        "HERETTO_ACCESS=read\nHERETTO_WRITE_PATHS=dev/docs/documents/x\n",
-        DESKTOP_ALLOW_CHANGES="true",
-    )
+def test_the_settings_files_levels_apply(desktop):
+    config = desktop(GRANTS_WRITES + "HERETTO_WRITE_BRANCHES=dev:suggest\n")
     assert config.access == "write"
-    assert [s.path for s in config.scope] == ["dev/docs/documents/x"]
+    assert [(s.branch, s.level, s.create) for s in config.scope] == [
+        ("dev", "suggest", False)
+    ]
 
 
-def test_allow_changes_on_with_a_policy_file_follows_the_file(desktop):
-    """It used to stop the server: HERETTO_ACCESS=write can't be combined
-    with a policy file."""
-    config = desktop("", 'version = 1\naccess = "read"\n', DESKTOP_ALLOW_CHANGES="true")
-    assert config.access == "read"
-    config = desktop("", WRITE_POLICY, DESKTOP_ALLOW_CHANGES="true")
-    assert config.access == "write"
-
-
-def test_hard_limit_field_with_a_policy_file_is_a_clear_error(desktop):
-    from heretto_ccms_mcp.policy import PolicyError
-
-    with pytest.raises(
-        PolicyError, match="cannot be combined with HERETTO_WRITE_PATHS"
-    ):
-        desktop(
-            "",
-            WRITE_POLICY,
-            DESKTOP_ALLOW_CHANGES="true",
-            HERETTO_WRITE_PATHS="dev/docs/documents/x",
-        )
-
-
-def test_suggestions_only_from_the_form_combines_with_a_policy_file(desktop):
-    config = desktop(
-        "", WRITE_POLICY, DESKTOP_ALLOW_CHANGES="true", DESKTOP_SUGGEST_ONLY="true"
-    )
-    assert config.suggest_only is True
+def test_a_policy_file_is_followed(desktop):
+    assert desktop("", 'version = 1\naccess = "read"\n').access == "read"
+    assert desktop("", WRITE_POLICY).access == "write"
 
 
 def test_without_the_extension_nothing_changes(monkeypatch, settings):
@@ -163,25 +110,21 @@ def test_without_the_extension_nothing_changes(monkeypatch, settings):
     assert config.policy_config(settings).access == "write"
 
 
-def test_beta_switch_turns_on_every_beta_tool():
-    env = form(DESKTOP_BETA_TOOLS="true")
-    prepare_env(env)
-    assert set(env["HERETTO_ENABLE_TOOLS"].split(",")) == BETA_TOOLS
-
-
-def test_beta_tools_stay_off_by_default():
-    env = form(DESKTOP_BETA_TOOLS="false")
-    prepare_env(env)
-    assert "HERETTO_ENABLE_TOOLS" not in env
-
-
 def manifest():
     return json.loads(MANIFEST.read_text())
 
 
-def test_manifest_passes_exactly_the_form_variables():
-    env = manifest()["server"]["mcp_config"]["env"]
-    assert set(env) == set(FORM_VARIABLES)
+def test_the_form_only_connects():
+    data = manifest()
+    assert set(data["user_config"]) == {"org", "base_url", "account", "api_token"}
+    env = data["server"]["mcp_config"]["env"]
+    assert set(env) == {
+        "HERETTO_ORG",
+        "HERETTO_BASE_URL",
+        "HERETTO_ACCOUNT",
+        "HERETTO_API_TOKEN",
+    }
+    assert set(env) <= set(FORM_VARIABLES)
 
 
 def test_manifest_variables_are_real_settings():
@@ -208,9 +151,6 @@ def test_secrets_are_masked(field):
 
 
 def test_form_text():
-    fields = manifest()["user_config"]
-    assert fields["suggest_only"]["title"] == "Suggestions only"
-    assert fields["suggest_only"]["default"] is False
-    assert "anywhere the account can" in fields["allow_changes"]["description"]
-    assert "never your own" in fields["account"]["description"]
-    assert "limit where you can work" in fields["allow_changes"]["description"]
+    data = manifest()
+    assert "never your own" in data["user_config"]["account"]["description"]
+    assert "open Heretto settings" in data["long_description"]

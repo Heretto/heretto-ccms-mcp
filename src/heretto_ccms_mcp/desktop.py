@@ -2,42 +2,30 @@
 
 Claude Desktop passes every settings-form field as an environment variable,
 blank when the user left it empty. The server refuses a setting that is set but
-empty, so blank form fields are dropped here. The form's switches are
-turned into the server's own settings.
+empty, so blank form fields are dropped here.
 
-The form wins over the user's settings file (~/.heretto-ccms-mcp/.env):
-"Allow changes" off is read-only whatever the file says; on, changes are
-allowed as the file's policy file or simple variables allow, with
-HERETTO_ACCESS taken as write (see config.desktop_access). "Suggestions only"
-on turns the mode on; off leaves it to the file.
-
-"Setup" (a built-in profile name or a file's path) or "Setup file" selects a
-profile (HERETTO_PROFILE). With one selected, the beta switch is ignored: the
-profile decides which beta tools are on.
+The form has only the connection: organization, address, account and token.
+Everything else comes from the user's settings file (~/.heretto-ccms-mcp/.env),
+which the settings page edits ("open Heretto settings" in a chat). An
+extension built for a team (build.py --profile) also passes its bundled profile,
+the folders or branch the profile needs, and DESKTOP_ALLOW_CHANGES=true: the
+profile decides what may change.
 """
 
 import os
 
-# Every variable the extension's manifest passes (tests check they match).
+# Every variable an extension's manifest may pass (tests check they match).
 FORM_VARIABLES = (
     "HERETTO_ORG",
     "HERETTO_BASE_URL",
     "HERETTO_ACCOUNT",
     "HERETTO_API_TOKEN",
-    "HERETTO_WRITE_PATHS",
-    "HERETTO_AGENT_ID",
-    "HERETTO_STYLE_GUIDE",
-    "HERETTO_UPLOAD_DIRS",
-    "DESKTOP_ALLOW_CHANGES",
-    "DESKTOP_BETA_TOOLS",
-    "DESKTOP_SUGGEST_ONLY",
+    # Team builds only (build.py --profile):
     "HERETTO_PROFILE",
-    "DESKTOP_SETUP_FILE",
+    "HERETTO_WRITE_PATHS",
     "HERETTO_WRITE_BRANCHES",
+    "DESKTOP_ALLOW_CHANGES",
 )
-
-# Settings that only matter when changes are allowed.
-WRITE_VARIABLES = ("HERETTO_WRITE_PATHS", "HERETTO_WRITE_BRANCHES", "HERETTO_AGENT_ID")
 
 
 class FormError(ValueError):
@@ -50,31 +38,14 @@ def _blank(value: str) -> bool:
 
 
 def prepare_env(env) -> str:
-    """Turn the settings form's values into the server's settings, in place.
-    Returns the access the "Allow changes" switch gives: "write" or "read"."""
+    """Drop the form's blank fields, in place. Returns what the extension
+    decides about changes: "write" (a team build: its profile decides), or
+    "file" (the settings file decides)."""
     for name in FORM_VARIABLES:
         if name in env and _blank(env[name]):
             del env[name]
     allow_changes = env.pop("DESKTOP_ALLOW_CHANGES", "") == "true"
-    beta = env.pop("DESKTOP_BETA_TOOLS", "") == "true"
-    suggest_only = env.pop("DESKTOP_SUGGEST_ONLY", "") == "true"
-    setup_file = env.pop("DESKTOP_SETUP_FILE", None)
-    if setup_file:
-        if "HERETTO_PROFILE" in env:
-            raise FormError(
-                'Choose a setup by name ("Setup") or by file ("Setup file"), not both'
-            )
-        env["HERETTO_PROFILE"] = setup_file
-    if not allow_changes:
-        for name in WRITE_VARIABLES:
-            env.pop(name, None)
-    if suggest_only:
-        env["HERETTO_SUGGEST_ONLY"] = "true"
-    if beta and "HERETTO_PROFILE" not in env:
-        from .server import BETA_TOOLS
-
-        env["HERETTO_ENABLE_TOOLS"] = ",".join(sorted(BETA_TOOLS))
-    return "write" if allow_changes else "read"
+    return "write" if allow_changes else "file"
 
 
 def run() -> None:
