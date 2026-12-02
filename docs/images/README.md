@@ -3,7 +3,7 @@
 This folder holds the screenshots and diagrams for the user docs. This page lists the images to make, in priority order. Readers are technical writers and documentation managers first, administrators second. An image is on this list only if a reader would otherwise get stuck or misunderstand.
 
 - **Must-have for v1.0:** 7 images (M1 to M7).
-- **Nice-to-have:** 12 images (N1 to N12).
+- **Nice-to-have:** 11 images (N1 to N12, without N4).
 - **Considered and left out:** at the end, with the reason.
 
 ## Changed on 2026-12-02: the settings page
@@ -12,10 +12,11 @@ The Claude Desktop form now has only the connection (Organization, Heretto addre
 
 - **Done (generated, not captured):** `settings-page.png` (the settings page: Connection, Setup, What Claude can do) and `settings-places.png` (Where Claude works, with levels). They were rendered from the real page with sample data. Replace them with captures from a real instance if you prefer.
 - **Removed:** `claude-desktop-allow-changes.png`, `claude-desktop-setup-field.png`, `claude-desktop-setup-file.png`, `claude-desktop-branches-field.png`, `claude-desktop-more-settings.png` (those fields are gone).
-- **M1** now shows four fields only. Check that the existing `claude-desktop-settings-form.png` shows no other fields; if it does, capture it again.
+- **M1: capture again.** The current `claude-desktop-settings-form.png` is cropped from the old form: it shows the four connection fields, but the API token's help text is the old one. Capture the new form (install the current `.mcpb` first).
 - **M2** (access picker) now shows a level and **Can create** for each location, and a **More settings…** link.
 - **New, must-have: M8. `claude-desktop-settings-panel.png`.** The panel that "open Heretto settings" shows in a chat, with **Open settings**. Goes in [HOW-IT-WORKS.md](../HOW-IT-WORKS.md), "The settings page".
-- **N4** is no longer needed (no Setup or Allow changes fields).
+- **N4** (`claude-desktop-settings-reviewer.png`) is dropped: the form has no Setup or Allow changes fields.
+- **N11** (`edits-direct-or-tracked.svg`) now has the place-level question. **N12** (`team-rollout.svg`) no longer mentions form fields that are gone.
 
 ## Conventions
 
@@ -40,11 +41,11 @@ The Claude Desktop form now has only the connection (Organization, Heretto addre
 ### M1. `claude-desktop-settings-form.png`
 
 - **Goes in:** [README.md](../../README.md), "Claude Desktop: install the extension", after step 3. Also [REFERENCE.md](../REFERENCE.md), "The Claude Desktop extension form", before the table.
-- **Alt text:** "The Heretto CCMS extension's settings form in Claude Desktop, with Organization, Account email and API token filled in, Setup blank and Allow changes off."
-- **Why:** step 3 names six fields, and says which to fill and which to leave alone. The form is long and its field labels are the only link between the docs and the UI.
-- **Must show:** Claude Desktop, **Settings**, **Extensions**, **Heretto CCMS**, the configuration form. Filled: **Organization** `acme`, **Account email** `docs-agent@acme.com`, **API token** (masked dots). Blank: **Heretto address**, **Setup**, **Setup file**. Off: **Allow changes**, **Suggestions only**, **Turn on beta features**. **Name recorded on changes** at its default `claude-desktop`. Show at least from **Organization** down to **Allow changes**. If the whole form fits at a readable size, show all of it (REFERENCE lists every field); if not, stitch two captures, or crop at **Allow changes** and leave the rest to the REFERENCE table. Outline **Allow changes**.
+- **Alt text:** "The Heretto CCMS extension's form in Claude Desktop, with the organization, Heretto address, the agent's account email and a hidden API token filled in."
+- **Why:** it shows that the form only connects Claude to Heretto. Everything else is on the settings page.
+- **Must show:** the whole configuration form, with its four fields: **Organization** `acme`, **Heretto address** blank or `https://acme.heretto.com`, **Account email** `docs-agent@acme.com`, **API token** (masked dots). No outline.
 - **Setup:** the standard (not team-built) extension installed. Type the dummy values; you do not need to save or connect.
-- **Privacy:** dummy organization and account. Token masked. Style guide and Images folder blank (they show local paths).
+- **Privacy:** dummy organization and account. Token masked.
 
 ### M2. `claude-desktop-access-picker.png`
 
@@ -135,14 +136,6 @@ The Claude Desktop form now has only the connection (Organization, Heretto addre
 - **Must show:** a request to change a topic outside the sandbox, and Claude's reply quoting `Policy does not allow '...' on ...` with the account and the allowed write path. Expand the tool call if the client shows it collapsed, so the message is visible.
 - **Setup:** sandbox setup (write path set), then ask for a change to a topic outside it.
 - **Privacy:** test account and paths; crop the sidebar.
-
-### N4. `claude-desktop-settings-reviewer.png`
-
-- **Goes in:** [SETUPS.md](../SETUPS.md), "2. Reviewer", "Configuration", after the extension list.
-- **Alt text:** "The extension form with Setup set to reviewer and Allow changes on."
-- **Why:** the common mistake is setting **Setup** but leaving **Allow changes** off (then the session is read-only). M1 shows the blank form; this shows a working setup.
-- **Must show:** the lower part of the form only: **Setup** `reviewer`, **Allow changes** on (outlined), **Suggestions only** off (the profile already turns it on), **Turn on beta features** off (no effect with a profile).
-- **Setup / privacy:** as M1.
 
 ### N5. `claude-desktop-extension-enabled.png`
 

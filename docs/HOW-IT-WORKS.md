@@ -63,7 +63,7 @@ If the agent uses your account, these things go wrong:
 ### How the agent's name appears
 
 - **The account** is the author of every commit, lock, tracked change, Review panel card and comment that the agent makes. Commits also have an `Accountable-User` line with the account.
-- **The agent ID** (`HERETTO_AGENT_ID`, or **Name recorded on changes** in the extension) is a short name on every commit, in the `Agent` line. Writing needs it. It tells you which agent or which person's agent made the change, also when several agents share an account.
+- **The agent ID** (`HERETTO_AGENT_ID`, or **Name recorded on changes** on the settings page) is a short name on every commit, in the `Agent` line. Writing needs it. It tells you which agent or which person's agent made the change, also when several agents share an account.
 
 See [Commits and reasons](#commits-and-reasons) for an example commit message.
 
@@ -188,7 +188,7 @@ The agent can change an existing document in two ways:
 3. **The document's status requires it.** In Heretto, an administrator can set a status (for example In Review) to allow only suggestions. The agent follows the same rule. See [Heretto's statuses and editing rules](#herettos-statuses-and-editing-rules).
 4. **Suggestions-only mode is on.** See the next section.
 
-![A decision flow. If the session is read-only, nothing changes. If suggestions-only mode is on, the document's status allows only suggestions, or you asked for tracked changes, the edit is a tracked change with a Review panel card. Otherwise it is a direct edit.](images/edits-direct-or-tracked.svg)
+![A decision flow. If the session is read-only, nothing changes. If suggestions-only mode is on, the document's status allows only suggestions, the document is someone else's in a place at Suggest, or you asked for tracked changes, the edit is a tracked change with a Review panel card. Otherwise it is a direct edit.](images/edits-direct-or-tracked.svg)
 
 The agent changes XML documents (topics and maps) with `edit_document`. It changes only the elements that it names. Everything else stays exactly as it was, byte for byte. All operations in one call happen together, or none happen.
 
@@ -336,7 +336,7 @@ New DITA topics and maps need a DOCTYPE with a public ID. Heretto uses it to kno
 
 - **XML documents** (topics, maps): the agent creates them with `create_document` and changes them with `edit_document`. It never replaces them whole.
 - **Other text files** (Markdown, CSS, plain text): the agent replaces them whole with `update_document_content`.
-- **Images, PDFs and videos**: the agent uploads them from your computer with `upload_file` and `replace_file`. These tools are available only when the administrator sets upload folders (`HERETTO_UPLOAD_DIRS`, or **Images folder** in the extension). The agent can read only from those folders.
+- **Images, PDFs and videos**: the agent uploads them from your computer with `upload_file` and `replace_file`. These tools are available only when the administrator sets upload folders (`HERETTO_UPLOAD_DIRS`, or **Images folder** on the settings page). The agent can read only from those folders.
 
 Rules for uploads:
 
@@ -349,7 +349,7 @@ A topic refers to an uploaded image by its path, as with any other file, for exa
 
 ## Style guide
 
-If the administrator sets a style guide (`HERETTO_STYLE_GUIDE`, or **Style guide** in the extension), the agent reads the rules that apply before it writes or reviews (`get_style_rules`). It gives rule IDs in its review comments.
+If the administrator sets a style guide (`HERETTO_STYLE_GUIDE`, or **Style guide** on the settings page), the agent reads the rules that apply before it writes or reviews (`get_style_rules`). It gives rule IDs in its review comments.
 
 The style guide is a Markdown file, up to 512 KB:
 

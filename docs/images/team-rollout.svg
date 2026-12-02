@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="800" viewBox="0 0 800 456" role="img" aria-labelledby="title desc" height="456">
   <title id="title">Rolling out one setup to a team</title>
-  <desc id="desc">The administrator, once: prepares agent accounts in Heretto, one for each author; writes and tests a profile; builds the extension with build.py --profile. The result is one .mcpb file with the profile built in. It goes to every author, and each author installs it with their own agent account, such as sam-agent@acme.com. The profile fixes the setup, Allow changes and beta features, and the form hides them. Each author enters the organization, the agent's account email and its API token, and folders or a branch if the profile needs them. Each author can still narrow access in the access picker.</desc>
+  <desc id="desc">The administrator, once: prepares agent accounts in Heretto, one for each author; writes and tests a profile; builds the extension with build.py --profile. The result is one .mcpb file with the profile built in. It goes to every author, and each author installs it with their own agent account, such as sam-agent@acme.com. The profile fixes the setup: what Claude may do, where, and at which level; authors can only narrow it. Each author enters the organization, the agent's account email and its API token, and folders or a branch if the profile needs them. Each author can still narrow access in the access picker.</desc>
   <defs>
     <marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0 0 L10 5 L0 10 Z" fill="#6B7280" />
@@ -57,9 +57,9 @@
   <line x1="524" y1="332" x2="524" y2="408" stroke="#E5E7EB" />
 
   <text x="48" y="342" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" fill="#1D4ED8" font-size="15px" font-weight="600">Fixed by the profile</text>
-  <text x="48" y="368" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" fill="#4B5563" font-size="14px">Setup, Allow changes and</text>
-  <text x="48" y="388" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" fill="#4B5563" font-size="14px">beta features. The form</text>
-  <text x="48" y="408" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" fill="#4B5563" font-size="14px">does not show them.</text>
+  <text x="48" y="368" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" fill="#4B5563" font-size="14px">The setup: what Claude may do,</text>
+  <text x="48" y="388" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" fill="#4B5563" font-size="14px">where, and at which level.</text>
+  <text x="48" y="408" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" fill="#4B5563" font-size="14px">Authors can only narrow it.</text>
 
   <text x="296" y="342" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" fill="#111827" font-size="15px" font-weight="600">Each author enters</text>
   <text x="296" y="368" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" fill="#4B5563" font-size="14px">Organization, the agent's</text>

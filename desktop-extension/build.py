@@ -40,17 +40,8 @@ def version() -> str:
 
 
 PROFILE_FILE = "profile.toml"
-# Form fields a profile build never shows: the profile decides these.
-PROFILE_DECIDES = ("setup", "setup_file", "allow_changes", "beta_tools")
 # Form fields for settings the profile may set itself.
-FIELD_SETTINGS = {
-    "org": "org",
-    "base_url": "base_url",
-    "agent_id": "agent_id",
-    "style_guide": "style_guide",
-    "upload_dir": "upload_dirs",
-}
-WRITE_FIELDS = ("suggest_only", "write_paths", "write_branches", "agent_id")
+FIELD_SETTINGS = {"org": "org", "base_url": "base_url"}
 NEEDED_FIELDS = {
     "write_paths": {
         "title": "Folders Claude may change",
@@ -103,14 +94,7 @@ def profile_manifest(manifest: dict, profile, display_name=None) -> dict:
     )
     env = m["server"]["mcp_config"]["env"]
     form = m["user_config"]
-    drop = set(PROFILE_DECIDES)
-    drop |= {f for f, key in FIELD_SETTINGS.items() if key in profile.settings}
-    writes = profile.policy_config().access == "write"
-    if not writes:
-        drop |= set(WRITE_FIELDS)
-    if profile.settings.get("suggest_only"):
-        # Suggestions only: no uploads either, so no folder to ask for.
-        drop |= {"suggest_only", "upload_dir"}
+    drop = {f for f, key in FIELD_SETTINGS.items() if key in profile.settings}
     for field in ("write_paths", "write_branches"):
         if field in profile.needs:
             form[field] = {
