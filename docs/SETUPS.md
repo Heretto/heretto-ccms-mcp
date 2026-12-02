@@ -69,6 +69,8 @@ On the page:
 1. Under **Setup**, choose one of the five setups below, or **Custom**. A setup is a built-in profile: a file that holds all the settings of a setup.
 2. Under **Where Claude works**, add branches and folders, and give each a level and **Can create**. Some setups need a folder or a branch: the page says so.
 3. Under **How Claude works**, set the name recorded on changes and the other options.
+
+   <img src="images/settings-how.png" alt="The How Claude works section: name recorded on changes, suggestions only, Claude's own statuses, protected statuses, style guide, images folder and beta features" width="560">
 4. Check **What Claude can do**, and click **Save settings**. If you opened the page from a chat, Claude uses the new settings at once.
 
 <img src="images/settings-places.png" alt="Where Claude works: places with a level for other people's content and a Can create switch, and Everything else set to Read only" width="720">

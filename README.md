@@ -57,8 +57,6 @@ This is the easiest way. You do not need Python or a terminal.
 
    Claude Desktop warns that the extension can access everything on your computer. It shows this warning for every local extension, because an extension runs as a program on your computer. A server installed with Python (see Claude Code, below) has the same access, without the warning. This server writes only in its own folder (by default `~/.heretto-ccms-mcp`), and reads only that folder and the files that you give it, such as a style guide or an images folder. See [SECURITY.md](docs/SECURITY.md).
 3. **Fill in the form:** **Organization**, **Account email** and **API token**. Leave **Heretto address** blank, unless your address is not `https://<organization>.heretto.com`. That is all the form has: it only connects Claude to Heretto.
-
-   <img src="docs/images/claude-desktop-settings-form.png" alt="The Heretto CCMS extension's form in Claude Desktop, with the organization, Heretto address, the agent's account email and a hidden API token filled in" width="420">
 4. **Enable** the extension, then open a new chat.
 
 Claude starts read-only. To choose what Claude may do and where, ask Claude in a chat to "open Heretto settings" (see [Choose a setup](#choose-a-setup)). To change the connection later, open **Settings**, then **Extensions**, then **Heretto CCMS**.

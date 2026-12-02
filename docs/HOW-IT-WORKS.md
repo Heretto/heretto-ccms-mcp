@@ -405,6 +405,8 @@ To open it:
 
 The page can also connect Claude Code, Claude Desktop or Codex to the server for you, after you confirm. Then they all read the same settings file.
 
+<img src="images/settings-apps.png" alt="The Connect apps section: Claude Desktop, Claude Code and Codex, each with its status and a Connect button" width="560">
+
 **It is private to you.** The page runs only on your computer (127.0.0.1), with a one-time key in its address, and closes after a time without use. The model never sees its address. It never shows your API token: a new token goes to the system keychain. A [profile](SETUPS.md#your-own-setup-profiles) from your administrator is still the limit: the page can only narrow it. See [SECURITY.md](SECURITY.md).
 
 ## The access picker
