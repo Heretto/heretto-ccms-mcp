@@ -118,7 +118,7 @@
     "beta_tools": {
       "type": "boolean",
       "title": "Turn on beta features",
-      "description": "Impact analysis, pausing work, review comments and suggestions, starting translation jobs, and publishing (publishing also needs scenarios allowed in the settings file). These are still being tested. With a setup chosen, the setup decides which are on.",
+      "description": "Publishing, starting translation jobs, and whole-topic comments (publishing also needs scenarios allowed in the settings file). These are still being tested. Suggestions, comments and the other review tools are always on when changes are allowed. With a setup chosen, the setup decides which beta features are on.",
       "default": false
     },
     "style_guide": {

@@ -12,15 +12,3 @@ needs = ["write_branches"]
 [settings]
 access = "write"
 protect_status = "published"
-enable_tools = [
-  "analyze_impact",
-  "suspend_work",
-  "suggest_change",
-  "resolve_suggestion",
-  "add_comment",
-  "reply_to_comment",
-  "set_comment_status",
-  "card_suggestions",
-  "add_draft_comment",
-  "resolve_draft_comment",
-]

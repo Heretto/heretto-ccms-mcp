@@ -70,6 +70,16 @@ async def test_lists_all_tools_but_beta_ones_by_default(server):
         "create_folder",
         "update_document_content",
         "update_metadata",
+        "analyze_impact",
+        "suspend_work",
+        "suggest_change",
+        "add_draft_comment",
+        "resolve_draft_comment",
+        "resolve_suggestion",
+        "add_comment",
+        "reply_to_comment",
+        "set_comment_status",
+        "card_suggestions",
     }
 
 

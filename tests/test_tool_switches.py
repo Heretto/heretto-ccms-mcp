@@ -72,13 +72,48 @@ def test_set_but_empty_is_refused(settings, variable):
 
 
 async def test_hidden_tools_answer_before_checking_arguments(server):
-    result = await call_tool(server, "analyze_impact", {})
+    result = await call_tool(server, "publish", {})
     assert result.isError
     assert "HERETTO_ENABLE_TOOLS" in result.content[0].text
     assert "Missing required" not in result.content[0].text
 
 
-async def test_list_and_resume_work_are_on_by_default(server):
+async def test_list_suspend_and_resume_work_are_on_by_default(server):
     names = await listed(server)
-    assert {"list_work", "resume_work"} <= names
-    assert "suspend_work" not in names
+    assert {"list_work", "suspend_work", "resume_work"} <= names
+
+
+# Review tools are part of writing, not beta: on wherever changes are allowed.
+REVIEW_TOOLS = {
+    "suggest_change",
+    "add_comment",
+    "reply_to_comment",
+    "set_comment_status",
+    "card_suggestions",
+    "add_draft_comment",
+    "resolve_draft_comment",
+    "resolve_suggestion",
+    "suspend_work",
+    "analyze_impact",
+}
+
+
+async def test_review_tools_are_on_without_enable_tools(server, settings):
+    assert settings.heretto_enable_tools is None
+    assert REVIEW_TOOLS <= await listed(server)
+
+
+async def test_review_tools_can_still_be_turned_off(server, settings):
+    settings.heretto_disable_tools = "resolve_suggestion"
+    names = await listed(server)
+    assert "resolve_suggestion" not in names
+    assert "suggest_change" in names
+
+
+def test_only_outward_or_experimental_tools_stay_beta(server):
+    assert not server.BETA_TOOLS & REVIEW_TOOLS
+    assert {
+        "add_topic_comment",
+        "create_localization_job",
+        "publish",
+    } <= server.BETA_TOOLS

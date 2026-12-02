@@ -194,7 +194,7 @@ People find suggestions in Heretto's Review panel. Each suggestion has a card th
 - **Each suggestion that the agent makes gets a card**, in the agent's account's name. The card has the editor's label (such as `Add:`, `Delete:`, `Change Attribute:`) and the editor's excerpt of the changed text.
 - **You use the card as usual.** Accept, reject or reply on it in the Review panel. The agent can read your replies with `list_comments`.
 - **The card follows the agent's later edits.** If the agent changes its own suggestion, the server updates the card. If the agent removes its own suggestion, the server archives the card. The server never changes other people's cards.
-- **Cards come by default.** The review beta tools do not need to be on. Only the administrator can stop cards: by turning off `add_comment` with `HERETTO_DISABLE_TOOLS`, or by denying the `add_comment` [operation](REFERENCE.md#operations).
+- **Cards come by default.** Only the administrator can stop cards: by turning off `add_comment` with `HERETTO_DISABLE_TOOLS`, or by denying the `add_comment` [operation](REFERENCE.md#operations).
 - **If a card cannot be made,** the agent still makes the suggestion, without a card, and says why (`cards_note`). `card_suggestions` can add the cards later.
 
 **Attribute changes.** Heretto's editor cannot accept or reject a tracked attribute change. Only the `resolve_suggestion` tool can. If a person must resolve the change in the editor, the agent can record it as an element replacement instead (`track_attributes_as: "element_replacement"`). The editor can resolve that.
@@ -210,7 +210,7 @@ There are two kinds of comment:
 
 A comment cannot start or end inside a suggestion. To comment on a suggestion, the agent replies to the suggestion's card.
 
-**Other people's reviews are kept.** The server refuses an edit that would remove or change another person's comment or suggestion, and names whose work would be lost. New comments and suggestions are always in the agent's account's name. The only exception is `resolve_suggestion` (a beta tool): it can accept or reject a colleague's suggestion, as a person can in the editor.
+**Other people's reviews are kept.** The server refuses an edit that would remove or change another person's comment or suggestion, and names whose work would be lost. New comments and suggestions are always in the agent's account's name. The only exception is `resolve_suggestion`: it can accept or reject a colleague's suggestion, as a person can in the editor.
 
 ### Whole-topic comments (experimental)
 
@@ -252,11 +252,11 @@ Each unit of work also has an **audit log** on your computer: `~/.heretto-ccms-m
 
 ## Pausing, resuming and interrupted work
 
-- **Pausing** (`suspend_work`, a beta tool): the agent commits its open changes, releases its locks and keeps a note. At most 20 units of work can be paused.
+- **Pausing** (`suspend_work`): the agent commits its open changes, releases its locks and keeps a note. At most 20 units of work can be paused.
 - **Resuming** (`resume_work`): the agent continues paused work. The result lists the documents that another person changed while the work was paused (`changed_while_paused`). The agent reads those again before it edits them. (Changes to metadata only are not detected.)
 - **Interrupted work**: if the client closes during a task, the work is not lost. At the next start, the server finalizes or abandons the open commits, releases the locks, and pauses the work as `interrupted`. Ask the agent: "List my Heretto work, resume the interrupted one, and finish it."
 
-`list_work` and `resume_work` are available whenever writing is on, also without the beta tool.
+`list_work`, `suspend_work` and `resume_work` are available whenever writing is on.
 
 ## Heretto's statuses and editing rules
 

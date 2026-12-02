@@ -438,11 +438,12 @@ async def test_comment_tools_round_trip(tools, fake, folder):
     assert listed["comments"][0]["replies"][0]["text"] == "Five."
 
 
-async def test_comment_writes_are_beta_and_reading_is_not(
+async def test_comment_writes_can_be_turned_off_and_reading_cannot(
     tools, fake, folder, settings
 ):
     doc = fake.add_doc(folder, "a.dita", content=STEP)
     settings.heretto_enable_tools = None
+    settings.heretto_disable_tools = "add_comment,reply_to_comment,set_comment_status"
     await tools("begin_work", title="t", intent="i")
     assert (await tools("list_comments", document_id=doc))["comments"] == []
     for name, arguments in (
@@ -451,7 +452,7 @@ async def test_comment_writes_are_beta_and_reading_is_not(
         ("set_comment_status", {"comment_id": "c1", "status": "open", "reason": "r"}),
     ):
         result = await tools(name, document_id=doc, **arguments)
-        assert "HERETTO_ENABLE_TOOLS" in result["error"]
+        assert "HERETTO_DISABLE_TOOLS" in result["error"]
     assert fake.comments[doc] == []
 
 

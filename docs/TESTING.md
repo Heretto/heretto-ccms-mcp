@@ -41,7 +41,7 @@ This is the [Sandbox author](SETUPS.md#3-sandbox-author) setup.
 
 **Claude Desktop extension:**
 
-1. Open **Settings**, then **Extensions**, then **Heretto CCMS**. Turn on **Allow changes**. Turn on **Turn on beta features**, for the review tools and comments. Set **Name recorded on changes**, for example `claude-yourname`.
+1. Open **Settings**, then **Extensions**, then **Heretto CCMS**. Turn on **Allow changes**. Set **Name recorded on changes**, for example `claude-yourname`.
 2. In a new chat, ask Claude to "limit where you can work". A panel opens. Choose your sandbox folder, mark it **Read and change**, and save.
 
 Until you choose the folder, Claude can change content anywhere the account can. Choose the folder before you ask for changes.
@@ -52,10 +52,9 @@ Until you choose the folder, Claude can change content anywhere the account can.
 HERETTO_ACCESS=write
 HERETTO_WRITE_PATHS=master/docs/documents/agent-sandbox
 HERETTO_AGENT_ID=claude-yourname
-HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,resolve_suggestion,add_comment,reply_to_comment,set_comment_status,card_suggestions,suspend_work,analyze_impact
 ```
 
-The last line turns on the review tools, pausing and impact analysis. See [Beta tools](REFERENCE.md#beta-tools).
+The review tools (suggestions and comments), pausing and impact analysis are on whenever writing is on. See [Review tools and beta tools](REFERENCE.md#review-tools-and-beta-tools).
 
 Optional: if you have a house style guide in the [right format](HOW-IT-WORKS.md#style-guide), add it (**Style guide** in the extension, or `HERETTO_STYLE_GUIDE=` with its full path). Claude then reads the rules before it writes or reviews.
 

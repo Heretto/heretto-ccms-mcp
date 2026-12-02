@@ -5,14 +5,4 @@ description = "Claude reviews content: it proposes every change as a suggestion 
 [settings]
 access = "write"
 suggest_only = true
-enable_tools = [
-  "analyze_impact",
-  "suspend_work",
-  "suggest_change",
-  "add_comment",
-  "reply_to_comment",
-  "set_comment_status",
-  "card_suggestions",
-  "add_draft_comment",
-  "resolve_draft_comment",
-]
+disable_tools = ["resolve_suggestion"]

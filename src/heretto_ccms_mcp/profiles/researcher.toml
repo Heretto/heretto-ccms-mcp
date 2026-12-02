@@ -1,8 +1,7 @@
 # Built-in profile "researcher": reads and searches, changes nothing.
-# Without a profile, the server is also read-only, but analyze_impact is off.
+# Without a profile, the server is also read-only; this names the setup.
 name = "Researcher"
 description = "Claude reads and searches everything the account can read, and changes nothing."
 
 [settings]
 access = "read"
-enable_tools = ["analyze_impact"]

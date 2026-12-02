@@ -187,7 +187,7 @@ async def test_researcher(start):
     policy = await effective(settings)
     assert policy.access == Access.READ
     assert not policy.possible("open_commit")
-    assert settings.heretto_enable_tools == "analyze_impact"
+    assert settings.heretto_enable_tools is None  # analyze_impact isn't beta
 
 
 async def test_reviewer(start):
@@ -196,7 +196,8 @@ async def test_reviewer(start):
     assert policy.level_at(("dev", "docs")) == Access.WRITE
     workflow = build_workflow_settings(policy_config(settings))
     assert workflow.suggest_only is True
-    assert set(settings.heretto_enable_tools.split(",")) == REVIEW_TOOLS
+    assert settings.heretto_enable_tools is None  # the review tools aren't beta
+    assert settings.heretto_disable_tools == "resolve_suggestion"
 
 
 async def test_sandbox_needs_folders(start):
@@ -314,8 +315,12 @@ def test_unknown_profile_key_is_refused_at_startup(start, tmp_path):
     [
         ("researcher", {"access": "write"}, "HERETTO_ACCESS=write would go beyond"),
         ("reviewer", {"suggest_only": "false"}, "would turn off suggestions-only"),
-        ("reviewer", {"enable_tools": "resolve_suggestion"}, "adds resolve_suggestion"),
-        ("researcher", {"enable_tools": "suggest_change"}, "adds suggest_change"),
+        ("reviewer", {"enable_tools": "publish"}, "turns on publish"),
+        (
+            "researcher",
+            {"enable_tools": "add_topic_comment"},
+            "turns on add_topic_comment",
+        ),
         (
             "reviewer",
             {"policy_file": "/p.toml"},
@@ -406,8 +411,10 @@ def test_protection_and_disabled_tools_add(start):
 
 
 def test_enable_tools_can_narrow(start):
-    settings = start(profile="reviewer", enable_tools="add_comment")
-    assert settings.heretto_enable_tools == "add_comment"
+    settings = start(profile="maintainer", enable_tools="publish")
+    assert settings.heretto_enable_tools == "publish"
+    with pytest.raises(PolicyError, match="adds add_comment"):
+        start(profile="maintainer", enable_tools="publish,add_comment")
 
 
 def test_publish_scenarios_ceiling(start, tmp_path):

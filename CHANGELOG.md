@@ -35,8 +35,8 @@ and recorded.
 ### Reading and research
 - Search one branch or folder by keywords, metadata and dates; read
   documents by element handle, as an outline, or by XPath or text.
-- Trace reuse and impact: dependencies, inbound links, `analyze_impact`
-  (beta), and a "used by" note in every edit to shared content.
+- Trace reuse and impact: dependencies, inbound links, `analyze_impact`,
+  and a "used by" note in every edit to shared content.
 - Review panel comments and suggestions (as threads, with replies), Heretto's
   quality and insights reports, localization status and jobs, templates, and
   the organization's statuses and content types.
@@ -44,14 +44,15 @@ and recorded.
 ### Changing content
 - **Units of work** (`begin_work` … `finish_work`) on a named branch: every
   write is attributed to the work, committed with its reason, and listed in a
-  report for the reviewer. Work can be paused and resumed (beta).
+  report for the reviewer. Work can be paused and resumed.
 - **Atomic edits** (`edit_document`): insert, replace, move or remove
   elements, text and attributes by handle, confined to declared targets,
   directly or as tracked changes. Attribute changes can be proposed as an
   element replacement that reviewers can resolve in Heretto's editor.
 - **Review, as in Heretto's editor:** suggestions get Review panel cards;
   agents comment, reply on suggestions, and resolve, reopen or archive
-  comments; accepting or rejecting a suggestion closes its card.
+  comments; accepting or rejecting a suggestion closes its card. The review
+  tools are on whenever writing is on; each can be turned off.
 - **Whole-topic comments** (`add_topic_comment`, beta, experimental): a
   Review panel comment on a whole document, with no anchor in the content.
   It needs no lock, so it works while someone else has the document locked.
@@ -66,7 +67,8 @@ and recorded.
 ### Safety
 - A safety policy: read and write scopes by path and branch, operations
   allowed or denied, protected statuses, and allowed metadata values. Tools
-  can be switched off, and beta tools are off by default.
+  can be switched off. The beta tools (publishing, translation jobs and
+  whole-topic comments) are off by default.
 - Heretto's own rules are followed: each status's editing mode (for example,
   if your organization sets In Review to allow only suggestions, the agent can
   only suggest there), and configured statuses only.

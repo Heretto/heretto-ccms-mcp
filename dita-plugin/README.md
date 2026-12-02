@@ -27,16 +27,13 @@ HERETTO_ACCESS=write
 HERETTO_WRITE_PATHS=master/docs/documents/agent-sandbox
 HERETTO_AGENT_ID=claude-yourname
 
-# The review tools the dita-review skill uses are beta, so turn them on
-HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,resolve_suggestion,add_comment,reply_to_comment,set_comment_status
-
 # Optional: your house style guide, for get_style_rules
 HERETTO_STYLE_GUIDE=/Users/you/style-guide.md
 ```
 
 Leave out `HERETTO_STYLE_GUIDE` if you don't have one: it must name a file that exists. On Linux without a desktop there is no keychain: add a `HERETTO_API_TOKEN=` line with the token instead (never an empty one).
 
-`HERETTO_ENABLE_TOOLS` above turns on the review tools that the skills use. It is not every beta tool: add `card_suggestions`, `suspend_work` and `analyze_impact` if you want them (the skills use them when they're available). The complete list is in [Beta tools](../docs/REFERENCE.md#beta-tools), and every setting is in [REFERENCE.md](../docs/REFERENCE.md#all-settings). For other setups, such as suggestions only or a working branch, see [SETUPS.md](../docs/SETUPS.md).
+The review tools that the skills use are on whenever writing is on (see [Review tools and beta tools](../docs/REFERENCE.md#review-tools-and-beta-tools)). Every setting is in [REFERENCE.md](../docs/REFERENCE.md#all-settings). For other setups, such as suggestions only or a working branch, see [SETUPS.md](../docs/SETUPS.md).
 
 **2. Set two variables in your shell profile** (`~/.zshrc` on macOS, `~/.bashrc` on most Linux), so every Claude Code session gets them:
 

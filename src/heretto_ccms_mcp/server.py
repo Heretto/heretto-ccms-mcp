@@ -193,19 +193,12 @@ READ_TOOLS = {
 
 
 # Tools still in beta: off unless the administrator names them in
-# HERETTO_ENABLE_TOOLS.
+# HERETTO_ENABLE_TOOLS. They act outside the document (publishing, translation
+# jobs) or are experimental (whole-topic comments). The review tools are part
+# of writing: on wherever changes are allowed, and HERETTO_DISABLE_TOOLS can
+# still turn each one off.
 BETA_TOOLS: set[str] = {
-    "analyze_impact",
-    "suspend_work",
-    "suggest_change",
-    "add_draft_comment",
-    "resolve_draft_comment",
-    "resolve_suggestion",
-    "add_comment",
     "add_topic_comment",
-    "reply_to_comment",
-    "set_comment_status",
-    "card_suggestions",
     "create_localization_job",
     *PUBLISH_TOOLS,
 }

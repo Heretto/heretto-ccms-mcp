@@ -1,14 +1,20 @@
 # Heretto CCMS MCP server
 
-This server connects AI agents to [Heretto CCMS](https://www.heretto.com). Claude Desktop, Claude Code and other MCP clients can use it. The agent can then research and change your DITA content in Heretto, within limits that an administrator sets. With it, an agent can:
+This server makes AI agents working members of your documentation team in [Heretto CCMS](https://www.heretto.com). From Claude Desktop, Claude Code or another MCP client, an agent can research across all of your DITA content, follow a change through every topic and map that reuses it, and write and review content in place. It works inside the governance that Heretto already applies to your writers: its own account and permissions, locks, commits with reasons, tracked changes and workflow statuses, all within limits that an administrator sets.
+
+With it, an agent can:
 
 - **find and read** topics, maps and folders, and answer questions about them;
-- **trace reuse**: what a topic uses, what uses it, and what a change would affect;
-- **review**: propose tracked changes and comments, which you see as cards in Heretto's Review panel;
-- **change content**, where you allow it: edit topics element by element, create topics from your templates, set metadata and upload images;
+- **trace relationships**: what a topic reuses and links to, what reuses or links to it, and what a change would affect;
+- **review**: comment on exact text, reply to people and work with them on revisions, and propose tracked changes and `<draft-comment>` elements, which authors and subject matter experts see in Heretto's editor;
+- **update and revise content**, where you allow it: edit topics element by element, create topics from your templates, set metadata and upload images. Edits are granular: the agent changes only the elements it names, and the rest stays byte for byte. It can declare its targets first, and the server then refuses any change outside them, so content that the task did not touch cannot be dropped or rewritten. See [Direct edits and tracked changes](docs/HOW-IT-WORKS.md#direct-edits-and-tracked-changes);
 - **publish** and **start translation jobs**, if you turn these on.
 
-## How it keeps your content safe
+## Governance comes from the CCMS
+
+Most MCP servers give an agent an API token and leave the control to the client: a prompt, a confirmation dialog, a list of allowed tools. This server is different because Heretto is a CCMS. The controls that already govern your writers (accounts and permissions, branches, locks, commit history, tracked changes, workflow statuses) govern the agent too, and Heretto enforces them whatever the client does.
+
+The server adds rules for agents on top of that foundation. The result is an agent with the accountability of any team member: every change is attributed, explained, reviewable and recoverable.
 
 - **Read-only by default.** The agent changes nothing until an administrator allows changes, and only where they allow them.
 - **Every change has a reason.** Each change is a commit in the document's history, with the agent's reason. At the end, the agent gives a report of all it did.
@@ -17,10 +23,13 @@ This server connects AI agents to [Heretto CCMS](https://www.heretto.com). Claud
 - **No self-approval.** By default, the agent can set a status only to Draft or In Review. Documents with protected statuses cannot change.
 - **Heretto's rules apply.** If a status allows only suggestions in Heretto, the agent can only suggest.
 - **No deletes.** The agent cannot delete anything.
+- **Changes come in units of work.** Every change belongs to a unit of work on one branch. Like a pull request, it is one set of related changes that a person reviews. Only one is active at a time, and each keeps an audit log of every write, skipped document and refusal. See [Units of work](docs/HOW-IT-WORKS.md#units-of-work).
 
 These are guardrails against mistakes. The real limit is the agent's Heretto account and its permissions. See [SECURITY.md](docs/SECURITY.md).
 
 ## Quick start
+
+**About security.** The server runs on your computer and signs in to Heretto as its own account. It can only read until an administrator allows changes. What it can do in Heretto is set by that account's permissions and by the safeguards above. On your computer, it writes only in its own folder (by default `~/.heretto-ccms-mcp`). For the full security model, see [SECURITY.md](docs/SECURITY.md).
 
 ### What you need
 
@@ -28,19 +37,16 @@ These are guardrails against mistakes. The real limit is the agent's Heretto acc
 
 - **A Heretto account for the agent**, with an API token. Ask your Heretto administrator for the account. Give it only the permissions that its setup needs. See [Getting your API token](#getting-your-api-token).
 - **Your organization name:** the first part of your Heretto address, `acme` in `acme.heretto.com`.
-- **Heretto version 2026 or later.** The server checks this when it starts.
+- **Heretto 2026.xx.xx or later** (the new platform). The server checks the version when it starts, and stops on an older version.
 - **Claude Desktop** (macOS or Windows) or **Claude Code** (macOS, Windows or Linux). Other MCP clients also work.
 
 ### Getting your API token
 
-1. Sign in to Heretto as the agent's account.
-2. Open `https://<organization>.heretto.com/tools/token-management/tokens.xql` (or your own Heretto address, followed by `/tools/token-management/tokens.xql`).
-3. Give the token a name that says where you use it, for example "Claude Desktop". Click **create token**.
-4. Copy the token at once.
-
-An account can have several tokens. Give each place its own token. With single sign-on, a token is the only way to use the API.
+Create an API token for the agent's account in Heretto (see Heretto's documentation). An account can have several tokens: give each place its own. With single sign-on, a token is the only way to use the API.
 
 > **Do not lock the account.** Heretto locks an account for 30 minutes after 5 failed sign-ins, also after you correct the token. When you replace a token, first update every place that uses it: the settings file, the keychain and the Claude Desktop extension. Then use them again. After one refused sign-in, the server stops contacting Heretto until it starts again.
+
+## Install and connect
 
 ### Claude Desktop: install the extension
 
@@ -48,6 +54,8 @@ This is the easiest way. You do not need Python or a terminal.
 
 1. **Download** `heretto-ccms-1.0.0.mcpb` from the [releases page](https://github.com/Heretto/heretto-ccms-mcp/releases). (Your administrator may give you a different file, made for your team. See [DEPLOYING.md](docs/DEPLOYING.md).)
 2. **Install it:** double-click the file, or open **Settings**, then **Extensions**, in Claude Desktop, and drag the file in. Click **Install**.
+
+   Claude Desktop warns that the extension can access everything on your computer. It shows this warning for every local extension, because an extension runs as a program on your computer. A server installed with Python (see Claude Code, below) has the same access, without the warning. This server writes only in its own folder (by default `~/.heretto-ccms-mcp`), and reads only that folder and the files that you give it, such as a style guide or an images folder. See [SECURITY.md](docs/SECURITY.md).
 3. **Fill in the form:** **Organization**, **Account email** and **API token**. Leave **Heretto address** blank, unless your address is not `https://<organization>.heretto.com`. Leave **Setup** blank and **Allow changes** off for now.
 
    <img src="docs/images/claude-desktop-settings-form.png" alt="The Heretto CCMS extension's settings form in Claude Desktop, with the organization, Heretto address, the agent's account email and a hidden API token filled in" width="420">
@@ -58,6 +66,8 @@ To change a setting later, open **Settings**, then **Extensions**, then **Herett
 ### Claude Code
 
 You need Python 3.11 or later. Check with `python3 --version` (on Windows, `py --list`). If it is older or missing, install it from [python.org](https://www.python.org/downloads/). On macOS, the `python3` from Apple's developer tools is often too old.
+
+**No Python 3.11, and you do not want to upgrade?** Install [uv](https://docs.astral.sh/uv/getting-started/installation/). It downloads its own Python for this one folder, and leaves your system Python alone. Then, in step 1, replace the `venv` line with `uv venv --python 3.12 --seed .venv`. The other steps stay the same.
 
 **1. Install the server** into its own folder.
 
@@ -175,7 +185,8 @@ When you turn changes on, know these defaults:
 
 - **Edits are direct.** The agent makes a tracked change (a suggestion) only in three cases: you ask for it, the document's status in Heretto allows only suggestions, or suggestions-only mode is on.
 - **The agent can change content anywhere the account can**, until you limit it to folders or branches.
-- **The beta tools are off.** These include the review tools (suggestions, comments, accepting suggestions), pausing work, impact analysis, publishing and translation jobs.
+- **The review tools come with writing.** The agent can also suggest changes, comment, reply, accept or reject suggestions, and pause work. Impact analysis is always on: it only reads.
+- **The beta tools are off.** These are publishing, translation jobs and whole-topic comments. See [Beta tools](docs/REFERENCE.md#beta-tools).
 
 The details are in [What the default does](docs/SETUPS.md#what-the-default-does).
 

@@ -7,17 +7,7 @@ description = "Claude edits directly anywhere the account can, except documents 
 access = "write"
 protect_status = "published"
 enable_tools = [
-  "analyze_impact",
-  "suspend_work",
-  "suggest_change",
-  "resolve_suggestion",
-  "add_comment",
   "add_topic_comment",
-  "reply_to_comment",
-  "set_comment_status",
-  "card_suggestions",
-  "add_draft_comment",
-  "resolve_draft_comment",
   "create_localization_job",
   "list_publishing_scenarios",
   "publish",

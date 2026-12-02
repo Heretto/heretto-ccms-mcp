@@ -46,15 +46,6 @@ description = "Acme review team: Claude proposes every change as a suggestion or
 [settings]
 access = "write"
 suggest_only = true
-enable_tools = [
-  "suggest_change",
-  "add_comment",
-  "reply_to_comment",
-  "set_comment_status",
-  "card_suggestions",
-  "add_draft_comment",
-  "resolve_draft_comment",
-]
 ```
 
 Authors see the `name` and the `description` in Claude Desktop. Write the description for them.

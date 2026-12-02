@@ -45,7 +45,8 @@ If you set only the organization, the account and the API token, you get these d
   - the document's status in Heretto allows only suggestions (for example, if your organization sets In Review to allow only suggestions);
   - [suggestions-only mode](HOW-IT-WORKS.md#suggestions-only-mode) is on (the Reviewer setup).
 - **Once writing is on, the agent can change content anywhere the account can**, unless you limit it to folders or branches.
-- **The beta tools are off.** These include adding Review panel comments, pausing work, impact analysis, publishing and translation jobs. See [Beta tools](REFERENCE.md#beta-tools).
+- **The review tools come with writing.** Once writing is on, the agent can also suggest changes, comment, reply, accept or reject suggestions, and pause work. Impact analysis is always on: it only reads.
+- **The beta tools are off.** These are publishing, translation jobs and whole-topic comments. See [Beta tools](REFERENCE.md#beta-tools).
 - **Branch choice.** Each unit of work changes one branch. If the agent can change more than one branch, it asks you which one.
 - **Nothing is protected.** No status stops changes, unless you set protected statuses. The agent can set `status` only to `draft` or `in_review`, so it cannot approve its own work.
 - **Locked documents are skipped.** If a person has a document open in Heretto's editor, the agent skips it and reports it.
@@ -119,9 +120,9 @@ HERETTO_ACCOUNT=agent-account@example.com
 HERETTO_PROFILE=researcher
 ```
 
-Without the `HERETTO_PROFILE` line, you get the same, but without `analyze_impact`. Store the token in the system keychain (see the [quick start](../README.md#claude-code)), or add a `HERETTO_API_TOKEN=` line with the token.
+Without the `HERETTO_PROFILE` line, you get the same. Store the token in the system keychain (see the [quick start](../README.md#claude-code)), or add a `HERETTO_API_TOKEN=` line with the token.
 
-The built-in profile ([`examples/profiles/researcher.toml`](../examples/profiles/researcher.toml)) also turns on `analyze_impact`, which only reads:
+The built-in profile ([`examples/profiles/researcher.toml`](../examples/profiles/researcher.toml)):
 
 ```toml
 name = "Researcher"
@@ -129,13 +130,12 @@ description = "Claude reads and searches everything the account can read, and ch
 
 [settings]
 access = "read"
-enable_tools = ["analyze_impact"]
 ```
 
 ### Moving up
 
 - To let the agent propose changes for writers to accept, use [2. Reviewer](#2-reviewer).
-- Without the profile, you can still turn on the beta tool `analyze_impact`. It shows which topics reuse, include or link to a document. It reads only. See [Mix and match](#mix-and-match).
+- Ask the agent what a change would affect. `analyze_impact` shows which topics reuse, include or link to a document. It reads only.
 
 ---
 
@@ -189,7 +189,7 @@ Close a topic in Heretto's editor before you ask the agent to review it. While i
 - **Allow changes:** on
 - **Style guide:** your house style guide, if you have one in the [right format](HOW-IT-WORKS.md#style-guide).
 
-(Without a profile: turn on **Allow changes**, **Suggestions only** and **Turn on beta features**. The beta switch turns on all beta tools. Suggestions-only mode still refuses `resolve_suggestion`, `publish` and `create_localization_job`.)
+(Without a profile: turn on **Allow changes** and **Suggestions only**. Suggestions-only mode refuses `resolve_suggestion`, `publish` and `create_localization_job`.)
 
 **Settings file:**
 
@@ -204,7 +204,6 @@ Or, without a profile:
 HERETTO_ACCESS=write
 HERETTO_SUGGEST_ONLY=true
 HERETTO_AGENT_ID=claude-review
-HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,add_comment,reply_to_comment,set_comment_status,card_suggestions,suspend_work,analyze_impact
 ```
 
 The built-in profile ([`examples/profiles/reviewer.toml`](../examples/profiles/reviewer.toml)):
@@ -216,17 +215,7 @@ description = "Claude reviews content: it proposes every change as a suggestion 
 [settings]
 access = "write"
 suggest_only = true
-enable_tools = [
-  "analyze_impact",
-  "suspend_work",
-  "suggest_change",
-  "add_comment",
-  "reply_to_comment",
-  "set_comment_status",
-  "card_suggestions",
-  "add_draft_comment",
-  "resolve_draft_comment",
-]
+disable_tools = ["resolve_suggestion"]
 ```
 
 To limit the review to some folders, also set `HERETTO_WRITE_PATHS` (in the extension, **Advanced: hard limit on changes**), or use the [access picker](HOW-IT-WORKS.md#the-access-picker). This narrows the profile.
@@ -279,7 +268,7 @@ The path looks like `master/docs/documents/agent-sandbox`.
 
 **Claude Desktop extension:**
 
-- **Simplest (no profile):** turn on **Allow changes** and **Turn on beta features**. Then, in a chat, ask Claude to "limit where you can work". A panel opens. Choose the sandbox folder, mark it **Read and change**, and save. See [The access picker](HOW-IT-WORKS.md#the-access-picker). **Until you choose a folder, Claude can change content anywhere the account can.**
+- **Simplest (no profile):** turn on **Allow changes**. Then, in a chat, ask Claude to "limit where you can work". A panel opens. Choose the sandbox folder, mark it **Read and change**, and save. See [The access picker](HOW-IT-WORKS.md#the-access-picker). **Until you choose a folder, Claude can change content anywhere the account can.**
 - **With the profile:** set **Setup** to `sandbox`, turn on **Allow changes**, and put the folder path in **Advanced: hard limit on changes**. The profile needs this field: without it, the server does not start. Then Claude can never change content outside the folder.
 
 **Settings file:**
@@ -309,18 +298,6 @@ needs = ["write_paths"]
 
 [settings]
 access = "write"
-enable_tools = [
-  "analyze_impact",
-  "suspend_work",
-  "suggest_change",
-  "resolve_suggestion",
-  "add_comment",
-  "reply_to_comment",
-  "set_comment_status",
-  "card_suggestions",
-  "add_draft_comment",
-  "resolve_draft_comment",
-]
 ```
 
 To separate several folders, use commas. To let the agent upload images, set an upload folder (`HERETTO_UPLOAD_DIRS`, or **Images folder** in the extension).
@@ -391,7 +368,6 @@ HERETTO_ACCESS=write
 HERETTO_WRITE_BRANCHES=export-2026
 HERETTO_PROTECT_STATUS=published
 HERETTO_AGENT_ID=claude-doc-1432
-HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,resolve_suggestion,add_comment,reply_to_comment,set_comment_status,card_suggestions,suspend_work,analyze_impact
 ```
 
 To limit the agent to one folder on the branch, also set `HERETTO_WRITE_PATHS=export-2026/docs/documents/export`. When you set both, the agent can change content only in that folder, on that branch. A folder on another branch stops the server. This works with and without the profile. In Claude Desktop, you can also narrow to a folder in the [access picker](HOW-IT-WORKS.md#the-access-picker).
@@ -406,18 +382,6 @@ needs = ["write_branches"]
 [settings]
 access = "write"
 protect_status = "published"
-enable_tools = [
-  "analyze_impact",
-  "suspend_work",
-  "suggest_change",
-  "resolve_suggestion",
-  "add_comment",
-  "reply_to_comment",
-  "set_comment_status",
-  "card_suggestions",
-  "add_draft_comment",
-  "resolve_draft_comment",
-]
 ```
 
 **Protected statuses use stored values.** Your organization's stored value for "Published" can be different, for example `final`. `begin_work` lists the stored names of your statuses. Ask the agent: "Start a unit of work and show me the statuses."
@@ -450,7 +414,7 @@ Documentation managers and experienced teams with large, repeated maintenance wo
   - only allowed metadata values can be set;
   - locked documents are skipped (or waited for, if you choose);
   - each unit of work changes one branch, and every change is recorded.
-- Use all the beta tools: impact analysis, pausing work, review tools, Review panel comments, translation jobs and publishing.
+- Use all the beta tools as well: whole-topic comments, translation jobs and publishing.
 - Publish with the scenarios that you allow.
 
 ### What the agent can't do
@@ -490,7 +454,7 @@ HERETTO_ACCESS=write
 HERETTO_PROTECT_STATUS=published
 HERETTO_AGENT_ID=claude-maintenance
 HERETTO_PUBLISH_SCENARIOS=500009
-HERETTO_ENABLE_TOOLS=suggest_change,add_draft_comment,resolve_draft_comment,resolve_suggestion,add_comment,add_topic_comment,reply_to_comment,set_comment_status,card_suggestions,suspend_work,analyze_impact,list_publishing_scenarios,publish,get_publish_job,download_publish_output,create_localization_job
+HERETTO_ENABLE_TOOLS=add_topic_comment,list_publishing_scenarios,publish,get_publish_job,download_publish_output,create_localization_job
 ```
 
 The built-in profile ([`examples/profiles/maintainer.toml`](../examples/profiles/maintainer.toml)). Publishing also needs `HERETTO_PUBLISH_SCENARIOS`:
@@ -503,17 +467,7 @@ description = "Claude edits directly anywhere the account can, except documents 
 access = "write"
 protect_status = "published"
 enable_tools = [
-  "analyze_impact",
-  "suspend_work",
-  "suggest_change",
-  "resolve_suggestion",
-  "add_comment",
   "add_topic_comment",
-  "reply_to_comment",
-  "set_comment_status",
-  "card_suggestions",
-  "add_draft_comment",
-  "resolve_draft_comment",
   "create_localization_job",
   "list_publishing_scenarios",
   "publish",
@@ -544,7 +498,8 @@ You can add these features to any setup that allows changes:
 | Suggestions-only mode | `HERETTO_SUGGEST_ONLY=true` | Suggestions only |
 | A house style guide | `HERETTO_STYLE_GUIDE=/path/to/style-guide.md` | Style guide |
 | Image and file uploads | `HERETTO_UPLOAD_DIRS=/path/to/assets` | Images folder |
-| Beta tools | `HERETTO_ENABLE_TOOLS=...` (see the [list](REFERENCE.md#beta-tools)) | Turn on beta features (all of them) |
+| Beta tools: publishing, translation jobs, whole-topic comments | `HERETTO_ENABLE_TOOLS=...` (see the [list](REFERENCE.md#beta-tools)) | Turn on beta features (all of them) |
+| Turning off a review tool | `HERETTO_DISABLE_TOOLS=resolve_suggestion` (for example) | Settings file only |
 | Publishing | `HERETTO_PUBLISH_SCENARIOS=...`, and the publishing beta tools | Settings file only |
 | Translation jobs | The beta tool `create_localization_job` | Turn on beta features |
 | Protected statuses | `HERETTO_PROTECT_STATUS=approved,published` | Settings file only |
@@ -581,16 +536,9 @@ description = "Acme review team: suggestions and comments only, with the Acme st
 access = "write"
 suggest_only = true
 style_guide = "/Users/Shared/acme/style-guide.md"
-enable_tools = [
-  "suggest_change",
-  "add_comment",
-  "reply_to_comment",
-  "set_comment_status",
-  "card_suggestions",
-  "add_draft_comment",
-  "resolve_draft_comment",
-]
 ```
+
+The review tools come with `access = "write"`. To turn one off, add it to `disable_tools`.
 
 ### Test it
 
