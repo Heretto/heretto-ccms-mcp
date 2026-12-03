@@ -35,8 +35,8 @@ This page tells how the agent works in Heretto: how it reads, how it makes chang
 There are three parts:
 
 1. **The agent** is an AI assistant, such as Claude in Claude Desktop or Claude Code. It does the work that you ask for.
-2. **This server** (an MCP server) gives the agent its Heretto tools. It runs on your computer. Before each request to Heretto, it checks the **safety policy**: the limits that the administrator sets.
-3. **Heretto** keeps the content. The agent signs in with its own Heretto account. Heretto's permissions for that account are the real limit. The server's policy can only make them narrower.
+2. **The MCP server** (an MCP server) gives the agent its Heretto tools. It runs on your computer. Before each request to Heretto, it checks the **safety policy**: the limits that the administrator sets.
+3. **Heretto** keeps the content. The agent signs in with its own Heretto account. Heretto's permissions for that account are the real limit. The MCP server's policy can only make them narrower.
 
 The policy protects against an agent that makes a mistake. It is not a security boundary against an agent that tries to do harm. See [Trust boundary](SECURITY.md#trust-boundary).
 
@@ -49,7 +49,7 @@ The policy protects against an agent that makes a mistake. It is not a security 
 If the agent uses your account, these things go wrong:
 
 - **Nobody can tell your work from the agent's.** Commits, the document history, locks and Review panel cards all show one name.
-- **The agent treats your comments and suggestions as its own.** The server keeps other people's comments and suggestions safe. It knows them by their account. With your account, your comments are not "other people's", so the agent can change or remove them. It also cannot tell the comments that are for it from the comments that you wrote for a colleague.
+- **The agent treats your comments and suggestions as its own.** The MCP server keeps other people's comments and suggestions safe. It knows them by their account. With your account, your comments are not "other people's", so the agent can change or remove them. It also cannot tell the comments that are for it from the comments that you wrote for a colleague.
 - **The permissions do not fit the job.** A person's account can usually do much more than the agent's job needs.
 - **The agent can lock you out.** Heretto locks an account for 30 minutes after 5 failed sign-ins. An old token in the agent's settings can lock your own account.
 - **The audit trail is mixed.** Your work and the agent's work are in one history.
@@ -60,12 +60,13 @@ If the agent uses your account, these things go wrong:
 - **A role that fits the setup.** Give the account the least permission that the setup needs:
   - [Researcher](SETUPS.md#1-researcher-the-default): read permission only.
   - Other setups: read permission, and edit permission only in the folders or branches where the setup changes content.
-- **One account for each agent.** For a team, see [DEPLOYING.md](DEPLOYING.md#1-prepare-heretto).
+- **One account for each agent.** Never one account for several agents or people. For a team, see [DEPLOYING.md](DEPLOYING.md#1-prepare-heretto).
 
 ### How the agent's name appears
 
-- **The account** is the author of every commit, lock, tracked change, Review panel card and comment that the agent makes. Commits also have an `Accountable-User` line with the account.
-- **The agent ID** (`HERETTO_AGENT_ID`, or **Name recorded on changes** on the settings page) is a short name on every commit, in the `Agent` line. Writing needs it. It tells you which agent or which person's agent made the change, also when several agents share an account.
+- **The account** is the author of every commit, lock, tracked change, Review panel card and comment that the agent makes. Commits also name it in an `Agent-Account` line.
+- **The accountable person** is the person who set up the agent: they enter their own Heretto username (`HERETTO_ACCOUNTABLE_USER`, or **Your Heretto username** in the extension's form and the settings page). Every commit names them in an `Accountable-User` line, as the person on whose behalf the agent works. Writing needs it.
+- **The agent ID** (`HERETTO_AGENT_ID`, or **Name recorded on changes** on the settings page) is a short name for the agent on every commit, in the `Agent` line. Writing needs it.
 
 See [Commits and reasons](#commits-and-reasons) for an example commit message.
 
@@ -109,7 +110,7 @@ The branch is in the work report and on every commit.
 
 ## Commits and reasons
 
-Every change needs a **reason**: why the agent made the change. The reason becomes the commit message in the document's history in Heretto. The server adds lines after it, which the agent cannot change:
+Every change needs a **reason**: why the agent made the change. The reason becomes the commit message in the document's history in Heretto. The MCP server adds lines after it, which the agent cannot change:
 
 ```
 Clarify install prerequisites after v4.2 dependency change
@@ -117,18 +118,19 @@ Clarify install prerequisites after v4.2 dependency change
 Work-Id: 7f3c…
 Work: Update install docs
 Agent: docs-bot
+Agent-Account: docs-bot@acme.com
+Accountable-User: jane.smith@acme.com
 Client: claude-code/2.1.0
-Accountable-User: docs-bot@acme.com
 Ticket: DOC-1432
 Branch: master
 ```
 
-- **Each change is its own commit.** Heretto shows a change as soon as the agent sends it. The change appears in the history when its commit is finalized. The server finalizes each commit at once.
-- **Grouped changes.** Some changes only make sense together, for example a new topic and the map that refers to it. The agent can group them into one commit with `begin_change` and `commit_change`. The server commits a group after 5 minutes without a change, or after 50 changes.
+- **Each change is its own commit.** Heretto shows a change as soon as the agent sends it. The change appears in the history when its commit is finalized. The MCP server finalizes each commit at once.
+- **Grouped changes.** Some changes only make sense together, for example a new topic and the map that refers to it. The agent can group them into one commit with `begin_change` and `commit_change`. The MCP server commits a group after 5 minutes without a change, or after 50 changes.
 
 ## Locks
 
-Before the agent changes an existing document, the server takes an exclusive lock on it. Thus nobody else can edit the document at the same time. The order is: lock, write, finalize the commit, release the lock. Thus the new revision exists before anyone else can edit.
+Before the agent changes an existing document, the MCP server takes an exclusive lock on it. Thus nobody else can edit the document at the same time. The order is: lock, write, finalize the commit, release the lock. Thus the new revision exists before anyone else can edit.
 
 If another person has the document locked, or has it open in Heretto's editor, the agent does not write over their work:
 
@@ -172,7 +174,7 @@ Here the agent writes new topics cleanly on `agent-work`. On `staging`, every ch
 
 **Other rules still apply.** Heretto's [status rules](#herettos-statuses-and-editing-rules) apply to all content, also the agent's own. [Suggestions-only mode](#suggestions-only-mode) applies to all content. Protected statuses, locks and the reason on every change apply as before.
 
-**If the agent goes beyond the level,** the server refuses the change before anything is sent. It tells the agent who owns the document and what to do instead, for example "propose it as tracked changes".
+**If the agent goes beyond the level,** the MCP server refuses the change before anything is sent. It tells the agent who owns the document and what to do instead, for example "propose it as tracked changes".
 
 You set the levels in the [settings page](#the-settings-page), in the [access picker](#the-access-picker) during a chat, or as `place:level` in a settings file (see [Places and levels](REFERENCE.md#places-and-levels)).
 
@@ -188,7 +190,7 @@ The agent never rewrites a topic or a map to change it. It changes the elements 
 
 **How the agent changes a document.** The agent reads the document with `read_document` or `find_in_document`. Every element has a handle, such as `e12`. Then it calls `edit_document` with operations on elements by handle: insert, replace, remove, move or rename an element; insert, remove or replace text; set or remove an attribute. Each call has a reason, which becomes the commit message.
 
-**The guards.** The server checks every edit before anything is written:
+**The guards.** The MCP server checks every edit before anything is written:
 
 | Guard | What it stops |
 |---|---|
@@ -200,9 +202,9 @@ The agent never rewrites a topic or a map to change it. It changes the elements 
 | **Well-formed XML only.** An edit that would make the document malformed, or add a control character, is refused. Attributes that Heretto manages cannot be set | Broken documents |
 | **What was removed is shown.** The result quotes each removed element, and shows each changed element as it now is | A wrong handle going unnoticed |
 | **Reuse is reported.** If other maps or documents use the changed document, the result says how many (`used_by`), so the agent checks the change suits each | Breaking content that reuses the changed topic |
-| **Heretto checks the result.** After each change, the server reads back Heretto's validity and broken-link flags | Invalid content or broken links going unnoticed |
+| **Heretto checks the result.** After each change, the MCP server reads back Heretto's validity and broken-link flags | Invalid content or broken links going unnoticed |
 
-**How changes stay inside the unit of work.** Each change belongs to the active [unit of work](#units-of-work), whose title and intent the agent gives when it starts. The server enforces where the work may change content: only on the work's branch, only in the places that the settings allow, at each place's level. It locks each document while it writes. It cannot judge whether a change matches the intent: a person does that. So everything is recorded for the reviewer: each commit carries the reason and the unit of work's ID, the [work report](#the-work-report) lists the targets that the agent declared and why (`scopes`), and the audit log on your computer records each edit, each refusal and whether it rewrote a whole document.
+**How changes stay inside the unit of work.** Each change belongs to the active [unit of work](#units-of-work), whose title and intent the agent gives when it starts. The MCP server enforces where the work may change content: only on the work's branch, only in the places that the settings allow, at each place's level. It locks each document while it writes. It cannot judge whether a change matches the intent: a person does that. So everything is recorded for the reviewer: each commit carries the reason and the unit of work's ID, the [work report](#the-work-report) lists the targets that the agent declared and why (`scopes`), and the audit log on your computer records each edit, each refusal and whether it rewrote a whole document.
 
 ### What a target covers
 
@@ -239,7 +241,7 @@ The administrator turns it on in one of these places:
 - `suggest_only = true` in a policy file or in a profile (the built-in `reviewer` profile does this);
 - **Suggestions only** in the settings page.
 
-If any one of them turns it on, it is on. `HERETTO_SUGGEST_ONLY=false` does not turn off a policy file's setting. With a profile that turns it on, `HERETTO_SUGGEST_ONLY=false` stops the server.
+If any one of them turns it on, it is on. `HERETTO_SUGGEST_ONLY=false` does not turn off a policy file's setting. With a profile that turns it on, `HERETTO_SUGGEST_ONLY=false` puts the MCP server in [repair mode](TROUBLESHOOTING.md#heretto-is-not-connected-repair-mode).
 
 | Allowed | Refused |
 |---|---|
@@ -254,11 +256,11 @@ The results of `begin_work` and `current_work` say that the mode is on (`mode`).
 
 ## Review panel cards
 
-People find suggestions in Heretto's Review panel. Each suggestion has a card there. Heretto's editor does not make cards for suggestions that come through the API. Thus the server makes the cards itself, as the editor does:
+People find suggestions in Heretto's Review panel. Each suggestion has a card there. Heretto's editor does not make cards for suggestions that come through the API. Thus the MCP server makes the cards itself, as the editor does:
 
 - **Each suggestion that the agent makes gets a card**, in the agent's account's name. The card has the editor's label (such as `Add:`, `Delete:`, `Change Attribute:`) and the editor's excerpt of the changed text.
 - **You use the card as usual.** Accept, reject or reply on it in the Review panel. The agent can read your replies with `list_comments`.
-- **The card follows the agent's later edits.** If the agent changes its own suggestion, the server updates the card. If the agent removes its own suggestion, the server archives the card. The server never changes other people's cards.
+- **The card follows the agent's later edits.** If the agent changes its own suggestion, the MCP server updates the card. If the agent removes its own suggestion, the MCP server archives the card. The MCP server never changes other people's cards.
 - **Cards come by default.** Only the administrator can stop cards: by turning off `add_comment` with `HERETTO_DISABLE_TOOLS`, or by denying the `add_comment` [operation](REFERENCE.md#operations).
 - **If a card cannot be made,** the agent still makes the suggestion, without a card, and says why (`cards_note`). `card_suggestions` can add the cards later.
 
@@ -275,7 +277,7 @@ There are two kinds of comment:
 
 A comment cannot start or end inside a suggestion. To comment on a suggestion, the agent replies to the suggestion's card.
 
-**Other people's reviews are kept.** The server refuses an edit that would remove or change another person's comment or suggestion, and names whose work would be lost. New comments and suggestions are always in the agent's account's name. The only exception is `resolve_suggestion`: it can accept or reject a colleague's suggestion, as a person can in the editor.
+**Other people's reviews are kept.** The MCP server refuses an edit that would remove or change another person's comment or suggestion, and names whose work would be lost. New comments and suggestions are always in the agent's account's name. The only exception is `resolve_suggestion`: it can accept or reject a colleague's suggestion, as a person can in the editor.
 
 ### Whole-topic comments (experimental)
 
@@ -286,7 +288,7 @@ A whole-topic comment is a Review panel comment on a document, not on text in it
 - Someone else has the document locked or open in the editor. A comment on exact text needs a lock, but a whole-topic comment does not.
 - The comment is about the whole topic, for example "This concept has steps. Should it be a task?"
 
-A whole-topic comment does not change the document. The server does not lock it, and does not read or write its content. It only adds the comment to Heretto's review store.
+A whole-topic comment does not change the document. The MCP server does not lock it, and does not read or write its content. It only adds the comment to Heretto's review store.
 
 **The limitation.** Heretto has no comments on a whole document. Thus the Review panel shows a whole-topic comment as **Not in content**: a greyed card. The card's tooltip says that the comment has no place in the content, and that you resolve it to archive the card. The comment text starts with `[Whole topic]`, so you know that this is deliberate. You can reply to it, resolve it and archive it as usual.
 
@@ -305,13 +307,13 @@ The rules are the same as for other Review panel comments. It needs a unit of wo
 | `documents_changed`, `folders_created` | What the agent changed and created |
 | `skipped` | Documents that the agent skipped because they were locked, and why |
 | `validation_issues` | Changes that made a document invalid or broke a link, as Heretto reports them |
-| `open_reviews` | Suggestions, draft comments and Review panel comments that are still open in the changed documents, and open [whole-topic comments](#whole-topic-comments-experimental). `open_reviews_unchecked` lists documents that the server could not check |
+| `open_reviews` | Suggestions, draft comments and Review panel comments that are still open in the changed documents, and open [whole-topic comments](#whole-topic-comments-experimental). `open_reviews_unchecked` lists documents that the MCP server could not check |
 | `scopes` | The parts of documents that the agent said it would change, and why |
 | `impact` | What reuses, includes or links to the changed documents. Only when `analyze_impact` is on |
 | `localization_jobs` | Translation jobs that the work started, if any |
 | `commits_abandoned` | Only if a restart had to abandon commits |
 
-After each change, the server also reads back Heretto's validity and broken-link flags. A problem shows in the change's result and in `validation_issues`.
+After each change, the MCP server also reads back Heretto's validity and broken-link flags. A problem shows in the change's result and in `validation_issues`.
 
 Each unit of work also has an **audit log** on your computer: `~/.heretto-ccms-mcp/work/<work-id>.jsonl`. It records each write, each skipped document, each refusal and each read during the work.
 
@@ -319,15 +321,15 @@ Each unit of work also has an **audit log** on your computer: `~/.heretto-ccms-m
 
 - **Pausing** (`suspend_work`): the agent commits its open changes, releases its locks and keeps a note. At most 20 units of work can be paused.
 - **Resuming** (`resume_work`): the agent continues paused work. The result lists the documents that another person changed while the work was paused (`changed_while_paused`). The agent reads those again before it edits them. (Changes to metadata only are not detected.)
-- **Interrupted work**: if the client closes during a task, the work is not lost. At the next start, the server finalizes or abandons the open commits, releases the locks, and pauses the work as `interrupted`. Ask the agent: "List my Heretto work, resume the interrupted one, and finish it."
+- **Interrupted work**: if the client closes during a task, the work is not lost. At the next start, the MCP server finalizes or abandons the open commits, releases the locks, and pauses the work as `interrupted`. Ask the agent: "List my Heretto work, resume the interrupted one, and finish it."
 
 `list_work`, `suspend_work` and `resume_work` are available whenever writing is on.
 
 ## Heretto's statuses and editing rules
 
-The server reads the organization's configuration from Heretto: its statuses, content types and templates. It reads them again at each `begin_work`.
+The MCP server reads the organization's configuration from Heretto: its statuses, content types and templates. It reads them again at each `begin_work`.
 
-**Each status's editing rule is followed.** In Heretto, an administrator can set what people may do in a document with a given status. The agent gets the same limit. The server checks the document's status before it takes a lock, and again after.
+**Each status's editing rule is followed.** In Heretto, an administrator can set what people may do in a document with a given status. The agent gets the same limit. The MCP server checks the document's status before it takes a lock, and again after.
 
 | The status allows | The agent may | Refused |
 |---|---|---|
@@ -336,27 +338,27 @@ The server reads the organization's configuration from Heretto: its statuses, co
 | Commenting | Draft comments and Review panel comments, including replies, resolving and archiving | All edits, tracked or direct |
 | Viewing | Nothing | All content and comment changes, `checkout_document`, `declare_scope` |
 
-- The server does not convert a direct edit into a suggestion. It refuses the direct edit, and tells the agent to use tracked changes.
-- An editing rule that the server does not know is treated as Viewing.
+- The MCP server does not convert a direct edit into a suggestion. It refuses the direct edit, and tells the agent to use tracked changes.
+- An editing rule that the MCP server does not know is treated as Viewing.
 - `update_metadata` does not follow the editing rule. The allowed metadata values and the protected statuses still apply.
 - A status that Heretto does not configure (such as an old `approved`) has no rule.
-- **Only configured statuses can be set.** A status in `update_metadata` or `create_document` must be one of Heretto's statuses. The server stores it as Heretto spells it.
+- **Only configured statuses can be set.** A status in `update_metadata` or `create_document` must be one of Heretto's statuses. The MCP server stores it as Heretto spells it.
 
 **If the configuration cannot be read.**
 
-- If Heretto answers 403 or 404 (some restricted accounts and older instances do this), or lists no statuses, the editing rules and status checks are skipped. `begin_work` says so in `configuration`. The server keeps this result until the next `begin_work`. The allowed values and the protected statuses still apply.
-- For all other failures (Heretto cannot be reached, a server error, or an answer that is not in the expected form), the server refuses changes to documents that have a status, and status values. It tries again at the next change.
+- If Heretto answers 403 or 404 (some restricted accounts and older instances do this), or lists no statuses, the editing rules and status checks are skipped. `begin_work` says so in `configuration`. The MCP server keeps this result until the next `begin_work`. The allowed values and the protected statuses still apply.
+- For all other failures (Heretto cannot be reached, an MCP server error, or an answer that is not in the expected form), the MCP server refuses changes to documents that have a status, and status values. It tries again at the next change.
 
 ## Templates
 
 `list_templates` and `get_template` show the templates that Heretto offers for new documents. `create_document` can create a document from a template:
 
-- The server fills in the placeholders that Heretto fills in: `[RANDOM]`, `[RANDOM_UUID]`, `[FILE_UUID]`, `[CURRENT_USERNAME]`, the title (from the file name) and dates.
+- The MCP server fills in the placeholders that Heretto fills in: `[RANDOM]`, `[RANDOM_UUID]`, `[FILE_UUID]`, `[CURRENT_USERNAME]`, the title (from the file name) and dates.
 - The agent gives the other values, such as the author's name or the organization's own tags, in `template_values`. `get_template` lists them under `for_you_to_fill`.
-- If a placeholder is not filled in, the server refuses the document.
+- If a placeholder is not filled in, the MCP server refuses the document.
 - Templates are usually in `master/__configuration`, outside the agent's folders. The agent can read the files that Heretto lists as templates, and only those, in any folder.
 
-New DITA topics and maps need a DOCTYPE with a public ID. Heretto uses it to know the document type, to validate the document and to publish it. The server refuses a new `.dita` or `.ditamap` document without one, and gives the DOCTYPE to use.
+New DITA topics and maps need a DOCTYPE with a public ID. Heretto uses it to know the document type, to validate the document and to publish it. The MCP server refuses a new `.dita` or `.ditamap` document without one, and gives the DOCTYPE to use.
 
 ## Files, images and uploads
 
@@ -382,7 +384,7 @@ The style guide is a Markdown file, up to 512 KB:
 - Each `##` section has an `Applies to:` line. It lists topic types and elements, separated by commas, or `all` for every topic.
 - Each rule is a list item that starts with its ID in bold brackets, for example `- **[TASK-CMD]** Each cmd is one imperative sentence.` IDs use capital letters and digits, with at least one hyphen, such as `TASK-CMD` or `GEN-2`.
 
-See [`examples/style-guide.md`](../examples/style-guide.md). The server reads the file at each request, so your changes apply at once. It never sends the file to Heretto.
+See [`examples/style-guide.md`](../examples/style-guide.md). The MCP server reads the file at each request, so your changes apply at once. It never sends the file to Heretto.
 
 ## Publishing
 
@@ -391,7 +393,7 @@ The publishing tools are beta tools. They also need `HERETTO_PUBLISH_SCENARIOS`,
 The agent can:
 
 1. List the allowed scenarios and their parameters (`list_publishing_scenarios`).
-2. Publish a map (`publish`). This needs write access where the map is. The server checks the parameters against the scenario's allowed values.
+2. Publish a map (`publish`). This needs write access where the map is. The MCP server checks the parameters against the scenario's allowed values.
 3. Wait for the job and check it (`get_publish_job`). If the job fails, the result gives up to 20 error lines from the DITA-OT log.
 4. Download the output, for example the PDF and the logs (`download_publish_output`), and check the warnings. A job can succeed with a broken layout.
 
@@ -412,7 +414,7 @@ The agent can see what needs translation, and, if the beta tool is on, send a ma
 
 ## The settings page
 
-The settings page is where you set up the server: the connection, a ready-made setup or your own, the places where Claude works with a level for each, and how Claude works. It runs on your computer and opens in your browser. It reads your branches, folders and statuses from Heretto, so you choose from lists instead of typing names.
+The settings page is where you set up the MCP server: the connection, a ready-made setup or your own, the places where Claude works with a level for each, and how Claude works. It runs on your computer and opens in your browser. It reads your branches, folders and statuses from Heretto, so you choose from lists instead of typing names.
 
 To open it:
 
@@ -420,20 +422,20 @@ To open it:
 
   <img src="images/claude-desktop-settings-panel.png" alt="The Heretto settings panel in a Claude Desktop chat, with an Open settings button" width="560">
 
-- **Claude Code and other clients:** these clients cannot show the panel. Ask Claude to "open Heretto settings", and it gives you the command to run in a terminal. Or run it yourself: `heretto-ccms-mcp configure`, with the full path of the server that you installed (see the [quick start](../README.md#claude-code)).
+- **Claude Code and other clients:** these clients cannot show the panel. Ask Claude to "open Heretto settings", and it gives you the command to run in a terminal. Or run it yourself: `heretto-ccms-mcp configure`, with the full path of the MCP server that you installed (see [Install in Claude Code](../README.md#install-in-claude-code)).
 
 <img src="images/settings-page.png" alt="The settings page: Connection, Setup with the five ready-made setups, and the What Claude can do summary" width="720">
 
-**Which settings file it edits.** The page edits the settings file that the server reads:
+**Which settings file it edits.** The page edits the settings file that the MCP server reads:
 
 - Opened from Claude Desktop: `~/.heretto-ccms-mcp/.env`.
-- `configure` in a terminal: the file that `HERETTO_ENV_FILE` names, or else `~/.heretto-ccms-mcp/.env`. If your client starts the server with a different `HERETTO_ENV_FILE` (in Claude Code, `claude mcp get heretto-ccms` shows it), name that file: `heretto-ccms-mcp configure --env-file /path/to/file`. The command that Claude gives you already includes it. `configure` prints the file that it edits.
+- `configure` in a terminal: the file that `HERETTO_ENV_FILE` names, or else `~/.heretto-ccms-mcp/.env`. If your client starts the MCP server with a different `HERETTO_ENV_FILE` (in Claude Code, `claude mcp get heretto-ccms` shows it), name that file: `heretto-ccms-mcp configure --env-file /path/to/file`. The command that Claude gives you already includes it. `configure` prints the file that it edits.
 
-The page can also connect Claude Code, Claude Desktop or Codex to the server for you, after you confirm. Then they all read the same settings file.
+The page can also connect Claude Code, Claude Desktop or Codex to the MCP server for you, after you confirm. Then they all read the same settings file.
 
 <img src="images/settings-apps.png" alt="The Connect apps section: Claude Desktop, Claude Code and Codex, each with its status and a Connect button" width="560">
 
-**It is private to you.** The page runs only on your computer (127.0.0.1), with a one-time key in its address, and closes after a time without use. The model never sees its address. It never shows your API token: a new token goes to the system keychain. A [profile](SETUPS.md#your-own-setup-profiles) from your administrator is still the limit: the page can only narrow it. See [SECURITY.md](SECURITY.md).
+**It is private to you.** The page runs only on your computer (127.0.0.1), with a one-time key in its address, and closes after 15 minutes without use. The model never sees its address. It never shows your API token: a new token goes to the system keychain. A [profile](SETUPS.md#your-own-setup-profiles) from your administrator is still the limit: the page can only narrow it. See [SECURITY.md](SECURITY.md).
 
 ## The access picker
 
@@ -448,16 +450,16 @@ In clients without MCP Apps, such as Claude Code, `choose_access` describes the 
 
 ## Sessions and local files
 
-- **Locks and sessions.** The server cannot tell two sessions with the same account apart. It treats a lock as its own only if it recorded taking it. See [Agent identity](#agent-identity).
-- **One unit of work per account on a computer.** Several sessions can use the same account on one computer. (For example, Claude Desktop starts the server once for chat and once for Cowork and Code.) But only one of them can have a unit of work active. The others' `begin_work` is refused with "Another Claude session on this computer is working with this Heretto account". Work that one session paused can be resumed in another. The server cannot detect an account shared between computers.
-- **Local files.** The server keeps its files in `~/.heretto-ccms-mcp` (on Windows, `C:\Users\<you>\.heretto-ccms-mcp`). On macOS and Linux, only you can read them. On Windows, your user profile's permissions protect them. The files are:
+- **Locks and sessions.** The MCP server cannot tell two sessions with the same account apart. It treats a lock as its own only if it recorded taking it. See [Agent identity](#agent-identity).
+- **One unit of work per account on a computer.** Several sessions can use the same account on one computer. (For example, Claude Desktop starts the MCP server once for chat and once for Cowork and Code.) But only one of them can have a unit of work active. The others' `begin_work` is refused with "Another Claude session on this computer is working with this Heretto account". Work that one session paused can be resumed in another. The MCP server cannot detect an account shared between computers.
+- **Local files.** The MCP server keeps its files in `~/.heretto-ccms-mcp` (on Windows, `C:\Users\<you>\.heretto-ccms-mcp`). On macOS and Linux, only you can read them. On Windows, your user profile's permissions protect them. The files are:
   - a journal of open commits and held locks. After a crash, the next start finalizes the commits and then releases the locks. A commit that Heretto reports as missing, or still refuses after three starts, is abandoned and reported.
   - an audit log for each unit of work.
   - the access picker's choice, publishing output and exported reports.
 
 ## What the agent is told
 
-When the agent connects, the server tells it how to work. In summary:
+When the agent connects, the MCP server tells it how to work. In summary:
 
 - Read the style rules first, if there is a style guide, and give rule IDs in review comments.
 - Look for existing content before creating new documents.
@@ -470,4 +472,4 @@ When the agent connects, the server tells it how to work. In summary:
 - If the policy refuses something, do not try again or look for a workaround. Tell the user.
 - Always call `finish_work`, also if you stop early.
 
-The full text is in the server code (`INSTRUCTIONS` in `src/heretto_ccms_mcp/server.py`). Each tool also has its own description.
+The full text is in the MCP server code (`INSTRUCTIONS` in `src/heretto_ccms_mcp/server.py`). Each tool also has its own description.

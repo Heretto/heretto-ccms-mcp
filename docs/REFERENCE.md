@@ -1,6 +1,6 @@
 # Reference
 
-This page lists every setting, the policy file format, the profile format, and every tool. It is for administrators and developers. To choose a setup, read [SETUPS.md](SETUPS.md) first. To understand how the server works, read [HOW-IT-WORKS.md](HOW-IT-WORKS.md).
+This page lists every setting, the policy file format, the profile format, and every tool. It is for administrators and developers. To choose a setup, read [SETUPS.md](SETUPS.md) first. To understand how the MCP server works, read [HOW-IT-WORKS.md](HOW-IT-WORKS.md).
 
 - [Settings](#settings)
   - [Where settings come from](#where-settings-come-from)
@@ -18,23 +18,24 @@ This page lists every setting, the policy file format, the profile format, and e
   - [Operations](#operations)
   - [Locking, work types, metadata and protection](#locking-work-types-metadata-and-protection)
 - [Tools](#tools)
+- [Installing by hand](#installing-by-hand)
 
 ## Settings
 
 ### Where settings come from
 
-The server reads its settings from these places. A setting in an earlier place wins over the same setting in a later place:
+The MCP server reads its settings from these places. A setting in an earlier place wins over the same setting in a later place:
 
 1. **Environment variables.** The Claude Desktop extension turns its form (the connection only) into environment variables.
-2. **A settings file** (an "env file"): the file that the [settings page](#the-settings-page-and-the-claude-desktop-form) writes, or that `HERETTO_ENV_FILE` names. If `HERETTO_ENV_FILE` is not set, the server reads `~/.heretto-ccms-mcp/.env`, if that file exists. The server never reads a `.env` file in the folder where it starts. Thus a file in an agent's workspace cannot change the configuration.
+2. **A settings file** (an "env file"): the file that the [settings page](#the-settings-page-and-the-claude-desktop-form) writes, or that `HERETTO_ENV_FILE` names. If `HERETTO_ENV_FILE` is not set, the MCP server reads `~/.heretto-ccms-mcp/.env`, if that file exists. The MCP server never reads a `.env` file in the folder where it starts. Thus a file in an agent's workspace cannot change the configuration.
 3. **A profile**, if `HERETTO_PROFILE` names one. A profile is a limit: other settings can only make it narrower. See [Profiles](#profiles).
 
-Rules for every setting:
+Rules for every setting. A setting that breaks one of them puts the MCP server in [repair mode](TROUBLESHOOTING.md#heretto-is-not-connected-repair-mode): Claude gets no Heretto tools, only `open_settings`, and tells you what to fix.
 
-- **Unknown names stop the server.** A `HERETTO_*` environment variable or settings-file key that the server does not know stops it at startup. Thus a spelling mistake cannot leave a limit off. This includes a `HERETTO_*` variable that your shell profile exports for a different program. (`HERETTO_TEST_*` variables are for the integration tests. The server ignores them.) Names are not case-sensitive.
-- **Empty values stop the server.** A setting with nothing after `=` stops the server, so that an unset value in a launcher cannot remove a limit. This includes `HERETTO_API_TOKEN`: if the token is in the system keychain, **delete the `HERETTO_API_TOKEN` line**. Do not leave it empty.
+- **Unknown names put the MCP server in [repair mode](TROUBLESHOOTING.md#heretto-is-not-connected-repair-mode).** A `HERETTO_*` environment variable or settings-file key that the MCP server does not know is refused. Thus a spelling mistake cannot leave a limit off. This includes a `HERETTO_*` variable that your shell profile exports for a different program. (`HERETTO_TEST_*` variables are for the integration tests. The MCP server ignores them.) Names are not case-sensitive.
+- **Empty values put the MCP server in repair mode.** A setting with nothing after `=` is refused, so that an unset value in a launcher cannot remove a limit. This includes `HERETTO_API_TOKEN`: if the token is in the system keychain, **delete the `HERETTO_API_TOKEN` line**. Do not leave it empty.
 - **Paths are checked.** Files and folders must exist and must be absolute paths. A path that starts with `~` is accepted.
-- **Changes take effect at the next start.** Restart the MCP client after you change a setting.
+- **When changes take effect.** Settings saved in the settings page opened from a chat apply at once, or, if the session has a unit of work open, when that work finishes or pauses. Settings changed by hand, or saved from `heretto-ccms-mcp configure`, apply when the client starts the MCP server again: restart it.
 
 In the settings file, each line is `NAME=value`, with no spaces around `=` and no quotes. Lines that start with `#` are comments. [`.env.example`](../.env.example) is a commented example.
 
@@ -47,10 +48,11 @@ In the settings file, each line is `NAME=value`, with no spaces around `=` and n
 | Environment variable | Settings page | Default | Effect |
 |---|---|---|---|
 | `HERETTO_ORG` | Organization | Required | Your organization's name: the first part of your Heretto address (`acme` in `acme.heretto.com`) |
-| `HERETTO_ACCOUNT` | Account email | Required | The Heretto account that the agent works as. Use a separate account for the agent |
-| `HERETTO_API_TOKEN` | API token | The system keychain | The account's API token. See [Getting your API token](../README.md#getting-your-api-token). If the variable is not set, the server reads the token from the system keychain |
+| `HERETTO_ACCOUNT` | The agent's account email | Required | The Heretto account that the agent works as. Use a separate account for the agent |
+| `HERETTO_ACCOUNTABLE_USER` | Your Heretto username | Required for writing | The Heretto username of the person who set up the agent. Every commit names them in an `Accountable-User` line, as the person on whose behalf the agent works. It cannot be the agent's own account. A profile cannot set it. With write access and no accountable person, the MCP server starts in repair mode |
+| `HERETTO_API_TOKEN` | API token | The system keychain | The account's API token. See [Getting your API token](../README.md#getting-your-api-token). If the variable is not set, the MCP server reads the token from the system keychain |
 | `HERETTO_BASE_URL` | Heretto address | `https://{HERETTO_ORG}.heretto.com` | The address of your Heretto instance. It must be `https://` with nothing after the host name |
-| `TIMEOUT` | — | `30` | The time limit for each request to Heretto, in seconds. This name has no `HERETTO_` prefix. Thus the server cannot find a spelling mistake in it in your environment (only in the settings file) |
+| `TIMEOUT` | — | `30` | The time limit for each request to Heretto, in seconds. This name has no `HERETTO_` prefix. Thus the MCP server cannot find a spelling mistake in it in your environment (only in the settings file) |
 | `HERETTO_ENV_FILE` | — | `~/.heretto-ccms-mcp/.env`, if it exists | The settings file, by absolute path. Empty means the default file |
 | `HERETTO_PROFILE` | Setup | None | A [profile](#profiles): a built-in name, a file path, or the name of a file in `~/.heretto-ccms-mcp/profiles/`. You cannot use it together with `HERETTO_POLICY_FILE` |
 
@@ -61,24 +63,24 @@ In the settings file, each line is `NAME=value`, with no spaces around `=` and n
 | `HERETTO_ACCESS` | `access` | Set from the places (a place above Read only allows changes) | `read` | The most the agent may do anywhere: `none`, `read` or `write` |
 | `HERETTO_WRITE_PATHS` | `[[scope]]` with `path`, `access = "write"`, and optionally `level` and `create` | Where Claude works (folders) | None | Folders where the agent may change content, each as `place:level` (see [Places and levels](#places-and-levels)). **If you set `HERETTO_ACCESS=write` and no write paths or write branches, the agent can change content anywhere the account can** |
 | `HERETTO_WRITE_BRANCHES` | `[[scope]]` with `branch`, `access = "write"`, and optionally `level` and `create` | Where Claude works (branches) | None | Branches where the agent may change content, each as `place:level` |
-| `HERETTO_OWN_STATUSES` | `own_statuses` (top level) | Own statuses | `draft` | The statuses in which a document that the agent's account owns is its own content: the agent edits it directly, whatever the place's level. A document with no status also counts. See [Your content and other people's](HOW-IT-WORKS.md#your-content-and-other-peoples) |
-| — | `default_level`, `default_create` (top level) | Everywhere else | `edit`, and create only at `edit` | With `default_access = "write"`: the level and create permission where no scope applies |
-| `HERETTO_READ_PATHS`, `HERETTO_READ_BRANCHES` | `[[scope]]` with `access = "read"`, and `default_access = "none"` | Everywhere else: No access | None: the agent can read everything the account can read | If set, the agent can read only these places (and the write paths and branches). With `HERETTO_ACCESS=write`, you must then also set a write path or write branch |
-| `HERETTO_SUGGEST_ONLY` | `suggest_only` (top level) | Suggestions only everywhere | `false` | Suggestions-only mode: the agent can propose changes and comment, but cannot change content directly. See [Suggestions-only mode](HOW-IT-WORKS.md#suggestions-only-mode). You can use this variable together with a policy file or a profile: if either one turns the mode on, it is on |
-| `HERETTO_PROTECT_STATUS` | `[protect]` `status = [...]` | Protected statuses | None | The agent cannot change documents that have one of these status values, for example `approved,published`. Use the stored values |
+| `HERETTO_OWN_STATUSES` | `own_statuses` (top level) | Claude's own documents stay its own while their status is | `draft` | The statuses in which a document that the agent's account owns is its own content: the agent edits it directly, whatever the place's level. A document with no status also counts. See [Your content and other people's](HOW-IT-WORKS.md#your-content-and-other-peoples) |
+| — | `default_level`, `default_create` (top level) | Everything else | `edit`, and create only at `edit` | With `default_access = "write"`: the level and create permission where no scope applies |
+| `HERETTO_READ_PATHS`, `HERETTO_READ_BRANCHES` | `[[scope]]` with `access = "read"`, and `default_access = "none"` | Everything else: No access | None: the agent can read everything the account can read | If set, the agent can read only these places (and the write paths and branches). With `HERETTO_ACCESS=write`, you must then also set a write path or write branch |
+| `HERETTO_SUGGEST_ONLY` | `suggest_only` (top level) | Suggestions only | `false` | Suggestions-only mode: the agent can propose changes and comment, but cannot change content directly. See [Suggestions-only mode](HOW-IT-WORKS.md#suggestions-only-mode). You can use this variable together with a policy file or a profile: if either one turns the mode on, it is on |
+| `HERETTO_PROTECT_STATUS` | `[protect]` `status = [...]` | Never change documents with status | None | The agent cannot change documents that have one of these status values, for example `approved,published`. Use the stored values |
 | `HERETTO_DENY_OPERATIONS` | `[operations]` `deny = [...]` | — | None | [Operations](#operations) that are not allowed anywhere |
 | `HERETTO_WHEN_LOCKED` | `[locking]` `when_locked` | — | `skip` | What a write does when another person holds an exclusive lock: `skip`, `ask` or `wait` |
 | — | `[locking]` `hold`, `when_collaborative`, `wait_timeout` | — | `change`, `skip`, `600` | See [Locking](#locking-work-types-metadata-and-protection) |
 | — | `[metadata.allowed]` | — | `status` can be only `draft` or `in_review` | The metadata values the agent may set |
 | — | `[work_types.<name>]` | — | None | Work types that the agent can choose when it starts work |
-| `HERETTO_POLICY_FILE` | — | — | None | A [policy file](#policy-file), by absolute path. You cannot use it together with the simple policy settings in this table (`HERETTO_ACCESS`, `HERETTO_WRITE_PATHS`, `HERETTO_READ_PATHS`, `HERETTO_DENY_OPERATIONS`, `HERETTO_WHEN_LOCKED`, `HERETTO_PROTECT_STATUS` and the branch settings). If you set both, the server does not start. `HERETTO_SUGGEST_ONLY` is the exception |
+| `HERETTO_POLICY_FILE` | — | — | None | A [policy file](#policy-file), by absolute path. You cannot use it together with the simple policy settings in this table (`HERETTO_ACCESS`, `HERETTO_WRITE_PATHS`, `HERETTO_READ_PATHS`, `HERETTO_DENY_OPERATIONS`, `HERETTO_WHEN_LOCKED`, `HERETTO_PROTECT_STATUS` and the branch settings). If you set both, the MCP server starts in repair mode. `HERETTO_SUGGEST_ONLY` is the exception |
 
 #### Agent, files and tools
 
 | Environment variable | Settings page | Default | Effect |
 |---|---|---|---|
-| `HERETTO_AGENT_ID` | Name recorded on changes | None | A short name for the agent, recorded on every commit. Letters, digits and `. _ @ -`, up to 64 characters. **Writing requires it**: with write access and no agent ID, the server does not start |
-| `HERETTO_STATE_DIR` | — | `~/.heretto-ccms-mcp` | The folder for the server's local files: the journal, the audit logs, the access picker's choice, publishing output and exported reports |
+| `HERETTO_AGENT_ID` | Name recorded on changes | None | A short name for the agent, recorded on every commit. Letters, digits and `. _ @ -`, up to 64 characters. **Writing requires it**: with write access and no agent ID, the MCP server starts in repair mode |
+| `HERETTO_STATE_DIR` | — | `~/.heretto-ccms-mcp` | The folder for the MCP server's local files: the journal, the audit logs, the access picker's choice, publishing output and exported reports |
 | `HERETTO_UPLOAD_DIRS` | Images folder | None: no uploads | Folders that `upload_file` and `replace_file` may read from, separated by commas. Without this setting, the upload tools are not available. See [Files](HOW-IT-WORKS.md#files-images-and-uploads) |
 | `HERETTO_STYLE_GUIDE` | Style guide | None | A Markdown style guide for `get_style_rules`. See [Style guide](HOW-IT-WORKS.md#style-guide) |
 | `HERETTO_PUBLISH_SCENARIOS` | Beta features: publishing scenarios | None: no publishing | Publishing scenario IDs that the agent may run, separated by commas. The publishing tools are also [beta tools](#beta-tools). See [Publishing](HOW-IT-WORKS.md#publishing) |
@@ -119,11 +121,11 @@ The access picker can lower the level and turn off creating during a chat, at an
 
 | Field | What it sets |
 |---|---|
-| Organization, Heretto address, Account email, API token | `HERETTO_ORG`, `HERETTO_BASE_URL`, `HERETTO_ACCOUNT`, `HERETTO_API_TOKEN`. Claude Desktop keeps the token in secure storage, not in a file |
+| Organization, Heretto address, Agent account, API token, Your Heretto username | `HERETTO_ORG`, `HERETTO_BASE_URL`, `HERETTO_ACCOUNT`, `HERETTO_API_TOKEN`, `HERETTO_ACCOUNTABLE_USER`. Claude Desktop keeps the token in secure storage, not in a file |
 
 The extension also reads the settings file, `~/.heretto-ccms-mcp/.env`. The form's connection fields win over the same settings in the file. Until the settings file allows changes, Claude only reads.
 
-> **Why so few fields?** A Claude Desktop extension form can have only text, number, on/off, folder and file fields. It cannot list your branches, search your folders or offer a list of choices. These are limits of Claude Desktop, not of this server. So the form only connects, and the settings page does the rest.
+> **Why so few fields?** A Claude Desktop extension form can have only text, number, on/off, folder and file fields. It cannot list your branches, search your folders or offer a list of choices. These are limits of Claude Desktop, not of the MCP server. So the form only connects, and the settings page does the rest.
 
 An extension that an administrator built for a team (see [DEPLOYING.md](DEPLOYING.md)) has its profile built in. Its form also asks for the folders or the branch that the profile needs, if any.
 
@@ -136,7 +138,7 @@ An extension that an administrator built for a team (see [DEPLOYING.md](DEPLOYIN
 | `suggest_change`, `add_draft_comment`, `resolve_draft_comment`, `resolve_suggestion` | Propose a small text change; add and resolve DITA draft comments; accept or reject a suggestion | While one of these is off, the matching `edit_document` operation is off too (`comment`, `resolve_comment`, `resolve_suggestion`). `edit_document` with `track_changes` works in all cases |
 | `add_comment`, `reply_to_comment`, `set_comment_status`, `card_suggestions` | Review panel comments: add, reply, resolve, reopen and archive; give older suggestions their cards | `list_comments` is always on |
 | `suspend_work` | Pause work | `list_work` and `resume_work` are also on |
-| `analyze_impact` | Impact analysis | It only reads, so it is on also when the server is read-only |
+| `analyze_impact` | Impact analysis | It only reads, so it is on also when the MCP server is read-only |
 
 <a id="beta-tools"></a>**These 6 tools are in beta.** They are off until you turn them on with `HERETTO_ENABLE_TOOLS`. They act outside the document (publishing, translation jobs), or are experimental. This is the complete list. Other pages link here.
 
@@ -157,8 +159,8 @@ HERETTO_ENABLE_TOOLS=add_topic_comment,list_publishing_scenarios,publish,get_pub
 - `HERETTO_ENABLE_TOOLS` turns on beta tools. `HERETTO_DISABLE_TOOLS` turns off any tool, for example `edit_document` or `publish`. Separate names with commas.
 - A tool that is off is not listed. A call to it is refused, with the same answer for all arguments.
 - If a tool is named in both settings, it stays off.
-- The switches cannot give the agent more than the [safety policy](#safety-policy) allows. For example, `analyze_impact` on a read-only server only reads. Turning on a write tool does not turn on writing.
-- An unknown tool name, or a switch that is set but empty, stops the server. The error lists the valid names.
+- The switches cannot give the agent more than the [safety policy](#safety-policy) allows. For example, `analyze_impact` with read-only settings only reads. Turning on a write tool does not turn on writing.
+- An unknown tool name, or a switch that is set but empty, puts the MCP server in repair mode. The error lists the valid names.
 - **Turning off `add_comment`** with `HERETTO_DISABLE_TOOLS` also stops suggestions from getting Review panel cards.
 - To turn off a group of tools that do the same thing, deny the [operation](#operations) with `HERETTO_DENY_OPERATIONS` instead.
 
@@ -172,7 +174,7 @@ A profile is one TOML file that defines a whole setup. You choose a profile with
 
 - **A built-in name:** `researcher`, `reviewer`, `sandbox`, `branch` or `maintainer`. These are the [five setups](SETUPS.md). Copies are in [`examples/profiles/`](../examples/profiles/), to use as a start for your own.
 - **A file,** by absolute path (or a path that starts with `~`), for example `/Users/you/profiles/acme-reviewers.toml`.
-- **A name,** for example `acme-reviewers`: lowercase letters, digits, `-` and `_`. The server then reads `profiles/acme-reviewers.toml` in the state folder (by default `~/.heretto-ccms-mcp/profiles/acme-reviewers.toml`).
+- **A name,** for example `acme-reviewers`: lowercase letters, digits, `-` and `_`. The MCP server then reads `profiles/acme-reviewers.toml` in the state folder (by default `~/.heretto-ccms-mcp/profiles/acme-reviewers.toml`).
 
 Without a profile, the settings alone decide. With no settings, that is the Researcher setup: read-only.
 
@@ -186,7 +188,6 @@ needs = ["write_paths"]
 [settings]
 access = "write"
 suggest_only = true
-enable_tools = ["suggest_change", "add_comment", "reply_to_comment", "set_comment_status"]
 ```
 
 A profile with a `[policy]` table instead of policy settings:
@@ -194,9 +195,6 @@ A profile with a `[policy]` table instead of policy settings:
 ```toml
 name = "Acme maintenance"
 description = "Changes in the docs repository of the dev branch; approved and published documents protected."
-
-[settings]
-enable_tools = ["analyze_impact", "suspend_work"]
 
 [policy]
 access = "write"
@@ -214,32 +212,32 @@ status = ["approved", "published"]
 |---|---|---|
 | `name` | Yes | The profile's name, as people see it. A built-in profile's file name (such as `reviewer`) is what you select; its `name` (such as `Reviewer`) is what is shown |
 | `description` | No | Who the profile is for and what it allows. A team extension shows it |
-| `needs` | No | Settings that each person must give, for example `["write_paths"]` or `["write_branches"]`. Without them, the server does not start |
+| `needs` | No | Settings that each person must give, for example `["write_paths"]` or `["write_branches"]`. Without them, the MCP server starts in repair mode |
 | `[settings]` | No | Server settings, in lowercase and without `HERETTO_` (see below) |
 | `[policy]` | No | A policy in the [policy file](#policy-file) format (without `version`), for rules that the simple settings cannot express. You cannot use it together with the policy settings in `[settings]` (`access`, `write_paths` and the others) |
 
 `[settings]` can have: `org`, `base_url`, `timeout`, `access`, `read_paths`, `read_branches`, `write_paths`, `write_branches`, `deny_operations`, `when_locked`, `protect_status`, `suggest_only`, `agent_id`, `state_dir`, `upload_dirs`, `style_guide`, `publish_scenarios`, `enable_tools` and `disable_tools`. A list can be a TOML list (`["a", "b"]`) or text with commas (`"a,b"`). `suggest_only` is `true` or `false`.
 
-A profile cannot have `account`, `api_token` (these belong to each person), `policy_file` (use `[policy]`), `profile` or `env_file`. Unknown keys stop the server.
+A profile cannot have `account`, `api_token` (these belong to each person), `policy_file` (use `[policy]`), `profile` or `env_file`. Unknown keys put the MCP server in repair mode.
 
 ### How a profile combines with other settings
 
-The profile is a limit. Your other settings (environment variables, the settings file, the settings page) can make it narrower. They cannot make it wider. A setting that would make it wider stops the server, with a message such as `Profile 'Reviewer': HERETTO_SUGGEST_ONLY=false would turn off suggestions-only mode; your settings can only narrow a profile, never widen it`.
+The profile is a limit. Your other settings (environment variables, the settings file, the settings page) can make it narrower. They cannot make it wider. A setting that would make it wider puts the MCP server in repair mode, with a message such as `Profile 'Reviewer': HERETTO_SUGGEST_ONLY=false would turn off suggestions-only mode; your settings can only narrow a profile, never widen it`.
 
 ![Nested boxes: the Heretto permissions of the agent's account contain the profile, which contains the settings (the settings page or file), which contain the access picker. Each layer can only narrow the one outside it, and Heretto's own rules apply inside every layer.](images/setup-limits.svg)
 
 | Your setting | With a profile |
 |---|---|
 | `HERETTO_ACCESS` | Can lower the profile's access (for example `read`), not raise it |
-| `HERETTO_WRITE_PATHS`, `HERETTO_WRITE_BRANCHES`, `HERETTO_READ_PATHS`, `HERETTO_READ_BRANCHES`, `HERETTO_DENY_OPERATIONS` | Narrow where the agent may read or change content. A place's level and creating can only be lower than the profile's there. A place outside the profile's access stops the server |
+| `HERETTO_WRITE_PATHS`, `HERETTO_WRITE_BRANCHES`, `HERETTO_READ_PATHS`, `HERETTO_READ_BRANCHES`, `HERETTO_DENY_OPERATIONS` | Narrow where the agent may read or change content. A place's level and creating can only be lower than the profile's there. A place outside the profile's access puts the MCP server in repair mode |
 | `HERETTO_OWN_STATUSES` | Can name only statuses that the profile counts as own (fewer is stricter) |
-| `HERETTO_SUGGEST_ONLY` | `true` turns the mode on. `false` stops the server if the profile turns the mode on |
+| `HERETTO_SUGGEST_ONLY` | `true` turns the mode on. `false` puts the MCP server in repair mode if the profile turns the mode on |
 | `HERETTO_PROTECT_STATUS` | Adds protected statuses to the profile's |
-| `HERETTO_ENABLE_TOOLS` | Can name only beta tools that the profile turns on. If the profile turns on no beta tools, any value stops the server |
+| `HERETTO_ENABLE_TOOLS` | Can name only beta tools that the profile turns on. If the profile turns on no beta tools, any value puts the MCP server in repair mode |
 | `HERETTO_DISABLE_TOOLS` | Adds to the profile's list |
 | `HERETTO_PUBLISH_SCENARIOS` | If the profile lists scenarios, you can only name some of them. If it does not, you give the list |
 | `HERETTO_UPLOAD_DIRS` | If the profile sets upload folders, yours must be inside them |
-| `HERETTO_POLICY_FILE` | Not allowed with a profile: the server does not start. Use the profile's `[policy]` table |
+| `HERETTO_POLICY_FILE` | Not allowed with a profile: the MCP server starts in repair mode. Use the profile's `[policy]` table |
 | Other settings (`HERETTO_BASE_URL`, `HERETTO_AGENT_ID`, `HERETTO_STATE_DIR`, `HERETTO_STYLE_GUIDE`, `HERETTO_WHEN_LOCKED`, `TIMEOUT`) | These are not permissions. The profile's value is a default, and your setting replaces it |
 
 In the settings page, a profile shows as the selected setup, and the page offers only what narrows it. In an extension that an administrator built with a profile, the profile is always selected. See [DEPLOYING.md](DEPLOYING.md).
@@ -248,7 +246,7 @@ The `connection` in the results of `begin_work` and `current_work` names the pro
 
 ## Safety policy
 
-The safety policy says what the agent may read and change. The server checks it before every request to Heretto. A refused call returns an error that names the rule, such as `Policy does not allow '<operation>' on <path>`. Nothing changes in Heretto. (Before it decides on a write, the server can read where the target is.)
+The safety policy says what the agent may read and change. The MCP server checks it before every request to Heretto. A refused call returns an error that names the rule, such as `Policy does not allow '<operation>' on <path>`. Nothing changes in Heretto. (Before it decides on a write, the MCP server can read where the target is.)
 
 You set the policy in one of two ways:
 
@@ -257,7 +255,7 @@ You set the policy in one of two ways:
 
 You cannot use both (`HERETTO_SUGGEST_ONLY` is the exception). A [profile](#profiles) can contain either one, in its `[settings]` or its `[policy]` table.
 
-The server logs its decisions about write requests to stderr, for example `policy DENY add_lock main/docs/documents/a.dita`. It does not log read decisions there.
+The MCP server logs its decisions about write requests to stderr, for example `policy DENY add_lock main/docs/documents/a.dita`. It does not log read decisions there.
 
 ### Paths
 
@@ -265,7 +263,7 @@ A scope is a repository path in the form `{branch}/{repository}/documents/...`, 
 
 Paths match whole names, and capital letters are important. `docs/sandbox` includes `docs/sandbox/a.dita`. It does not include `docs/sandbox-old`.
 
-A branch or repository name that does not exist stops the server at startup. The server does not find a path below the repository that does not exist: that path matches nothing. Thus check each path before you use it.
+A branch or repository name that does not exist puts the MCP server in repair mode. The MCP server does not find a path below the repository that does not exist: that path matches nothing. Thus check each path before you use it.
 
 ### Finding paths and IDs
 
@@ -280,7 +278,7 @@ Heretto does not show a folder's repository path or UUID in an obvious place. As
 | Setting | Effect |
 |---|---|
 | `HERETTO_ACCESS` | `read` (default), `write` or `none` |
-| `HERETTO_WRITE_PATHS`, `HERETTO_WRITE_BRANCHES` | The agent may change content only here. If you set both, both must match: the agent may change content only in those folders, and each folder must be on one of those branches (a folder on another branch stops the server). **If you set neither with `HERETTO_ACCESS=write`, the agent may change content anywhere the account can** |
+| `HERETTO_WRITE_PATHS`, `HERETTO_WRITE_BRANCHES` | The agent may change content only here. If you set both, both must match: the agent may change content only in those folders, and each folder must be on one of those branches (a folder on another branch puts the MCP server in repair mode). **If you set neither with `HERETTO_ACCESS=write`, the agent may change content anywhere the account can** |
 | `HERETTO_READ_PATHS`, `HERETTO_READ_BRANCHES` | If set, the agent may read only these places and the write places. With `HERETTO_ACCESS=write`, you must also set a write path or branch |
 | `HERETTO_SUGGEST_ONLY` | `true`: [suggestions-only mode](HOW-IT-WORKS.md#suggestions-only-mode) |
 | `HERETTO_DENY_OPERATIONS` | [Operations](#operations) that are not allowed anywhere |
@@ -325,9 +323,9 @@ access = "read"
 operations.deny = ["get_document_bundle"]
 ```
 
-Unknown keys stop the server. Thus a spelling mistake cannot make access wider.
+Unknown keys put the MCP server in repair mode. Thus a spelling mistake cannot make access wider.
 
-**How the server decides a request:**
+**How the MCP server decides a request:**
 
 1. The global `[operations]` lists apply first.
 2. For the target's path, the most specific (longest) matching scope gives the access level. A path that no scope matches gets `default_access`.
@@ -338,13 +336,13 @@ Unknown keys stop the server. Thus a spelling mistake cannot make access wider.
 **When reads are limited** (`default_access` or a scope below `read`):
 
 - Folder lists, dependencies, inbound links and branch lists leave out everything outside the readable places.
-- Search runs only in readable folders. The server removes hits outside them, and it removes totals and facets, because they could show hidden content.
+- Search runs only in readable folders. The MCP server removes hits outside them, and it removes totals and facets, because they could show hidden content.
 - A bundle is refused if one of its dependencies is outside the readable places.
 - Reports and publishing output have more limits. See [SECURITY.md](SECURITY.md).
 
 ### Operations
 
-The policy works on **operations**, not tool names. `HERETTO_DENY_OPERATIONS`, `[operations]` and `operations.deny` take these names. An unknown name stops the server. The error lists the valid names.
+The policy works on **operations**, not tool names. `HERETTO_DENY_OPERATIONS`, `[operations]` and `operations.deny` take these names. An unknown name puts the MCP server in repair mode. The error lists the valid names.
 
 | Operation | Tools it covers |
 |---|---|
@@ -361,20 +359,20 @@ The policy works on **operations**, not tool names. `HERETTO_DENY_OPERATIONS`, `
 | `get_comments` | `list_comments` (which also reads the content, and thus needs `get_document_content`), and the checks before `reply_to_comment` and `set_comment_status` |
 | `add_comment` | `add_comment` (its anchor also needs `update_document_content`); the Review panel card of each new suggestion (without this operation, suggestions have no card, and the result has a `cards_note`); updates to the text of the agent's own cards; `card_suggestions`; `add_topic_comment`; and `reply_to_comment` when it gives the agent's own suggestion its card |
 | `add_comment_reply`, `set_comment_status` | `reply_to_comment`, `set_comment_status`. `set_comment_status` also covers closing a suggestion's card when `resolve_suggestion` resolves it, and archiving the agent's own card when an edit removes its suggestion |
-| `delete_comment` | No tool. The server uses it to withdraw a comment whose anchor it could not write |
+| `delete_comment` | No tool. The MCP server uses it to withdraw a comment whose anchor it could not write |
 | `get_quality_report` | `get_quality_report`, `export_quality_report`, `get_content_overview`, `get_insights_report` |
 | `add_lock`, `remove_lock` | `checkout_document`, `release_document`, and every write to an existing document |
 | `open_commit` | `begin_work`, `current_work`, `finish_work`, `suspend_work`, `list_work`, `resume_work`, `begin_change`, `commit_change`, and every write |
 | `finalize_commit` | Every write |
 | `list_publishing_scenarios`, `publish`, `get_publish_job`, `download_publish_output` | The tool with the same name |
 | `list_locales`, `get_localization_status`, `list_localization_jobs`, `create_localization_job` | The tool with the same name |
-| `get_configuration` | `list_templates`. (The server always reads statuses and templates for its own rules.) |
+| `get_configuration` | `list_templates`. (The MCP server always reads statuses and templates for its own rules.) |
 | `get_template` | `get_template`, and `create_document` from a template. It reads only the files that Heretto lists as templates, in any folder |
 | `get_published_document` | No tool yet |
 
 Thus, if you deny `update_document_content`, you turn off `edit_document` and all the review tools.
 
-**Writes need these operations:** `get_document`, `get_lock`, `add_lock`, `remove_lock`, `open_commit` and `finalize_commit`. On a server that writes, do not deny them, and include them in an `allow` list. To turn off one tool, use [`HERETTO_DISABLE_TOOLS`](#turning-tools-on-and-off) instead.
+**Writes need these operations:** `get_document`, `get_lock`, `add_lock`, `remove_lock`, `open_commit` and `finalize_commit`. On an MCP server that writes, do not deny them, and include them in an `allow` list. To turn off one tool, use [`HERETTO_DISABLE_TOOLS`](#turning-tools-on-and-off) instead.
 
 **Suggestions-only mode cannot be made with operations.** Direct and tracked edits both use `update_document_content`. Use `HERETTO_SUGGEST_ONLY`.
 
@@ -386,20 +384,20 @@ These sections go in a policy file (or a profile's `[policy]` table). The simple
 |---|---|---|
 | `[locking]` | `hold = "change"`, `when_locked = "skip"`, `when_collaborative = "skip"`, `wait_timeout = 600` | `hold`: release each lock after its change (`"change"`), or at `finish_work` (`"work"`). `when_locked` (another person's exclusive lock) and `when_collaborative` (the document is open in Heretto's editor): `"skip"` (record it and continue), `"ask"` (the agent asks its user) or `"wait"` (up to `wait_timeout` seconds) |
 | `[work_types.<name>]` | None | Work types that the agent can choose in `begin_work` (`kind`). Each has a `description` and can change the `locking` values. Only the listed types exist. The agent sees each type and its description, so say when to use it |
-| `[metadata.allowed]` | `status = ["draft", "in_review"]` | The **stored** values the agent may set, for each field. The server refuses other values and lists the allowed ones. A field that you list replaces the default for that field. `["*"]` allows all values. Fields that are not listed have no limit |
+| `[metadata.allowed]` | `status = ["draft", "in_review"]` | The **stored** values the agent may set, for each field. The MCP server refuses other values and lists the allowed ones. A field that you list replaces the default for that field. `["*"]` allows all values. Fields that are not listed have no limit |
 | `[protect]` | None | The agent cannot change documents whose metadata has one of these values, for example `status = ["approved", "published"]` |
 
 About these rules:
 
 - **Stored values.** Status values are the values stored on the document. They can be different from the labels that people see in Heretto. Each organization has its own values. `begin_work` lists the organization's statuses with their stored names. It also warns about an allowed status that Heretto does not have.
 - **Matching.** Field names do not need the same capital letters. Status values are matched as Heretto matches them. `[protect]` values are matched without capital letters and without spaces at the start or end.
-- **Protection is strict.** When protection is set and Heretto gives no metadata for a document, the agent does not change the document. The server checks protection before it takes the lock and again after.
-- **No lock breaking.** The agent cannot break another person's lock through this server.
+- **Protection is strict.** When protection is set and Heretto gives no metadata for a document, the agent does not change the document. The MCP server checks protection before it takes the lock and again after.
+- **No lock breaking.** The agent cannot break another person's lock through the MCP server.
 - **The default keeps approval with people.** By default the agent can set `status` only to `draft` or `in_review`. Thus it cannot approve or publish its own work.
 
 ## Tools
 
-The server has 62 tools. The agent sees only the ones that its settings allow. For the list of all tools, what each does, and which are on by default, see [Tools in the README](../README.md#tools). This section gives each tool's arguments and results.
+The MCP server has 62 tools. The agent sees only the ones that its settings allow. For the list of all tools, what each does, and which are on by default, see [Tools in the README](../README.md#tools). This section gives each tool's arguments and results.
 
 - **Read-only (the default):** the reading, link, report, localization and review-reading tools, `open_settings` and `choose_access`.
 - **With changes on:** also the unit-of-work tools and the write tools.
@@ -526,7 +524,7 @@ Returns: Document content: text, an image (PNG, JPEG, GIF, WebP), or base64 for 
 ```
 
 #### read_document
-Read an XML document, or one element, as XML in which every element shows its handle (`mcp:h="e12"`). Handles name elements in `edit_document`, whether or not they have a DITA `@id`; they are assigned by this server and never written into the stored content. Class attributes Heretto adds are left out. A large document comes back as an outline; read a collapsed part by its handle, or use `find_in_document`.
+Read an XML document, or one element, as XML in which every element shows its handle (`mcp:h="e12"`). Handles name elements in `edit_document`, whether or not they have a DITA `@id`; they are assigned by the MCP server and never written into the stored content. Class attributes Heretto adds are left out. A large document comes back as an outline; read a collapsed part by its handle, or use `find_in_document`.
 ```
 Arguments:
 - document_id: UUID of the document
@@ -627,7 +625,7 @@ Returns: {"status", "document_id", "commit_id", "revision_recorded", "validation
   template: the template given, if any
 ```
 
-With `template`, the template's content is used with the placeholders the server can fill filled in, and `template_values` (keyed by the exact tag, such as `"[CURRENT_USER_FIRSTNAME]"`) fills the rest (see [Templates](HOW-IT-WORKS.md#templates)); a placeholder left unfilled, or a value for one the template doesn't leave open, is refused. The content then goes through every check below.
+With `template`, the template's content is used with the placeholders the MCP server can fill filled in, and `template_values` (keyed by the exact tag, such as `"[CURRENT_USER_FIRSTNAME]"`) fills the rest (see [Templates](HOW-IT-WORKS.md#templates)); a placeholder left unfilled, or a value for one the template doesn't leave open, is refused. The content then goes through every check below.
 
 A `.dita` or `.ditamap` document needs a DOCTYPE with a public ID: Heretto uses it to know the document type, and without one it neither validates the file nor includes it when publishing. Content without one is refused, with the DOCTYPE to use for standard DITA types. Replacing a document's content (`update_document_content`) is refused if the new content drops the DOCTYPE the document has. If Heretto doesn't validate a DITA file after a write, the result's `validation.error` says so and it's listed in the work's `validation_issues`.
 
@@ -763,10 +761,10 @@ Returns: {"document_id", "comments": [thread, ...]}, comments first, then sugges
                replies. A card whose suggestion is no longer in the content
                (accepted or rejected) has in_content false.
 ```
-In Heretto a suggestion's Review panel card is a record in the same store as comments, with the suggestion's id, and people comment on a suggestion by replying to its card. Heretto's editor makes the card when it makes the suggestion, and so does this server (see [Review panel cards for suggestions](#review-panel-cards-for-suggestions)); older agent suggestions without one get it from `card_suggestions`, or by replying (see below).
+In Heretto a suggestion's Review panel card is a record in the same store as comments, with the suggestion's id, and people comment on a suggestion by replying to its card. Heretto's editor makes the card when it makes the suggestion, and so does the MCP server (see [Review panel cards for suggestions](#review-panel-cards-for-suggestions)); older agent suggestions without one get it from `card_suggestions`, or by replying (see below).
 
 #### Review panel cards for suggestions
-Reviewers find suggestions in Heretto's Review panel, which lists their cards. Heretto's editor doesn't make cards for suggestions written over the API, even when someone opens the document, so the server makes them itself, as the editor would: every suggestion the agent writes (`suggest_change`, `edit_document` with `track_changes`, or any other edit that adds or changes the agent's tracked changes) gets one card per suggestion id, of type `tracked_change`, by the agent's account, labelled as the editor labels it (`Add:`, `Delete:`, `Change Placeholder` for moves, `Split <element>`, `Add Attribute`, `Remove Attribute:`, `Change Attribute:`) with the editor's excerpt (the changed text, with elements shown as tags, e.g. `<p>Then wait for <b>READY</b>.</p>`; for an attribute, `[att-name='x',prev-value='y']`). A replacement gets one card, for its insertion.
+Reviewers find suggestions in Heretto's Review panel, which lists their cards. Heretto's editor doesn't make cards for suggestions written over the API, even when someone opens the document, so the MCP server makes them itself, as the editor would: every suggestion the agent writes (`suggest_change`, `edit_document` with `track_changes`, or any other edit that adds or changes the agent's tracked changes) gets one card per suggestion id, of type `tracked_change`, by the agent's account, labelled as the editor labels it (`Add:`, `Delete:`, `Change Placeholder` for moves, `Split <element>`, `Add Attribute`, `Remove Attribute:`, `Change Attribute:`) with the editor's excerpt (the changed text, with elements shown as tags, e.g. `<p>Then wait for <b>READY</b>.</p>`; for an attribute, `[att-name='x',prev-value='y']`). A replacement gets one card, for its insertion.
 
 Heretto picks a card's id, so the cards are made first, while the document is locked, and the content is written once with the cards' ids as the suggestions' ids: the id in the result is final. If the write doesn't happen (the document is locked, or the write fails), the cards are withdrawn. An edit that joins one of the agent's own suggestions without a card gives it one (`previous_suggestion_id` says its old id); one that joins a suggestion with a card keeps that card.
 
@@ -987,7 +985,7 @@ Returns: JSON with "releases" and "releaseByFiles"
 ### Search
 
 #### search
-Search one branch, repository or folder. Keywords are plain words: every keyword must appear in a result, and each matches as a prefix (`config` finds "configuration"). Heretto doesn't support `OR`, `NOT`, `-exclusions`, `field:value` or phrases. They would silently change the meaning (`-beta` *requires* "beta"), so the server refuses them with an explanation.
+Search one branch, repository or folder. Keywords are plain words: every keyword must appear in a result, and each matches as a prefix (`config` finds "configuration"). Heretto doesn't support `OR`, `NOT`, `-exclusions`, `field:value` or phrases. They would silently change the meaning (`-beta` *requires* "beta"), so the MCP server refuses them with an explanation.
 ```
 Arguments:
 - query: Plain keywords, all required; "" lists everything matching the filters
@@ -1146,7 +1144,7 @@ Used only by the access picker page. Clients that show MCP Apps hide them from t
 ### Settings
 
 #### open_settings
-Opens the [settings page](HOW-IT-WORKS.md#the-settings-page). In clients that show MCP Apps, such as Claude Desktop, it shows a panel with an **Open settings** button. In other clients, it returns the exact command to run in a terminal: `heretto-ccms-mcp configure` with its full path, and `--env-file` when the server reads a named settings file. The page's address never goes to the agent. It is on whatever the settings allow, and it is the only tool while the settings can't be used (repair mode).
+Opens the [settings page](HOW-IT-WORKS.md#the-settings-page). In clients that show MCP Apps, such as Claude Desktop, it shows a panel with an **Open settings** button. In other clients, it returns the exact command to run in a terminal: `heretto-ccms-mcp configure` with its full path, and `--env-file` when the MCP server reads a named settings file. The page's address never goes to the agent. It is on whatever the settings allow, and it is the only tool while the settings can't be used (repair mode).
 ```
 Arguments: none
 Returns: {"problem"}: what is wrong with the settings, or null
@@ -1154,3 +1152,108 @@ Returns: {"problem"}: what is wrong with the settings, or null
 
 #### settings_open
 Used only by the settings panel: it starts the page and opens it in the browser. Clients that show MCP Apps hide it from the model, and other clients don't get it. It follows `open_settings`'s switch.
+
+## Installing by hand
+
+The settings page sets up the connection and connects Claude Code for you (see the [README](../README.md#install-in-claude-code)). To do it by hand instead, for example on Linux without a desktop, or for another MCP client:
+
+**No Python 3.11, and you do not want to upgrade?** Install [uv](https://docs.astral.sh/uv/getting-started/installation/). It downloads its own Python for this one folder, and leaves your system Python alone. Then, in step 1, replace the `venv` line with `uv venv --python 3.12 --seed .venv`. The other steps stay the same.
+
+**1. Install the MCP server** into its own folder.
+
+macOS and Linux:
+
+```bash
+cd ~
+git clone https://github.com/Heretto/heretto-ccms-mcp.git
+cd heretto-ccms-mcp
+python3 -m venv .venv
+.venv/bin/pip install .
+```
+
+Windows (PowerShell). Use a Python version that `py --list` shows, for example `py -3.13`:
+
+```powershell
+cd ~
+git clone https://github.com/Heretto/heretto-ccms-mcp.git
+cd heretto-ccms-mcp
+py -3.12 -m venv .venv
+.venv\Scripts\pip install .
+```
+
+Without `git`, download the repository as a ZIP file from GitHub (**Code**, then **Download ZIP**). Unzip it in your home folder, and rename the folder to `heretto-ccms-mcp`.
+
+The MCP server is now at `~/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp` (Windows: `C:\Users\<you>\heretto-ccms-mcp\.venv\Scripts\heretto-ccms-mcp.exe`).
+
+**2. Create the settings file** `~/.heretto-ccms-mcp/.env`:
+
+macOS and Linux:
+
+```bash
+mkdir -p ~/.heretto-ccms-mcp
+touch ~/.heretto-ccms-mcp/.env
+chmod 600 ~/.heretto-ccms-mcp/.env
+open -e ~/.heretto-ccms-mcp/.env     # macOS: opens it in TextEdit
+```
+
+Windows (PowerShell). Notepad asks if it must create the file: choose **Yes**. Save it as `.env`, not `.env.txt`:
+
+```powershell
+mkdir $HOME\.heretto-ccms-mcp
+notepad $HOME\.heretto-ccms-mcp\.env
+```
+
+Put these lines in it, with your values:
+
+```env
+HERETTO_ORG=acme
+HERETTO_ACCOUNT=agent-account@example.com
+HERETTO_ACCOUNTABLE_USER=you@example.com
+```
+
+Each line is `NAME=value`, with no spaces around `=` and no quotes. If your Heretto address is not `https://<organization>.heretto.com`, add `HERETTO_BASE_URL=https://docs.example.com` with your address.
+
+**3. Store the token in the system keychain.** The command asks for the token. Paste it and press Enter. (Nothing shows when you paste. This is correct.)
+
+| macOS and Linux | Windows |
+|---|---|
+| `~/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp store-token` | `~\heretto-ccms-mcp\.venv\Scripts\heretto-ccms-mcp.exe store-token` |
+
+The token goes in the macOS Keychain, the Windows Credential Manager, or the Linux desktop keyring. On macOS, if you later see "heretto-ccms-mcp wants to use your confidential information stored in your keychain", choose **Always Allow**. To remove the token, run the same command with `forget-token`.
+
+On Linux without a desktop (SSH, containers, WSL) there is usually no keyring. Then add a line `HERETTO_API_TOKEN=` with the token to the settings file instead. Do not leave that line empty: an empty value puts the MCP server in [repair mode](TROUBLESHOOTING.md#heretto-is-not-connected-repair-mode).
+
+**4. Connect Claude Code.** Run this once, with your own paths:
+
+```bash
+claude mcp add --scope user heretto-ccms \
+  -e HERETTO_ENV_FILE=/Users/<you>/.heretto-ccms-mcp/.env \
+  -- /Users/<you>/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp
+```
+
+On Windows, write it on one line, with `C:\Users\<you>\...` paths and `heretto-ccms-mcp.exe`.
+
+`--scope user` makes the MCP server available in every folder. Start Claude Code and run `/mcp`: `heretto-ccms` must show as connected. `claude mcp add` cannot change an MCP server that you already added. To change it, first run `claude mcp remove heretto-ccms --scope user`, then add it again.
+
+### Claude Desktop without the extension
+
+Install the MCP server as in steps 1 to 3 above. Then open **Settings**, **Developer**, **Edit Config**, and add the MCP server under `mcpServers` in `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "heretto-ccms": {
+      "command": "/Users/<you>/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp",
+      "env": {
+        "HERETTO_ENV_FILE": "/Users/<you>/.heretto-ccms-mcp/.env"
+      }
+    }
+  }
+}
+```
+
+On Windows, write each `\` twice, for example `"C:\\Users\\<you>\\heretto-ccms-mcp\\.venv\\Scripts\\heretto-ccms-mcp.exe"`. If the file already has an `mcpServers` section, add the `"heretto-ccms"` entry inside it, with a comma before it. Then quit Claude Desktop completely (macOS: Cmd+Q; Windows: quit from the system tray) and open it again. Closing the window is not sufficient.
+
+### Other MCP clients
+
+Run the command `heretto-ccms-mcp` by its full path, over stdio, with `HERETTO_ENV_FILE` set to the settings file.

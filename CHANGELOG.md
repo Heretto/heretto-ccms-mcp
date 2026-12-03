@@ -23,6 +23,13 @@ and recorded.
 - The API token can be kept in the system keychain (macOS Keychain, Windows
   Credential Manager, Linux Secret Service) instead of a settings file.
 
+### Identity and accountability
+- **The agent has its own account; you are accountable for it.** The person
+  who sets up the agent enters their own Heretto username
+  (`HERETTO_ACCOUNTABLE_USER`, required for writing). Every commit names the
+  agent (`Agent`), its account (`Agent-Account`) and that person
+  (`Accountable-User`). Never one account for several agents or people.
+
 ### Your content and other people's
 - **Levels per place.** Each branch or folder where Claude may change content
   has a level for other people's content (view, comment, suggest or edit,
@@ -97,16 +104,23 @@ and recorded.
   can't be dropped, malformed XML and missing DOCTYPEs are refused, and every
   write is read back (validation and broken links).
 - The agent's connection (account, settings, where it may write) is shown at
-  the start of work and in every refusal. After a refused sign-in, no further
-  request is sent, so a stale token can't lock the account.
-- In the Claude Desktop extension, "Allow changes" off is read-only, whatever
-  the settings file says.
-- Settings with an empty value (including `HERETTO_API_TOKEN`) stop the
-  server, so an empty token is never sent.
+  the start of work and in every refusal. After a refused sign-in, no process
+  sends that token again for 40 minutes, so a stale token can't lock the
+  account.
+- **Repair mode:** settings the MCP server can't use (unknown names, empty
+  values, a profile widened, a wrong token, an older Heretto) don't stop it.
+  Claude gets only `open_settings` and says what to fix, so Claude Desktop
+  users can fix their settings without a terminal.
+- Settings with an empty value (including `HERETTO_API_TOKEN`) are refused,
+  so an empty token is never sent.
 - See [docs/SECURITY.md](docs/SECURITY.md) for the threat model and the known
   limits.
 
 ### Documentation
+- [docs/GOVERNANCE.md](docs/GOVERNANCE.md): the principle behind the MCP
+  server (autonomy is set by how much of the agent's work you can govern),
+  what is checked, controlled and decided by people, the quality gates, and
+  what is not possible yet.
 - Rewritten in Simplified English and arranged from overview to reference:
   README, [docs/SETUPS.md](docs/SETUPS.md),
   [docs/DEPLOYING.md](docs/DEPLOYING.md),
@@ -115,8 +129,9 @@ and recorded.
   [docs/TESTING.md](docs/TESTING.md) (a short trial for writers) and
   [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md). `docs/QUICKSTART.md` is
   folded into the README.
-- Corrected: edits are direct by default (tracked only when asked, when a
-  status requires it, or in suggestions-only mode); one complete list of
+- Corrected: edits are direct by default (tracked only when asked, when the
+  place's level for others' content is Suggest, when a status requires it, or
+  in suggestions-only mode); one complete list of
   beta tools; a second session on the same account starts normally (only one
   can have work open); the token belongs in the keychain or the file, never
   an empty line; `open_reviews` includes Review panel comments; `search`
@@ -132,13 +147,13 @@ plugin's own server or one you connect.
 ### Examples
 - `examples/infodev-task/`: a kit for having an agent do one documentation
   ticket with its own settings and a headless browser, built from two real
-  trials. **For supervised use:** the browser acts outside the server's
+  trials. **For supervised use:** the browser acts outside the MCP server's
   guardrails (see its README).
 - `examples/profiles/` (the five built-in profiles), `examples/policy.toml`,
   `examples/style-guide.md`.
 
 ### Known limits
 - Heretto's editor doesn't create Review panel cards for suggestions written
-  through the API; the server creates them itself.
+  through the API; the MCP server creates them itself.
 - Identical file bytes keep the type Heretto first stored them with.
 - See [docs/SECURITY.md](docs/SECURITY.md#known-limits) for the full list.

@@ -4,7 +4,7 @@ This guide lets you try the agent safely, in a sandbox folder in Heretto. It is 
 
 You will:
 
-1. Install the server and connect Claude, read-only.
+1. Install the MCP server and connect Claude, read-only.
 2. Make a sandbox folder in Heretto.
 3. Let Claude change content in the sandbox only.
 4. Do four short tasks: a question, an edit, a review and a reply to your feedback.
@@ -35,7 +35,7 @@ You do not need the folder's path: the settings page finds the folder by name.
 
 This is the [Sandbox author](SETUPS.md#3-sandbox-author) setup.
 
-1. Open the settings page. In Claude Desktop, ask Claude to "open Heretto settings" and click **Open settings**. In Claude Code, run `heretto-ccms-mcp configure` in a terminal.
+1. Open the settings page. In Claude Desktop, ask Claude to "open Heretto settings" and click **Open settings**. In Claude Code, ask Claude to "open Heretto settings" and run the command that it gives you (or run `~/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp configure`).
 2. Under **Setup**, choose **Sandbox**.
 3. Under **Where Claude works**, click **Folder**, search for `agent-sandbox`, and add it. Leave it at **Edit**, with **Can create** on.
 4. Under **How Claude works**, set **Name recorded on changes**, for example `claude-yourname`.
@@ -49,6 +49,7 @@ From Claude Desktop, the new settings apply at once. In Claude Code, start a new
 HERETTO_ACCESS=write
 HERETTO_WRITE_PATHS=master/docs/documents/agent-sandbox
 HERETTO_AGENT_ID=claude-yourname
+HERETTO_ACCOUNTABLE_USER=you@example.com
 ```
 
 The review tools (suggestions and comments), pausing and impact analysis are on whenever writing is on. See [Review tools and beta tools](REFERENCE.md#review-tools-and-beta-tools).

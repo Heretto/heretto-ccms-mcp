@@ -1,6 +1,6 @@
 # Heretto DITA plugin for Claude Code
 
-This plugin makes Claude a stronger DITA author and reviewer in Heretto CCMS. It works through the [Heretto CCMS MCP server](../README.md), and adds what the server's tools can't do alone: DITA knowledge, an independent review, and checks that run whether or not the agent remembers them.
+This plugin makes Claude a stronger DITA author and reviewer in Heretto CCMS. It works through the [Heretto CCMS MCP server](../README.md), and adds what the MCP server's tools can't do alone: DITA knowledge, an independent review, and checks that run whether or not the agent remembers them.
 
 | Part | What it does |
 |---|---|
@@ -14,9 +14,9 @@ This plugin makes Claude a stronger DITA author and reviewer in Heretto CCMS. It
 
 ## Install
 
-You need Claude Code, and the MCP server installed in its virtual environment, as the [quick start](../README.md#claude-code) describes. The plugin uses that environment's Python to run the server and its own checks, so use it rather than installing into your system Python (which Homebrew's Python refuses with `externally-managed-environment`).
+You need Claude Code, and the MCP server installed in its virtual environment, as [Install in Claude Code](../README.md#install-in-claude-code) describes. The plugin uses that environment's Python to run the MCP server and its own checks, so use it rather than installing into your system Python (which Homebrew's Python refuses with `externally-managed-environment`).
 
-**1. Create a settings file** for the server, for example `~/.heretto-ccms-mcp/.env`, readable only by you (`chmod 600` on macOS and Linux). Store the API token in the system keychain with `heretto-ccms-mcp store-token` (see the [quick start](../README.md#claude-code)). For authoring and review in a sandbox folder, the file needs at least:
+**1. Create a settings file** for the MCP server, for example `~/.heretto-ccms-mcp/.env`, readable only by you (`chmod 600` on macOS and Linux). Store the API token in the system keychain with `heretto-ccms-mcp store-token` (see [Installing by hand](../docs/REFERENCE.md#installing-by-hand)). For authoring and review in a sandbox folder, the file needs at least:
 
 ```env
 HERETTO_ORG=acme
@@ -42,7 +42,7 @@ export HERETTO_ENV_FILE=/Users/you/.heretto-ccms-mcp/.env
 export DITA_PLUGIN_PYTHON=/Users/you/heretto-ccms-mcp/.venv/bin/python
 ```
 
-Set `HERETTO_ENV_FILE` to your settings file; if it isn't set, the server reads `~/.heretto-ccms-mcp/.env`. `DITA_PLUGIN_PYTHON` is the Python that runs the server and the plugin's hooks; it defaults to `python3`, which usually doesn't have the server installed.
+Set `HERETTO_ENV_FILE` to your settings file; if it isn't set, the MCP server reads `~/.heretto-ccms-mcp/.env`. `DITA_PLUGIN_PYTHON` is the Python that runs the MCP server and the plugin's hooks; it defaults to `python3`, which usually doesn't have the MCP server installed.
 
 On Windows, set them as user environment variables (in PowerShell, then open a new terminal):
 
@@ -61,7 +61,9 @@ claude --plugin-dir /Users/you/heretto-ccms-mcp/dita-plugin
 
 **4. Check it loaded.** In Claude Code, `/mcp` should show `plugin:heretto-dita:heretto-ccms` as connected, and `/agents` should list `dita-reviewer`.
 
-The plugin starts its own copy of the MCP server, and its tools are named `mcp__plugin_heretto-dita_heretto-ccms__<tool>`. The skills, the reviewer agent and the hooks also work with a server you connect yourself under the name `heretto-ccms` (tools named `mcp__heretto-ccms__<tool>`), for example a task's own server started with `claude --strict-mcp-config --mcp-config mcp.json --plugin-dir ...`, which keeps every other server out. Several sessions can use the same account on one computer, but only one of them at a time can have a unit of work open; the others' `begin_work` is refused until it finishes. Use one account per agent.
+**If you already added `heretto-ccms` with `claude mcp add`**, Claude Code now runs two servers on the same account, and the second one's `begin_work` is refused while the first has work open. Remove the one you added: `claude mcp remove heretto-ccms --scope user`.
+
+The plugin starts its own copy of the MCP server, and its tools are named `mcp__plugin_heretto-dita_heretto-ccms__<tool>`. The skills, the reviewer agent and the hooks also work with an MCP server you connect yourself under the name `heretto-ccms` (tools named `mcp__heretto-ccms__<tool>`), for example a task's own MCP server started with `claude --strict-mcp-config --mcp-config mcp.json --plugin-dir ...`, which keeps every other MCP server out. Several sessions can use the same account on one computer, but only one of them at a time can have a unit of work open; the others' `begin_work` is refused until it finishes. Use one account per agent.
 
 ## Using it
 
@@ -105,7 +107,7 @@ Put settings in a JSON file and point `DITA_REVIEW_GATE_CONFIG` at it. A file in
 
 To use your own reviewer, add a subagent and set `reviewer`. Its reply must end with `VERDICT: APPROVED` or `VERDICT: CHANGES REQUESTED`.
 
-The gate is a workflow check, not a security control. An agent with write access to the state folder could forge evidence, so for a hard guarantee, use the server's safety policy.
+The gate is a workflow check, not a security control. An agent with write access to the state folder could forge evidence, so for a hard guarantee, use the MCP server's safety policy.
 
 ## DTD validation
 
@@ -117,7 +119,7 @@ You can also run it yourself:
 "$DITA_PLUGIN_PYTHON" dita-plugin/scripts/validate_dita.py topic.dita map.ditamap
 ```
 
-It needs lxml, which the server's virtual environment has. Without it (for example, if `DITA_PLUGIN_PYTHON` isn't set and `python3` lacks lxml), validation is skipped and writes go through. Documents with a company specialization doctype are skipped, because the standard DTDs can't judge them. Edits to existing documents aren't validated this way, since `edit_document` works on fragments; Heretto's validation result covers those.
+It needs lxml, which the MCP server's virtual environment has. Without it (for example, if `DITA_PLUGIN_PYTHON` isn't set and `python3` lacks lxml), validation is skipped and writes go through. Documents with a company specialization doctype are skipped, because the standard DTDs can't judge them. Edits to existing documents aren't validated this way, since `edit_document` works on fragments; Heretto's validation result covers those.
 
 ## Maintaining it
 

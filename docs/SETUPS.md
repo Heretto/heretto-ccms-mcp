@@ -2,7 +2,7 @@
 
 The agent can do only what its setup allows. This page tells you what the default setup does, and gives five setups, from the least access to the most. Each setup tells you who it is for, what the agent can do, what writers see in Heretto, and how to configure it.
 
-If you did not install the server yet, start with the [quick start](../README.md#quick-start).
+If you did not install the MCP server yet, start with the [quick start](../README.md#quick-start).
 
 - [Which setup do I need?](#which-setup-do-i-need)
 - [What the default does](#what-the-default-does)
@@ -28,9 +28,9 @@ If you did not install the server yet, start with the [quick start](../README.md
 |---|---|---|---|
 | Researcher | Everything the account can read | Nothing | — |
 | Reviewer | Everything the account can read | Suggestions and comments only | Tracked changes with Review panel cards, and comments |
-| Sandbox author | Everything the account can read | One folder | Direct edits. Tracked changes when you ask, or when a status requires them |
-| Branch author | Everything the account can read | One branch; published documents protected | Direct edits. Tracked changes when you ask, or when a status requires them |
-| Trusted maintainer | Everything the account can read | Anywhere the account can; published documents protected | Direct edits. Tracked changes when you ask, or when a status requires them |
+| Sandbox author | Everything the account can read | One folder | Direct edits. Tracked changes when you ask, when a place is at Suggest, or when a status requires them |
+| Branch author | Everything the account can read | One branch; published documents protected | Direct edits. Tracked changes when you ask, when a place is at Suggest, or when a status requires them |
+| Trusted maintainer | Everything the account can read | Anywhere the account can; published documents protected | Direct edits. Tracked changes when you ask, when a place is at Suggest, or when a status requires them |
 
 In all setups, Heretto's permissions for the agent's account are the outer limit. The agent cannot do more than the account can do.
 
@@ -42,6 +42,7 @@ If you set only the organization, the account and the API token, you get these d
 - **The agent is read-only.** It can read everything that the account can read. It cannot change anything. The tools that change content are not in its list. This is why the agent may tell you "I can't make changes".
 - **Once writing is on, edits are direct by default.** The agent does *not* use tracked changes for every change. It makes a tracked change (a suggestion) only in these cases:
   - you ask it to, for example "propose these as tracked changes";
+  - the document is someone else's, and its place's level is **Suggest**;
   - the document's status in Heretto allows only suggestions (for example, if your organization sets In Review to allow only suggestions);
   - [suggestions-only mode](HOW-IT-WORKS.md#suggestions-only-mode) is on (the Reviewer setup).
 - **Once writing is on, the agent can change content anywhere the account can**, unless you limit it to folders or branches.
@@ -60,7 +61,7 @@ To see what a session can do, ask the agent: "Which Heretto tools do you have, a
 **Use the settings page.** It opens in your browser and reads your branches, folders and statuses from Heretto, so you choose from lists:
 
 - **Claude Desktop:** in a chat, ask Claude to "open Heretto settings". A panel opens in the chat. Click **Open settings**.
-- **Claude Code and other clients:** ask Claude to "open Heretto settings", and run the command that it gives you in a terminal. Or run `heretto-ccms-mcp configure` yourself; if your client's server reads a different settings file, add `--env-file` with that file. See [Which settings file it edits](HOW-IT-WORKS.md#the-settings-page).
+- **Claude Code and other clients:** ask Claude to "open Heretto settings", and run the command that it gives you in a terminal. Or run `heretto-ccms-mcp configure` yourself; if your client's MCP server reads a different settings file, add `--env-file` with that file. See [Which settings file it edits](HOW-IT-WORKS.md#the-settings-page).
 
 <img src="images/settings-page.png" alt="The settings page: Connection, Setup with the five ready-made setups, and the What Claude can do summary" width="720">
 
@@ -129,7 +130,7 @@ HERETTO_ACCOUNT=agent-account@example.com
 HERETTO_PROFILE=researcher
 ```
 
-Without the `HERETTO_PROFILE` line, you get the same. Store the token in the system keychain (see the [quick start](../README.md#claude-code)), or add a `HERETTO_API_TOKEN=` line with the token.
+Without the `HERETTO_PROFILE` line, you get the same. Store the token in the system keychain (see [Installing by hand](REFERENCE.md#installing-by-hand)), or add a `HERETTO_API_TOKEN=` line with the token.
 
 The built-in profile ([`examples/profiles/researcher.toml`](../examples/profiles/researcher.toml)):
 
@@ -205,6 +206,7 @@ Close a topic in Heretto's editor before you ask the agent to review it. While i
 ```env
 HERETTO_PROFILE=reviewer
 HERETTO_AGENT_ID=claude-review
+HERETTO_ACCOUNTABLE_USER=you@example.com
 ```
 
 Or, without a profile:
@@ -213,6 +215,7 @@ Or, without a profile:
 HERETTO_ACCESS=write
 HERETTO_SUGGEST_ONLY=true
 HERETTO_AGENT_ID=claude-review
+HERETTO_ACCOUNTABLE_USER=you@example.com
 ```
 
 The built-in profile ([`examples/profiles/reviewer.toml`](../examples/profiles/reviewer.toml)):
@@ -255,7 +258,7 @@ People who want to try the agent's editing safely, or draft new content away fro
 ### What the agent can't do
 
 - Change anything outside the folder.
-- Delete anything. (The server has no delete tool. Delete test files in Heretto yourself.)
+- Delete anything. (The MCP server has no delete tool. Delete test files in Heretto yourself.)
 - Set a status other than `draft` or `in_review`.
 
 ### What writers see in Heretto
@@ -286,6 +289,7 @@ For the settings file, you need the folder's path. Ask the agent: "Find the fold
 HERETTO_PROFILE=sandbox
 HERETTO_WRITE_PATHS=master/docs/documents/agent-sandbox
 HERETTO_AGENT_ID=claude-yourname
+HERETTO_ACCOUNTABLE_USER=you@example.com
 ```
 
 Or, without a profile:
@@ -294,6 +298,7 @@ Or, without a profile:
 HERETTO_ACCESS=write
 HERETTO_WRITE_PATHS=master/docs/documents/agent-sandbox
 HERETTO_AGENT_ID=claude-yourname
+HERETTO_ACCOUNTABLE_USER=you@example.com
 ```
 
 > **Always set the write path.** With `HERETTO_ACCESS=write` and no write path or write branch, the agent can change content anywhere the account can.
@@ -367,6 +372,7 @@ First, create the working branch in Heretto.
 HERETTO_PROFILE=branch
 HERETTO_WRITE_BRANCHES=export-2026
 HERETTO_AGENT_ID=claude-doc-1432
+HERETTO_ACCOUNTABLE_USER=you@example.com
 ```
 
 Or, without a profile:
@@ -376,9 +382,10 @@ HERETTO_ACCESS=write
 HERETTO_WRITE_BRANCHES=export-2026
 HERETTO_PROTECT_STATUS=published
 HERETTO_AGENT_ID=claude-doc-1432
+HERETTO_ACCOUNTABLE_USER=you@example.com
 ```
 
-To limit the agent to one folder on the branch, also set `HERETTO_WRITE_PATHS=export-2026/docs/documents/export`. When you set both, the agent can change content only in that folder, on that branch. A folder on another branch stops the server. This works with and without the profile. In Claude Desktop, you can also narrow to a folder in the [access picker](HOW-IT-WORKS.md#the-access-picker).
+To limit the agent to one folder on the branch, also set `HERETTO_WRITE_PATHS=export-2026/docs/documents/export`. When you set both, the agent can change content only in that folder, on that branch. A folder on another branch puts the MCP server in [repair mode](TROUBLESHOOTING.md#heretto-is-not-connected-repair-mode). This works with and without the profile. In Claude Desktop, you can also narrow to a folder in the [access picker](HOW-IT-WORKS.md#the-access-picker).
 
 The built-in profile ([`examples/profiles/branch.toml`](../examples/profiles/branch.toml)). `needs` means that you must give the branch in `HERETTO_WRITE_BRANCHES`:
 
@@ -452,6 +459,7 @@ Documentation managers and experienced teams with large, repeated maintenance wo
 ```env
 HERETTO_PROFILE=maintainer
 HERETTO_AGENT_ID=claude-maintenance
+HERETTO_ACCOUNTABLE_USER=you@example.com
 HERETTO_PUBLISH_SCENARIOS=500009
 ```
 
@@ -461,6 +469,7 @@ Or, without a profile:
 HERETTO_ACCESS=write
 HERETTO_PROTECT_STATUS=published
 HERETTO_AGENT_ID=claude-maintenance
+HERETTO_ACCOUNTABLE_USER=you@example.com
 HERETTO_PUBLISH_SCENARIOS=500009
 HERETTO_ENABLE_TOOLS=add_topic_comment,list_publishing_scenarios,publish,get_publish_job,download_publish_output,create_localization_job
 ```
@@ -517,7 +526,7 @@ You can add these features to any setup that allows changes:
 
 The style guide and impact analysis are also useful in the Researcher setup.
 
-**With a profile, you can add only what narrows it.** You can add suggestions-only mode, protected statuses, read limits, a style guide, an images folder and lock waiting. You cannot turn on a beta tool that the profile does not turn on: the server does not start. For example, the `branch` profile cannot get publishing. Without a profile, or with your own profile, you can combine everything.
+**With a profile, you can add only what narrows it.** You can add suggestions-only mode, protected statuses, read limits, a style guide, an images folder and lock waiting. You cannot turn on a beta tool that the profile does not turn on: the MCP server starts in repair mode. For example, the `branch` profile cannot get publishing. Without a profile, or with your own profile, you can combine everything.
 
 Every setting is in [REFERENCE.md](REFERENCE.md#all-settings).
 
@@ -553,8 +562,8 @@ The review tools come with `access = "write"`. To turn one off, add it to `disab
 
 1. Save it as `~/.heretto-ccms-mcp/profiles/acme-reviewers.toml`.
 2. In your settings file, set `HERETTO_PROFILE=acme-reviewers`. Restart the client.
-3. If the server does not start, read its message (see [TROUBLESHOOTING.md](TROUBLESHOOTING.md)).
-4. Ask the agent to start a unit of work and show the `connection`. It names the profile, says if suggestions-only mode is on, and says where changes are allowed.
+3. If Claude says that Heretto is not connected, read why (see [TROUBLESHOOTING.md](TROUBLESHOOTING.md)).
+4. Ask the agent to start a unit of work and show the `connection`. It names the profile, says if suggestions-only mode is on, and says where changes are allowed. A read-only setup has no units of work: open the settings page instead, which shows the setup.
 5. Try something that the profile must refuse, and check that it is refused.
 
 ### Share it
@@ -562,4 +571,4 @@ The review tools come with `access = "write"`. To turn one off, add it to `disab
 - **A few people:** send them the file. Each person saves it in `~/.heretto-ccms-mcp/profiles/`. The settings page then lists it under **Setup**, next to the five ready-made setups. (Or set `HERETTO_PROFILE` to its name in the settings file.)
 - **A whole team:** build the profile into a Claude Desktop extension for your team. Then authors enter only their organization, account and token. See [DEPLOYING.md](DEPLOYING.md).
 
-**Other settings can only narrow a profile.** A person can limit a profile further, for example to one folder. They cannot widen it: for example, they cannot turn a reviewer profile into direct editing from the settings page. A setting that contradicts the profile stops the server, with a message. See [Profiles](REFERENCE.md#profiles).
+**Other settings can only narrow a profile.** A person can limit a profile further, for example to one folder. They cannot widen it: for example, they cannot turn a reviewer profile into direct editing from the settings page. A setting that contradicts the profile puts the MCP server in repair mode, with a message. See [Profiles](REFERENCE.md#profiles).
