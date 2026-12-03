@@ -112,9 +112,11 @@ AGENT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@-]{0,63}")
 # Largest document or bundle returned in a tool result. Bigger results flood
 # the agent's context; they are refused with a clear error instead.
 MAX_RESULT_BYTES = 5 * 1024 * 1024
+MAX_SHARE_LINKS = 50
 
 # The policy operation each tool needs. Tools not listed use their own name.
 TOOL_OPERATIONS = {
+    "get_share_links": "get_document",
     "begin_work": "open_commit",
     "current_work": "open_commit",
     "finish_work": "open_commit",
@@ -208,6 +210,7 @@ LOCAL_TOOLS = {"get_style_rules"}
 READ_TOOLS = {
     name for name, spec in OPERATIONS.items() if spec.level == Access.READ
 } | {
+    "get_share_links",
     "read_document",
     "find_in_document",
     "analyze_impact",
@@ -596,6 +599,39 @@ TOOLS: list[types.Tool] = [
                 }
             },
             "required": ["document_id"],
+        },
+    ),
+    types.Tool(
+        name="get_share_links",
+        description=(
+            "Links that open files or folders in Heretto CCMS, to give to people "
+            "(for example in a summary, a work report or a ticket). Each branch "
+            "copy has its own ID, so a link opens that copy. Returns each file's "
+            "name, path and url; a file that can't be found or read gets an "
+            "error instead of a link"
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "minItems": 1,
+                    "maxItems": MAX_SHARE_LINKS,
+                    "description": "The UUIDs of the files or folders",
+                },
+                "open_in": {
+                    "type": "string",
+                    "enum": ["app", "editor"],
+                    "default": "app",
+                    "description": (
+                        "app: the file shown in the Heretto CCMS web app, as the "
+                        "app's own links do; editor: the file open on its own"
+                    ),
+                },
+            },
+            "required": ["ids"],
+            "additionalProperties": False,
         },
     ),
     types.Tool(
@@ -3132,12 +3168,30 @@ def _require_manager() -> WorkManager:
     return manager
 
 
+async def _share_links(arguments: dict) -> list[dict]:
+    """One link per distinct ID, in the order given; a file that fails gets
+    its error, so one bad ID doesn't lose the rest."""
+    editor = arguments.get("open_in") == "editor"
+
+    async def one(resource_id: str) -> dict:
+        try:
+            return await client.share_link(resource_id, editor)
+        except (PolicyDenied, ValueError, httpx.HTTPStatusError) as e:
+            return {"id": resource_id, "error": str(e)}
+
+    ids = list(dict.fromkeys(arguments["ids"]))
+    return list(await asyncio.gather(*(one(i) for i in ids)))
+
+
 async def _dispatch(
     name: str, arguments: dict
 ) -> list[types.TextContent | types.ImageContent]:
     # Document Tools
     if name == "get_document":
         return _json(await client.get_document_info(arguments["document_id"]))
+
+    elif name == "get_share_links":
+        return _json({"links": await _share_links(arguments)})
 
     elif name == "get_document_content":
         content = _limit(
@@ -3716,6 +3770,8 @@ READING AND RESEARCH:
   are; edits that would drop or change them are refused. Archiving someone
   else's Review panel comment needs the Edit level for other people's content.
 Check for existing content before creating new documents.
+When you tell the user about documents (what you changed, found or want
+reviewed), give links that open them: get_share_links, one call for all.
 
 MAKING CHANGES (when writes are allowed):
 1. begin_work first. A unit of work is like a pull request: everything you

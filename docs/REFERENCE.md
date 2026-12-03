@@ -397,7 +397,7 @@ About these rules:
 
 ## Tools
 
-The MCP server has 62 tools. The agent sees only the ones that its settings allow. For the list of all tools, what each does, and which are on by default, see [Tools in the README](../README.md#tools). This section gives each tool's arguments and results.
+The MCP server has 63 tools. The agent sees only the ones that its settings allow. For the list of all tools, what each does, and which are on by default, see [Tools in the README](../README.md#tools). This section gives each tool's arguments and results.
 
 - **Read-only (the default):** the reading, link, report, localization and review-reading tools, `open_settings` and `choose_access`.
 - **With changes on:** also the unit-of-work tools and the write tools.
@@ -512,6 +512,16 @@ Arguments:
 - document_id: UUID of the document
 
 Returns: Document metadata (name, owner, permissions, custom metadata)
+```
+
+#### get_share_links
+Links that open files or folders in Heretto CCMS, for people: the same address as the web app's own links (`https://{your-org}.heretto.com/share/{id}`). Each branch copy of a file has its own ID, so a link opens that copy. The agent gets links only for places it may read.
+```
+Arguments:
+- ids: 1 to 50 UUIDs of files or folders
+- open_in (optional): app (default) shows the file in the Heretto CCMS web app; editor opens it on its own
+
+Returns: links, in the order given: for each ID, its name, path and url, or an error if it can't be found or read
 ```
 
 #### get_document_content

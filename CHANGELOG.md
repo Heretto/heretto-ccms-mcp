@@ -60,6 +60,9 @@ and recorded.
   localization jobs are refused.
 
 ### Reading and research
+
+- **Share links:** `get_share_links` gives links that open a set of files
+  or folders in Heretto CCMS, for summaries, work reports and tickets.
 - Search one branch or folder by keywords, metadata and dates; read
   documents by element handle, as an outline, or by XPath or text.
 - Trace reuse and impact: dependencies, inbound links, `analyze_impact`,

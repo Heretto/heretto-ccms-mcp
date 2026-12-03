@@ -62,3 +62,19 @@ async def test_bundle_contains_map_and_dependencies(sandbox):
     assert any(n.endswith("book.ditamap") for n in names)
     assert any(n.endswith("child.dita") for n in names)
     assert "__manifest__.xml" in names
+
+
+async def test_share_link_opens_the_document(sandbox):
+    """The link is the web app's own /share/ address; Heretto answers it (with
+    the app or a sign-in page), not with 404. Sent without credentials, so it
+    can't count as a refused sign-in."""
+    import httpx
+
+    doc_id = await sandbox.create_topic("shared.dita", "Shared")
+    link = await sandbox.client.share_link(doc_id)
+    assert link["name"] == "shared.dita"
+    assert link["path"] == f"{sandbox.path}/shared.dita"
+    assert link["url"].endswith(f"/share/{doc_id}")
+    async with httpx.AsyncClient() as web:
+        response = await web.get(link["url"], follow_redirects=False)
+    assert response.status_code in (200, 301, 302, 303, 307, 308)

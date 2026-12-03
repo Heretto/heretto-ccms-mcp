@@ -623,6 +623,26 @@ class HerettoCCMSClient:
             self._filter_children(root)
         return self._element_to_dict(root)
 
+    async def share_link(
+        self, resource_id: str, editor: bool = False
+    ) -> Dict[str, str]:
+        """A link that opens a file or folder in Heretto CCMS, for a person:
+        the address the web app's own links use. Each branch copy has its own
+        ID, so the link opens that copy. Only for places the agent may read."""
+        decision = await self._authorize("get_document", resource_id)
+        response = await self._request(decision, "GET", self._file_url(resource_id))
+        root = ET.fromstring(response.text)
+        path = self._path_from_xmldb_uri(root.findtext("xmldb-uri"))
+        if not self.policy.can_read(path):
+            raise PolicyDenied("Policy does not allow reading this file")
+        url = f"{self.settings.base_url.rstrip('/')}/share/{quote(resource_id)}"
+        return {
+            "id": resource_id,
+            "name": root.findtext("name") or root.get("name") or path[-1],
+            "path": "/".join(path),
+            "url": url + ("?view=lightbox" if editor else ""),
+        }
+
     async def get_document_content(
         self,
         document_uuid: str,
