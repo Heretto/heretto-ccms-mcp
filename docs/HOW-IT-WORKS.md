@@ -152,10 +152,10 @@ The agent treats its own work differently from other people's work.
 
 | Level | On other people's content, the agent can |
 |---|---|
-| **View** (Read only) | Read. It changes nothing. |
-| **Comment** | Add Review panel comments and draft comments, reply, and resolve or archive comments. |
+| **Read only** | Read. It changes nothing. |
+| **Comment** | Add Review panel comments and draft comments, reply, resolve and reopen comments, and archive its own comments. |
 | **Suggest** | Also propose changes as tracked changes. |
-| **Edit** | Also change content directly, accept or reject suggestions, change metadata, and replace files. |
+| **Edit** | Also change content directly, accept or reject suggestions, change metadata, replace files, and archive other people's comments. |
 
 Each place also says if the agent **can create** new content there: topics, maps, folders and uploads. What it creates is its own content.
 
@@ -166,7 +166,7 @@ For example:
 | The `agent-work` branch | Edit | Yes |
 | The `staging` branch | Suggest | No |
 | `master/docs/admin-guide` | Comment | No |
-| Everywhere else | View | No |
+| Everywhere else | Read only | No |
 
 Here the agent writes new topics cleanly on `agent-work`. On `staging`, every change to a writer's topic is a suggestion for the writer to accept.
 
@@ -272,7 +272,7 @@ The technical details are in [Review panel cards for suggestions](REFERENCE.md#r
 
 There are two kinds of comment:
 
-- **Review panel comments** are the comments that people add in Heretto's editor. They show in the Review panel, with replies and a status. The agent can read them (`list_comments`). If the tools are on, it can add a comment on exact text (`add_comment`), reply to a comment or to a suggestion's card (`reply_to_comment`), and resolve, reopen or archive a comment (`set_comment_status`). Archiving also removes the comment's highlight from the text, as the editor's **Archive** does.
+- **Review panel comments** are the comments that people add in Heretto's editor. They show in the Review panel, with replies and a status. The agent can read them (`list_comments`). If the tools are on, it can add a comment on exact text (`add_comment`), reply to a comment or to a suggestion's card (`reply_to_comment`), and resolve, reopen or archive a comment (`set_comment_status`). Archiving also removes the comment's highlight from the text, as the editor's **Archive** does, and the Review panel cannot reopen it. So the agent archives another person's comment only where the place's level is **Edit**, and never in suggestions-only mode; elsewhere it resolves it.
 - **Draft comments** are DITA `<draft-comment>` elements in the content. If the tools are on, the agent can add them (`add_draft_comment`) and set their disposition (`resolve_draft_comment`).
 
 A comment cannot start or end inside a suggestion. To comment on a suggestion, the agent replies to the suggestion's card.

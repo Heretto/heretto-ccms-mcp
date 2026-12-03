@@ -32,7 +32,7 @@ and recorded.
 
 ### Your content and other people's
 - **Levels per place.** Each branch or folder where Claude may change content
-  has a level for other people's content (view, comment, suggest or edit,
+  has a level for other people's content (read only, comment, suggest or edit,
   Heretto's own editing modes) and says whether Claude may create content
   there. In settings files and profiles: `place:level`, for example
   `HERETTO_WRITE_BRANCHES=agent-work,staging:suggest`.

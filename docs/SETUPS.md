@@ -46,7 +46,7 @@ If you set only the organization, the account and the API token, you get these d
   - the document's status in Heretto allows only suggestions (for example, if your organization sets In Review to allow only suggestions);
   - [suggestions-only mode](HOW-IT-WORKS.md#suggestions-only-mode) is on (the Reviewer setup).
 - **Once writing is on, the agent can change content anywhere the account can**, unless you limit it to folders or branches.
-- **The agent's own drafts are its own.** It edits the documents it created directly while they are drafts. Levels for other people's content (View, Comment, Suggest, Edit) apply where you set them. See [Your content and other people's](HOW-IT-WORKS.md#your-content-and-other-peoples).
+- **The agent's own drafts are its own.** It edits the documents it created directly while they are drafts. Levels for other people's content (Read only, Comment, Suggest, Edit) apply where you set them. See [Your content and other people's](HOW-IT-WORKS.md#your-content-and-other-peoples).
 - **The review tools come with writing.** Once writing is on, the agent can also suggest changes, comment, reply, accept or reject suggestions, and pause work. Impact analysis is always on: it only reads.
 - **The beta tools are off.** These are publishing, translation jobs and whole-topic comments. See [Beta tools](REFERENCE.md#beta-tools).
 - **Branch choice.** Each unit of work changes one branch. If the agent can change more than one branch, it asks you which one.

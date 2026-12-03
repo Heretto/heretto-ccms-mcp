@@ -102,9 +102,9 @@ In a settings file or a profile, write each place in `HERETTO_WRITE_BRANCHES` or
 | `staging:suggest` | Suggest | No |
 | `staging:suggest+create` | Suggest | Yes |
 | `master/docs/admin-guide:comment` | Comment | No |
-| `master/docs/drafts:view+create` | View: the agent only adds new content | Yes |
+| `master/docs/drafts:read+create` | Read only: the agent only adds new content | Yes |
 
-- Levels: `view`, `comment`, `suggest`, `edit`. Case does not matter. Without a level, a place is `edit`.
+- Levels: `read`, `comment`, `suggest`, `edit` (`view`, Heretto's name for **Read only**, also works). Case does not matter. Without a level, a place is `edit`.
 - Creating is on for `edit` and off for the other levels, unless you add `+create` or `-create`.
 - Separate places with commas: `HERETTO_WRITE_BRANCHES=agent-work,staging:suggest`.
 - When you set both folders and branches, a folder's level and creating cannot go beyond its branch's.
@@ -115,7 +115,7 @@ The access picker can lower the level and turn off creating during a chat, at an
 
 ### The settings page and the Claude Desktop form
 
-**The settings page** sets everything in this section, from lists that it reads from Heretto. It writes your settings file. Open it with "open Heretto settings" in a Claude Desktop chat, or `heretto-ccms-mcp configure [--env-file PATH]` in a terminal. `--env-file` names the settings file to edit; without it, `configure` edits the file that `HERETTO_ENV_FILE` names, or else `~/.heretto-ccms-mcp/.env`. See [The settings page](HOW-IT-WORKS.md#the-settings-page).
+**The settings page** sets everything in this section, from lists that it reads from Heretto. It writes your settings file. Open it with "open Heretto settings" in a Claude Desktop chat, or `heretto-ccms-mcp configure [--env-file PATH]` in a terminal. `--env-file` names the settings file to edit; without it, `configure` edits the file that `HERETTO_ENV_FILE` names, or else `~/.heretto-ccms-mcp/.env`. `configure` opens the page in your browser and does not print its one-time address, unless you run it in a terminal or add `--print-url`. See [The settings page](HOW-IT-WORKS.md#the-settings-page).
 
 **The Claude Desktop extension's form** has only the connection:
 
@@ -314,7 +314,7 @@ access = "write"
 [[scope]]
 branch = "staging"
 access = "write"
-level = "suggest"   # other people's content: view | comment | suggest | edit
+level = "suggest"   # other people's content: read | comment | suggest | edit
 create = false      # default: true only at edit
 
 [[scope]]
