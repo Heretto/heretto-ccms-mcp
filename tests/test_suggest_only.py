@@ -89,7 +89,6 @@ ALLOWED = [
     "add_topic_comment",
     "reply_to_comment",
     "set_comment_status",
-    "archive_comment",
     "checkout",
     "declare_scope",
     "card_suggestions",
@@ -153,14 +152,31 @@ async def test_tracked_edit_lands_as_a_suggestion(manager, fake, doc_with):
     assert b"ezd-review" in fake.docs[doc].content
 
 
-async def test_archiving_a_comment_is_allowed(manager, fake, doc_with):
+async def test_archiving_our_own_comment_is_allowed(manager, fake, doc_with):
     """Archiving removes the comment's own anchor: a comment-level change."""
     doc = doc_with(content=test_orgconfig.ANCHORED)
     add_record(fake, doc)
-    fake.comments[doc][0]["id"] = COMMENT
+    fake.comments[doc][0].update(id=COMMENT, user=test_workflow.ME)
     await begin(manager)
     result = await manager.set_comment_status(doc, COMMENT, "archived", "r")
     assert result["archived"] is True
+
+
+async def test_archiving_a_colleagues_comment_is_refused(manager, fake, doc_with):
+    """Security review M3: archiving removes a colleague's comment for good
+    (the Review panel can't reopen it), so it's not a suggestion."""
+    doc = doc_with(content=test_orgconfig.ANCHORED)
+    add_record(fake, doc)  # Jane's
+    fake.comments[doc][0]["id"] = COMMENT
+    await begin(manager)
+    with pytest.raises(PolicyDenied, match=REFUSED) as refused:
+        await manager.set_comment_status(doc, COMMENT, "archived", "r")
+    assert "jane@acme.com's comment" in str(refused.value)
+    assert "resolved" in str(refused.value)
+    assert fake.writes() == []
+    # Resolving can be undone, so it stays allowed.
+    result = await manager.set_comment_status(doc, COMMENT, "resolved", "r")
+    assert result["comment_status"] == "resolved"
 
 
 async def test_resolving_own_suggestion_is_refused(manager, fake, doc_with):
