@@ -36,6 +36,7 @@ async def test_lists_all_tools_but_beta_ones_by_default(server):
         "get_template",
         "get_document",
         "get_share_links",
+        "find_key",
         "get_document_content",
         "get_document_bundle",
         "list_reviews",

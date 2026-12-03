@@ -150,6 +150,7 @@ The agent sees only the tools that its settings allow. Each tool's arguments and
 | `get_share_links` | Links that open files or folders in Heretto CCMS, to give to people | On |
 | `read_document` | Read a topic or map, with a handle on every element, as an outline if it is large | On |
 | `find_in_document` | Find elements in a topic or map by XPath or text | On |
+| `find_key` | Find where a key is defined, in a map and its submaps | On |
 | `get_document_content` | A document's raw content | On |
 | `get_document_bundle` | A document and everything it depends on, as a ZIP | On |
 | `get_lock` | Whether a document is locked, and by whom | On |

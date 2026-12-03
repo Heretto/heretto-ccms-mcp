@@ -60,6 +60,7 @@ from .config import (
     settings_file,
     settings_source,
 )
+from .content import ContentError
 from .documents import READ_LIMIT, Documents
 from .editing import ATTRIBUTE_MODES, DISPOSITIONS, MAX_OPERATIONS, POSITIONS
 from .files import check_file, image_type, read_upload, text_type
@@ -81,6 +82,7 @@ from .reviews import draft_comments, reviews
 from .state import AgentState, StateError, account_key
 from .style import style_rules
 from .workflow import WorkManager, build_workflow_settings, stricter
+from .xmltree import elements, text_content
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, stream=sys.stderr)
@@ -113,9 +115,11 @@ AGENT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@-]{0,63}")
 # the agent's context; they are refused with a clear error instead.
 MAX_RESULT_BYTES = 5 * 1024 * 1024
 MAX_SHARE_LINKS = 50
+MAX_KEY_MAPS = 50  # maps find_key reads at most
 
 # The policy operation each tool needs. Tools not listed use their own name.
 TOOL_OPERATIONS = {
+    "find_key": "get_document_content",
     "get_share_links": "get_document",
     "begin_work": "open_commit",
     "current_work": "open_commit",
@@ -211,6 +215,7 @@ READ_TOOLS = {
     name for name, spec in OPERATIONS.items() if spec.level == Access.READ
 } | {
     "get_share_links",
+    "find_key",
     "read_document",
     "find_in_document",
     "analyze_impact",
@@ -631,6 +636,33 @@ TOOLS: list[types.Tool] = [
                 },
             },
             "required": ["ids"],
+            "additionalProperties": False,
+        },
+    ),
+    types.Tool(
+        name="find_key",
+        description=(
+            "Find where a key is defined: reads a map and its submaps for "
+            "elements whose keys attribute names it (keydef, topicref and so "
+            "on). Search can't find keys, because they're defined in maps. "
+            "Returns each definition's map, element handle (for read_document), "
+            "href and text, in map order"
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "map_id": {
+                    "type": "string",
+                    "description": "The UUID of the map to start from (usually the root map)",
+                },
+                "key": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "pattern": r"^[^\s]+$",
+                    "description": "The key name, as in keyref or conkeyref (before any /)",
+                },
+            },
+            "required": ["map_id", "key"],
             "additionalProperties": False,
         },
     ),
@@ -3181,6 +3213,60 @@ def _require_manager() -> WorkManager:
     return manager
 
 
+async def _find_key(map_id: str, key: str) -> dict:
+    """Definitions of ``key`` in a map and its submaps, breadth first. Maps
+    the agent may not read are skipped and listed."""
+    queue, seen, found, skipped, searched = [map_id], set(), [], [], 0
+    while queue and searched < MAX_KEY_MAPS:
+        current = queue.pop(0)
+        if current in seen:
+            continue
+        seen.add(current)
+        try:
+            session = await documents.session(current)
+        except (PolicyDenied, ContentError, httpx.HTTPStatusError) as e:
+            skipped.append({"map_id": current, "error": str(e)})
+            continue
+        searched += 1
+        for element in elements(session.doc.root):
+            if key in (element.get("keys") or "").split():
+                text = " ".join(text_content(element).split())
+                found.append(
+                    {
+                        "map_id": current,
+                        "handle": element.handle,
+                        "element": element.name,
+                        "keys": element.get("keys"),
+                        **{
+                            name: element.get(name)
+                            for name in ("href", "keyref", "scope", "format")
+                            if element.get(name)
+                        },
+                        **({"text": text[:300]} if text else {}),
+                    }
+                )
+        for dep in await client.get_dependencies(current):
+            uri = re.split(r"[?#]", dep.get("relative-uri") or "", maxsplit=1)[0]
+            if dep.get("id") and uri.lower().endswith(".ditamap"):
+                queue.append(dep["id"])
+    result = {
+        "key": key,
+        "definitions": found,
+        "maps_searched": searched,
+        "note": (
+            "In DITA the first definition in map order is the one used. Keys "
+            "defined inside a keyscope are named with the scope's prefix there."
+        ),
+    }
+    if skipped:
+        result["skipped"] = skipped
+    if queue:
+        result["more_maps"] = (
+            f"Stopped after {MAX_KEY_MAPS} maps; start from a submap to look further"
+        )
+    return result
+
+
 async def _share_links(arguments: dict) -> list[dict]:
     """One link per distinct ID, in the order given; a file that fails gets
     its error, so one bad ID doesn't lose the rest."""
@@ -3202,6 +3288,9 @@ async def _dispatch(
     # Document Tools
     if name == "get_document":
         return _json(await client.get_document_info(arguments["document_id"]))
+
+    elif name == "find_key":
+        return _json(await _find_key(arguments["map_id"], arguments["key"]))
 
     elif name == "get_share_links":
         return _json({"links": await _share_links(arguments)})
@@ -3813,6 +3902,8 @@ READING AND RESEARCH:
 - get_dependencies and get_inbound_links show what a change would affect;
   analyze_impact, if available, says how each linking document uses it.
 - get_localization_status says what needs retranslating after a change.
+- To find where a key (keyref, conkeyref) is defined, use find_key on the
+  root map: search can't find keys.
 - list_reviews shows the comments, suggestions and draft comments in a
   document; list_comments, what reviewers wrote in the Review panel. Content may contain <?ezd-review-...?> processing instructions:
   these are other people's comments and suggestions. They must stay as they

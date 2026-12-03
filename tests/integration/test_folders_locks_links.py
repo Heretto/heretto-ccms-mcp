@@ -71,3 +71,32 @@ async def test_releases_for_unreleased_map(sandbox):
     assert releases["releases"] == []
     with_deprecated = await sandbox.client.get_releases(map_id, include_deprecated=True)
     assert with_deprecated["releases"] == []
+
+
+async def test_find_key_in_a_submap(sandbox, tools):
+    """A key defined in a submap: Heretto lists the submap among the root
+    map's dependencies, so find_key reaches it."""
+    topic_id = await sandbox.create_topic("find.dita", "Find and replace")
+    keys = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE map PUBLIC "-//OASIS//DTD DITA Map//EN" "map.dtd">\n'
+        '<map><title>Keys</title><keydef keys="find-replace" href="find.dita"/>'
+        "</map>"
+    ).encode()
+    keys_id = await sandbox.client.create_document(
+        sandbox.folder_id, "keys.ditamap", keys
+    )
+    root = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE map PUBLIC "-//OASIS//DTD DITA Map//EN" "map.dtd">\n'
+        '<map><title>Guide</title><mapref href="keys.ditamap"/></map>'
+    ).encode()
+    root_id = await sandbox.client.create_document(
+        sandbox.folder_id, "guide.ditamap", root
+    )
+    found = await tools.call("find_key", map_id=root_id, key="find-replace")
+    [definition] = found["definitions"]
+    assert definition["map_id"] == keys_id
+    assert definition["href"] == "find.dita"
+    assert found["maps_searched"] == 2
+    assert topic_id

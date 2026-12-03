@@ -61,6 +61,8 @@ and recorded.
 
 ### Reading and research
 
+- **Keys:** `find_key` finds where a key is defined, in a map and its
+  submaps (search can't find keys).
 - **Share links:** `get_share_links` gives links that open a set of files
   or folders in Heretto CCMS, for summaries, work reports and tickets.
 - Search one branch or folder by keywords, metadata and dates; read

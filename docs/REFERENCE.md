@@ -397,7 +397,7 @@ About these rules:
 
 ## Tools
 
-The MCP server has 63 tools. The agent sees only the ones that its settings allow. For the list of all tools, what each does, and which are on by default, see [Tools in the README](../README.md#tools). This section gives each tool's arguments and results.
+The MCP server has 64 tools. The agent sees only the ones that its settings allow. For the list of all tools, what each does, and which are on by default, see [Tools in the README](../README.md#tools). This section gives each tool's arguments and results.
 
 - **Read-only (the default):** the reading, link, report, localization and review-reading tools, `open_settings` and `choose_access`.
 - **With changes on:** also the unit-of-work tools and the write tools.
@@ -513,6 +513,17 @@ Arguments:
 
 Returns: Document metadata (name, owner, permissions, custom metadata)
 ```
+
+#### find_key
+Find where a key is defined. Search can't find keys, because they are defined in maps. `find_key` reads the map and its submaps, breadth first, for elements whose `keys` attribute names the key (`keydef`, `topicref` and so on). It reads at most 50 maps, and skips maps the agent may not read (listed in `skipped`).
+```
+Arguments:
+- map_id: the map to start from, usually the root map
+- key: the key name, as in keyref or conkeyref (the part before any /)
+
+Returns: definitions, in map order: each with its map_id, handle (for read_document), element, keys, and href, keyref, scope, format and text where present; maps_searched; skipped and more_maps where they apply
+```
+In DITA the first definition in map order is the one used.
 
 #### get_share_links
 Links that open files or folders in Heretto CCMS, for people: the same address as the web app's own links (`https://{your-org}.heretto.com/share/{id}`). Each branch copy of a file has its own ID, so a link opens that copy. The agent gets links only for places it may read.
