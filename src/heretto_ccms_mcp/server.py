@@ -13,6 +13,7 @@ import shutil
 import sys
 import tempfile
 import zipfile
+from datetime import datetime, timezone
 from importlib import resources
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -3841,47 +3842,76 @@ async def _dispatch(
     raise ValueError(f"Unknown tool: {name}")
 
 
-# In each search hit: bookkeeping agents don't use (with lang_* IDs, one per
-# locale, and empty values), about two thirds of a hit.
-HIT_NOISE = frozenset(
+# Search-hit metadata that is bookkeeping (or shown as its own field).
+HIT_METADATA_NOISE = frozenset(
     {
-        "@class",
-        "mode",
-        "ownerGroup",
-        "hasExtendedPermissions",
-        "canExecute",
-        "lockToken",
-        "isExistDocument",
+        "title",
+        "status",
+        "content-type",
+        "is-valid",
+        "__has_broken_links",
+        "__root-resource-uuid",
         "checksum",
         "normalized-checksum",
-        "isDependencyOfProvidedSet",
-        "isDependencyOfProvidedFullSet",
+        "char-count",
+        "word-count",
+        "dita-class",
+        "lock-owner",
+        "validation-err-msg",
     }
 )
 
 
-def _compact(value):
-    if isinstance(value, dict):
-        return {
-            k: _compact(v)
-            for k, v in value.items()
-            if k not in HIT_NOISE and not k.startswith("lang_") and v not in ("", None)
+def _when_ms(millis) -> str | None:
+    if not isinstance(millis, int):
+        return None
+    moment = datetime.fromtimestamp(millis / 1000, tz=timezone.utc)
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _hit(hit: dict) -> dict:
+    """A search hit as a short summary: Heretto's is about 1.3 KB of nested
+    bookkeeping (IDV-1168 trial), enough that a 50-file listing overflowed an
+    agent's tool output and it never saw the reference topic it needed."""
+    entity = hit.get("fileEntity") or {}
+    data = (entity.get("metadata") or {}).get("data") or {}
+    try:
+        path = "/".join(normalize_path(entity.get("URI") or "", settings.heretto_org))
+    except PolicyError:
+        path = None
+    summary = {
+        "id": entity.get("ID"),
+        "name": entity.get("name"),
+        "path": path,
+        "title": data.get("title"),
+        "status": data.get("status"),
+        "content_type": entity.get("contentTypeName") or data.get("content-type"),
+        "valid": {"true": True, "false": False}.get(data.get("is-valid")),
+        "broken_links": data.get("__has_broken_links") == "true" or None,
+        "owner": entity.get("ownerUser"),
+        "modified": _when_ms(entity.get("lastModified")),
+        "locked_by": entity.get("lockingUsername"),
+        "links_in": hit.get("numIncomingLinks") or None,
+        "metadata": {
+            k: v
+            for k, v in data.items()
+            if k not in HIT_METADATA_NOISE and not k.startswith("lang_") and v
         }
-    if isinstance(value, list):
-        return [_compact(v) for v in value]
-    return value
+        or None,
+    }
+    return {k: v for k, v in summary.items() if v is not None}
 
 
 def _without_echo(results: dict) -> dict:
     """Search results without Heretto's echo of the request and its facet
     counts: the tool never asks for facets, and both cost agents thousands of
     tokens per search (facets also list every author's account). Each hit
-    is compacted too."""
+    is summarized."""
     kept = {
         k: v for k, v in results.items() if k not in ("originalRequest", "facetResults")
     }
     if isinstance(kept.get("hits"), list):
-        kept["hits"] = _compact(kept["hits"])
+        kept["hits"] = [_hit(h) if isinstance(h, dict) else h for h in kept["hits"]]
     return kept
 
 
@@ -3929,7 +3959,10 @@ MAKING CHANGES (when writes are allowed):
    For a new document of a specialized type, use list_templates and
    create_document with its template.
    Existing XML documents are never rewritten whole. Instead:
-   a. read_document or find_in_document to see the part you'll change;
+   a. before your first change to a document, check what uses it
+      (get_inbound_links, or analyze_impact if available): a change to a
+      shared topic changes every map that uses it. Then read_document or
+      find_in_document to see the part you'll change;
    b. edit_document with atomic operations on elements by handle (insert,
       replace, remove, move or rename an element; insert, remove or replace
       text; set or remove an attribute), and a reason. Set track_changes to
@@ -3972,8 +4005,9 @@ MAKING CHANGES (when writes are allowed):
    rejected once handled. Only if these review tools aren't in your tool
    list, propose changes with track_changes and put the remaining review
    notes in your reply. Check
-   facts as well as style: compare values, codes and settings with the
-   reference topics that state them. Answer Review panel comments with
+   facts as well as style: for each value, code or setting in the text you
+   review (a torque, a limit, a part number), find the reference topic or
+   table that states it (search) and compare. Answer Review panel comments with
    reply_to_comment, and set_comment_status resolved once handled (archive
    one only when asked: that also removes its anchor from the content);
    add_comment raises something with a person. get_quality_report on the

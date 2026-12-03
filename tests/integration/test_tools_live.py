@@ -146,7 +146,7 @@ async def test_the_access_picker(tools, monkeypatch, guide, run_folder):
 def _uris(found) -> list[str]:
     """Repository paths of search hits."""
     return [
-        (hit.get("fileEntity") or {}).get("URI", "")
+        hit.get("path", "")
         for hit in (found.get("hits") or [] if isinstance(found, dict) else [])
     ]
 

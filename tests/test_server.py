@@ -715,7 +715,7 @@ def test_search_results_drop_the_echoed_request_and_facets():
     assert _without_echo(raw) == {"totalResults": 3, "hits": [1]}
 
 
-def test_search_hits_leave_out_what_agents_dont_use():
+def test_search_hits_leave_out_what_agents_dont_use(server):
     """A live hit is about 1.3 KB, more with a lang_* ID per locale (IDV-1168
     trial); the bookkeeping goes, what an agent uses stays."""
     from heretto_ccms_mcp.server import _without_echo
@@ -749,30 +749,28 @@ def test_search_hits_leave_out_what_agents_dont_use():
             "lockToken": None,
             "isExistDocument": True,
             "ID": "doc-1",
-            "URI": "/db/organizations/x/repositories/main/docs/a.dita",
+            "URI": "/db/organizations/test-org/repositories/main/docs/a.dita",
         },
         "isDependencyOfProvidedSet": False,
         "isDependencyOfProvidedFullSet": False,
         "numIncomingLinks": 0,
     }
+    hit["fileEntity"]["lastModified"] = 1796332822220
+    hit["fileEntity"]["contentTypeName"] = "Topic"
+    hit["fileEntity"]["metadata"]["data"]["audience"] = "internal"
+    hit["numIncomingLinks"] = 3
     assert _without_echo({"totalResults": 1, "hits": [hit]})["hits"] == [
         {
-            "fileEntity": {
-                "name": "a.dita",
-                "ownerUser": "pat@example.com",
-                "canRead": True,
-                "canWrite": True,
-                "metadata": {
-                    "data": {
-                        "title": "A",
-                        "status": "draft",
-                        "is-valid": "true",
-                        "__root-resource-uuid": "r-1",
-                    }
-                },
-                "ID": "doc-1",
-                "URI": "/db/organizations/x/repositories/main/docs/a.dita",
-            },
-            "numIncomingLinks": 0,
+            "id": "doc-1",
+            "name": "a.dita",
+            "path": "main/docs/a.dita",
+            "title": "A",
+            "status": "draft",
+            "content_type": "Topic",
+            "valid": True,
+            "owner": "pat@example.com",
+            "modified": "2026-12-03T21:20:22Z",
+            "links_in": 3,
+            "metadata": {"audience": "internal"},
         }
     ]
