@@ -1289,7 +1289,15 @@ TOOLS: list[types.Tool] = [
                     "maxLength": 2000,
                     "description": (
                         "Exact text the comment is about: within one element, no "
-                        "markup, matching exactly once"
+                        "markup, matching exactly once (in the document, or in "
+                        "the element named by within)"
+                    ),
+                },
+                "within": {
+                    "type": "string",
+                    "description": (
+                        "Optional: the handle of the element to look in, when "
+                        "the text also occurs elsewhere"
                     ),
                 },
                 "comment": {
@@ -3388,6 +3396,7 @@ async def _dispatch(
                 arguments["comment"],
                 arguments["reason"],
                 if_locked=arguments.get("if_locked"),
+                within=arguments.get("within"),
             )
         )
 

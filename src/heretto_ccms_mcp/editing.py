@@ -1022,7 +1022,7 @@ DISPOSITIONS = ("open", "accepted", "rejected", "completed", "deferred", "duplic
 
 
 def _locate_once(
-    root: Element, find: Any, commenting: bool = False
+    root: Element, find: Any, commenting: bool = False, whole: bool = True
 ) -> tuple[Text, int]:
     """The one place ``find`` occurs in the document's text, within a single
     text node and outside tracked changes."""
@@ -1043,9 +1043,10 @@ def _locate_once(
     if len(hits) == 1:
         return hits[0]
     if hits:
+        hint = ", or give within (the handle of the element)" if commenting else ""
         raise ContentError(
-            f"{find!r} was found {len(hits)} times; include more surrounding text "
-            "so it matches exactly once"
+            f"{find!r} was found {len(hits)} times; include more surrounding text"
+            f"{hint} so it matches exactly once"
         )
     if changes and commenting:
         # Heretto's editor refuses a comment that starts or ends inside a
@@ -1061,8 +1062,9 @@ def _locate_once(
             f"{find!r} is inside an existing tracked change (review anchor); it "
             "can't be changed again until that one is accepted or rejected"
         )
+    where = "the document's" if whole else f"<{root.name}> {root.handle}'s"
     raise ContentError(
-        f"{find!r} isn't in the document's text. Match the text exactly, within "
+        f"{find!r} isn't in {where} text. Match the text exactly, within "
         "one element and without markup"
     )
 
@@ -1135,11 +1137,18 @@ def add_draft_comment(
 
 
 def anchor_comment(
-    session: DocSession, find: str, comment_id: str, author: str, millis: int
+    session: DocSession,
+    find: str,
+    comment_id: str,
+    author: str,
+    millis: int,
+    within: Optional[str] = None,
 ) -> DocSession:
-    """Mark ``find`` as the text a Review panel comment is about."""
+    """Mark ``find`` as the text a Review panel comment is about: where it
+    occurs once in the document, or in the element ``within`` names."""
     edited = session.copy()
-    node, at = _locate_once(edited.doc.root, find, commenting=True)
+    root = edited.doc.root if within is None else edited.element(within)
+    node, at = _locate_once(root, find, commenting=True, whole=within is None)
     parent = node.parent
     middle = split_text(node, at) if at else node
     after = split_text(middle, len(find))

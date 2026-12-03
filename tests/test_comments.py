@@ -2227,3 +2227,37 @@ async def test_the_branch_refusal_says_where_the_copy_is(make_manager, fake):
         await manager.add_topic_comment(theirs, "Outdated?", "Asking")
     assert "own ID" in str(refused.value)
     assert "dev/docs/documents/" in str(refused.value)
+
+
+TWICE = (
+    b"<task><title>t</title><taskbody><steps>"
+    b"<step><cmd>Press OK.</cmd></step><step><cmd>Press OK.</cmd></step>"
+    b"</steps></taskbody></task>"
+)
+
+
+async def test_within_an_element_text_that_repeats_can_be_commented(
+    manager, fake, folder
+):
+    """The same words in two steps: naming the element picks one (IDV-1168
+    trial, where the only way was to quote more text than the question)."""
+    doc = fake.add_doc(folder, "twice.dita", content=TWICE)
+    await begin(manager)
+    with pytest.raises(ContentError, match="found 2 times"):
+        await manager.add_comment(doc, "Press OK", "Which?", "Question")
+    session = await manager.documents.session(doc)
+    second = [e for e in elements(session.doc.root) if e.name == "cmd"][1]
+    added = await manager.add_comment(
+        doc, "Press OK", "Which?", "Question", within=second.handle
+    )
+    assert added["status"] == "committed"
+    content = fake.docs[doc].content.decode()
+    assert content.index("ezd-review-start") > content.index("</step>")
+
+
+async def test_within_must_hold_the_text(manager, fake, folder):
+    doc = fake.add_doc(folder, "twice2.dita", content=TWICE)
+    await begin(manager)
+    with pytest.raises(ContentError, match="isn't in <title> e2's text"):
+        await manager.add_comment(doc, "Press OK", "Which?", "Question", within="e2")
+    assert store_writes(fake) == []

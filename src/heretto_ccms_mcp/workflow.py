@@ -2024,6 +2024,7 @@ class WorkManager:
         comment: str,
         reason: str,
         if_locked: Optional[str] = None,
+        within: Optional[str] = None,
     ) -> dict:
         """Add a Review panel comment on exact text. Heretto assigns the ID the
         anchor needs, so the record comes first, and is withdrawn if the anchor
@@ -2035,7 +2036,9 @@ class WorkManager:
         # The document's rules first: nothing is created if it can't be changed.
         await self._document(document_id, "comment")
         # Fail on text that can't be anchored before a record exists.
-        anchor_comment(await self.documents.session(document_id), find, "", "", 0)
+        anchor_comment(
+            await self.documents.session(document_id), find, "", "", 0, within
+        )
         record = await self.client.add_comment(document_id, comment, find)
         comment_id = record["id"]
         millis = int(time.time() * 1000)
@@ -2046,7 +2049,9 @@ class WorkManager:
                 if_locked,
                 "comment",
                 lambda session: (
-                    anchor_comment(session, find, comment_id, self.account, millis),
+                    anchor_comment(
+                        session, find, comment_id, self.account, millis, within
+                    ),
                     {"comment_id": comment_id},
                 ),
                 action="comment",

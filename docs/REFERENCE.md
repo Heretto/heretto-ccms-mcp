@@ -796,7 +796,8 @@ Reading comments needs read access to the document and its content. What reviewe
 Each needs an active unit of work and a reason, is recorded in the work's audit log, and is refused on branches other than the work's.
 ```
 add_comment: document_id, find (exact text, one element, no markup, unique),
-  comment (plain), reason, if_locked
+  within (optional: the handle of the element to look in, when the text also
+  occurs elsewhere), comment (plain), reason, if_locked
   → write result plus {"comment_id"}
 reply_to_comment: document_id, comment_id (a comment's or suggestion's id, from
   list_comments), text (plain), reason, if_locked
