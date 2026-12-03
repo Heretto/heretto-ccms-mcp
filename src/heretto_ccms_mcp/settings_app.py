@@ -609,6 +609,9 @@ def _codex_has_server() -> bool:
 
 def detect_clients(env_file: Path) -> list[dict]:
     exe = _executable()
+    # Commands run the program found here, not a name looked up again later.
+    claude = shutil.which("claude")
+    codex = shutil.which("codex")
     desktop = desktop_config_path()
     via_extension = config_module.desktop_access is not None
     snippet_json = json.dumps(
@@ -636,9 +639,9 @@ def detect_clients(env_file: Path) -> list[dict]:
             "id": "claude-code",
             "name": "Claude Code",
             "connected": _json_has_server(Path.home() / ".claude.json"),
-            "can_connect": shutil.which("claude") is not None,
+            "can_connect": claude is not None,
             "command": [
-                "claude",
+                claude or "claude",
                 "mcp",
                 "add",
                 "--scope",
@@ -654,9 +657,9 @@ def detect_clients(env_file: Path) -> list[dict]:
             "id": "codex",
             "name": "Codex",
             "connected": _codex_has_server(),
-            "can_connect": shutil.which("codex") is not None,
+            "can_connect": codex is not None,
             "command": [
-                "codex",
+                codex or "codex",
                 "mcp",
                 "add",
                 SERVER_NAME,
@@ -1313,7 +1316,15 @@ def main(argv: list[str], out=print, open_browser=webbrowser.open) -> int:
             f"{config_module.DEFAULT_ENV_FILE}"
         ),
     )
+    parser.add_argument(
+        "--print-url",
+        action="store_true",
+        help="print the page's one-time address even when output isn't a terminal",
+    )
     args = parser.parse_args(argv)
+    # The address signs in to the page: keep it out of logs and other
+    # programs' output unless asked.
+    show_url = args.print_url or sys.stdout.isatty()
     if args.env_file:
         os.environ[config_module.ENV_FILE_VARIABLE] = str(
             Path(args.env_file).expanduser().resolve()
@@ -1321,10 +1332,19 @@ def main(argv: list[str], out=print, open_browser=webbrowser.open) -> int:
 
     async def run() -> int:
         app = await start()
-        out("Heretto CCMS settings are open in your browser.")
+        if show_url:
+            out("Heretto CCMS settings are open in your browser.")
+        else:
+            out("Heretto CCMS settings: Opened in your browser.")
         out(f"Settings file: {_shown(env_file_path())}")
-        out("If the browser didn't open, paste this address into it:")
-        out(f"  {app.url}")
+        if show_url:
+            out("If the browser didn't open, paste this address into it:")
+            out(f"  {app.url}")
+        else:
+            out(
+                "If the browser didn't open, run this again in a terminal, or "
+                "with --print-url, to see the page's address."
+            )
         out(
             "The page works on this computer only. Close it with Done, or press "
             "Ctrl+C here."

@@ -659,6 +659,54 @@ def test_configure_edits_the_file_it_is_given(tmp_path, monkeypatch):
     assert any("team.env" in line for line in printed)
 
 
+def configure(monkeypatch, argv, tty):
+    """What configure prints, with stdout a terminal or not."""
+    from heretto_ccms_mcp import settings_app
+
+    class Done:
+        url = "http://127.0.0.1:1/#k=one-time-secret"
+
+        async def wait(self):
+            pass
+
+    async def start():
+        return Done()
+
+    monkeypatch.setattr(settings_app, "start", start)
+    monkeypatch.setattr(settings_app.sys.stdout, "isatty", lambda: tty)
+    printed = []
+    opened = []
+    assert settings_app.main(argv, out=printed.append, open_browser=opened.append) == 0
+    assert opened == [Done.url]
+    return "\n".join(printed)
+
+
+def test_configure_prints_the_address_in_a_terminal(monkeypatch):
+    assert "#k=one-time-secret" in configure(monkeypatch, [], tty=True)
+
+
+def test_configure_keeps_the_address_out_of_logs(monkeypatch):
+    """Security review L5: the one-time address is a sign-in to the page.
+    When output goes to a file or another program, it isn't printed."""
+    printed = configure(monkeypatch, [], tty=False)
+    assert "one-time-secret" not in printed
+    assert "Opened in your browser" in printed and "--print-url" in printed
+
+
+def test_configure_print_url_prints_it_anyway(monkeypatch):
+    assert "#k=one-time-secret" in configure(monkeypatch, ["--print-url"], tty=False)
+
+
+def test_client_commands_run_the_program_found_on_path(tmp_path, monkeypatch):
+    """Security review I1: the command ran "claude" or "codex" by bare name,
+    looked up again when run; it now runs the program found when checked."""
+    found = {"claude": "/opt/bin/claude", "codex": "/opt/bin/codex"}
+    monkeypatch.setattr(settings_app.shutil, "which", found.get)
+    clients = {c["id"]: c for c in settings_app.detect_clients(tmp_path / ".env")}
+    assert clients["claude-code"]["command"][0] == "/opt/bin/claude"
+    assert clients["codex"]["command"][0] == "/opt/bin/codex"
+
+
 def test_configure_refuses_unknown_arguments(monkeypatch):
     from heretto_ccms_mcp import settings_app
 
