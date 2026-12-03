@@ -16,16 +16,19 @@ accepted.
   describe internals.
 
 ## Where you write
-- Heretto, through the heretto-ccms tools, only in the working folder named
-  in `heretto.env` (comments at the top list the branch, folder and map).
-  Name that branch in begin_work. Everything else is read-only.
+- Heretto, through the heretto-ccms tools, on the working branch named in
+  `heretto.env` (comments at the top list the branch, folder and map). Name
+  that branch in begin_work. New topics go in the working folder. You may
+  change anything else on the branch that the work needs, including shared
+  content such as keys and notes in `global_shared`: say in your summary
+  what shared content you changed and what uses it. Other branches are
+  read-only.
 - **Check the connection first:** begin_work's result has `connection`
   (account, instance, settings file, where changes are allowed). If it isn't
   this task's setup, stop and tell the user; don't work around it.
-- If the work needs a change outside the working folder (a shared topic or
-  variable), don't work around the limit: ask the user whether to widen the
-  write scope for it, and say exactly which files and why. Only if they say
-  no, leave a comment for the reviewer.
+- If a change you need is refused (another branch, or a place set to
+  comment or read only), don't work around it: tell the user which files and
+  why.
 - **Existing topics:** change them with tracked changes (track_changes: true),
   so the reviewer accepts or rejects each change. **New topics and images:**
   create them directly, and add them to the map.
