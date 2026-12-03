@@ -16,7 +16,7 @@ Find the symptom, then read what to do.
 
 The MCP server does not run with settings that it cannot fully use. It never runs with only some of its rules. Instead it starts in **repair mode**: Claude has only the `open_settings` tool, and tells you that Heretto is not connected, and why.
 
-**Fix the settings in the settings page.** In Claude Desktop, ask Claude to "open Heretto settings" and click **Open settings**. Save the fixed settings, and Claude uses them at once. In Claude Code, ask Claude to "open Heretto settings" and run the command that it gives you (`heretto-ccms-mcp configure`, with `--env-file` if needed), then start a new session. The messages below tell what each problem means.
+**Fix the settings in the settings page.** In Claude Desktop, ask Claude to "open Heretto settings" and click **Open settings**. Save the fixed settings, and Claude uses them at once. In Claude Code, ask Claude to "open Heretto settings" and run the command that it gives you (`heretto-ccms-mcp configure`, with `--env-file` if needed). Claude uses the saved settings at its next Heretto tool call; if its list of Heretto tools does not change, start a new session. The messages below tell what each problem means.
 
 A wrong API token is the exception: Claude does not send a token that Heretto refused again for 40 minutes, because 5 refused sign-ins lock the account for 30 minutes. Enter a new token (in Claude Desktop, in the extension's form), then restart the client.
 

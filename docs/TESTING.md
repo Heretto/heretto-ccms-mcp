@@ -41,7 +41,7 @@ This is the [Sandbox author](SETUPS.md#3-sandbox-author) setup.
 4. Under **How Claude works**, set **Name recorded on changes**, for example `claude-yourname`.
 5. Check **What Claude can do**, and click **Save settings**.
 
-From Claude Desktop, the new settings apply at once. In Claude Code, start a new session.
+The new settings apply at Claude's next Heretto tool call. If Claude's list of Heretto tools does not change (for example, the change tools are still missing), start a new session.
 
 **Or, with the settings file:** add these lines to `~/.heretto-ccms-mcp/.env`, with your sandbox's path, then restart Claude Code. To find the path, ask Claude: "Find the folder named agent-sandbox and tell me its repository path."
 
