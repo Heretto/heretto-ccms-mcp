@@ -61,6 +61,8 @@ and recorded.
 
 ### Reading and research
 
+- **Short search results:** each hit is a summary (id, name, path, title,
+  status and so on), not Heretto's 1.3 KB of nested fields.
 - **Keys:** `find_key` finds where a key is defined, in a map and its
   submaps (search can't find keys).
 - **Share links:** `get_share_links` gives links that open a set of files
