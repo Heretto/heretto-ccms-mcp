@@ -79,7 +79,9 @@ and recorded.
   elements, text and attributes by handle, directly or as tracked changes.
   Every edit names its targets (or a `declare_scope` scope), and operations
   outside them are refused; topics and maps are never replaced whole. Attribute changes can be proposed as an
-  element replacement that reviewers can resolve in Heretto's editor.
+  element replacement that reviewers can resolve in Heretto's editor, also
+  on an element that holds Review panel comments (they stay on the old
+  element, as in the editor).
 - **Review, as in Heretto's editor:** suggestions get Review panel cards;
   agents comment, reply on suggestions, and resolve, reopen or archive
   comments; accepting or rejecting a suggestion closes its card. The review

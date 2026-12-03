@@ -1359,26 +1359,39 @@ def test_removing_the_replaced_element_later_in_the_call_leaves_a_deletion():
     assert out.count("Wait for the display.") == 1
 
 
-def test_element_replacement_is_refused_where_it_would_duplicate_markup():
-    commented = TASK.replace(
+COMMENTED = TASK.replace(
+    b"Wait for",
+    b"<?ezd-review-start c0ffee00-0000-4000-8000-000000000001:comment:"
+    b"pat@example.com:1?>Wait<?ezd-review-end c0ffee00-0000-4000-8000-"
+    b"000000000001?> for",
+)
+SET_REQUIRED = [
+    {"op": "set_attribute", "target": "e9", "name": "importance", "value": "required"}
+]
+
+
+def test_element_replacement_leaves_comments_on_the_old_element():
+    """As Heretto's editor replaces an element: the old one, marked deleted,
+    keeps the Review panel comments; the copy holds none, so no comment is
+    duplicated. Rejecting the change keeps them in place."""
+    out, results, _ = run_replacing(SET_REQUIRED, "e9", doc=COMMENTED)
+    comment = "c0ffee00-0000-4000-8000-000000000001"
+    assert _ids(out).count(comment) == 2  # its start and end, once each
+    deleted, inserted = short(out).split('<step importance="required">', 1)
+    assert comment in deleted and comment not in inserted
+    assert "pat@example.com" in results[0]["note"]
+    assert "accept" in results[0]["note"]
+
+
+def test_element_replacement_is_refused_over_other_peoples_suggestions():
+    suggested = TASK.replace(
         b"Wait for",
-        b"<?ezd-review-start c0ffee00-0000-4000-8000-000000000001:comment:"
+        b"<?ezd-review-start c0ffee00-0000-4000-8000-000000000002:ct-ins:"
         b"pat@example.com:1?>Wait<?ezd-review-end c0ffee00-0000-4000-8000-"
-        b"000000000001?> for",
+        b"000000000002?> for",
     )
-    with pytest.raises(ContentError, match="holds comments or suggestions"):
-        run_replacing(
-            [
-                {
-                    "op": "set_attribute",
-                    "target": "e9",
-                    "name": "importance",
-                    "value": "required",
-                }
-            ],
-            "e9",
-            doc=commented,
-        )
+    with pytest.raises(ContentError, match="pat@example.com's insertion"):
+        run_replacing(SET_REQUIRED, "e9", doc=suggested)
 
 
 def test_element_replacement_of_the_root_is_refused():

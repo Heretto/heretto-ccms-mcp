@@ -217,6 +217,7 @@ class _Editor:
         # act on the new element and scope checks follow it.
         self._replaced: dict[int, tuple[Element, Element]] = {}
         self._origin: dict[int, tuple[Element, Element]] = {}
+        self.note: Optional[str] = None  # for the current operation's result
         # The element last inserted at (target, position), so that several
         # insertions after (or as first child of) one target keep their order.
         self._inserted: dict[tuple[int, str], tuple[Element, Element]] = {}
@@ -525,17 +526,41 @@ class _Editor:
                 "The root element can't be replaced as a tracked change; make "
                 "changes to its attributes with track_changes off"
             )
-        markup = [
+        ranges = [r for n in iter_tree(target) if (r := as_range(n)) is not None]
+        for rng in ranges:
+            if rng.kind != "comment":
+                raise ContentError(
+                    f"{rng.describe()} is inside <{target.name}> {target.handle}: "
+                    "accepting a replacement would discard it. It must be "
+                    "resolved first"
+                )
+        held = [
             n
             for n in iter_tree(target)
-            if (isinstance(n, PI) and n.target.startswith("ezd-review-"))
+            if (isinstance(n, PI) and as_point(n) is not None)
             or (isinstance(n, Element) and n.name == "draft-comment")
         ]
-        if markup or attached_points(target):
+        if held or attached_points(target):
             raise ContentError(
-                f"<{target.name}> {target.handle} holds comments or suggestions, "
-                "which a tracked replacement would duplicate. Resolve them first, "
-                "or record this change with track_attributes_as 'attribute'"
+                f"<{target.name}> {target.handle} holds draft comments or "
+                "attribute changes, which a tracked replacement would duplicate. "
+                "They must be resolved first"
+            )
+        if ranges:
+            # As Heretto's editor replaces an element: the old one, marked
+            # deleted, keeps the Review panel comments; the copy holds none.
+            ids = {r.id for r in ranges}
+            for node in list(iter_tree(new)):
+                if (r := as_range(node)) is not None and r.id in ids or (
+                    is_end(node) and node.data.strip() in ids
+                ):
+                    node.parent.remove(node)
+            people = ", ".join(sorted({r.user for r in ranges}))
+            self.note = (
+                f"Review panel comments by {people} stay on the old "
+                f"<{target.name}>, which is marked deleted. If a reviewer accepts "
+                "the replacement, the comments lose their place in the text; if "
+                "they reject it, the comments stay where they are. Tell the user."
             )
         self.mutator.remove_node(target)
         rng = wrapping_change(target)
@@ -957,6 +982,8 @@ def apply_operations(
         if new_element is not None:
             result["handle"] = new_element.handle
         result.update(detail)
+        if editor.note:
+            result["note"], editor.note = editor.note, None
         if track and op["op"] not in REVIEW_OPS:
             # New changes, and our own existing ones the edit joined (adjacent
             # changes of a kind merge, as in the editor).

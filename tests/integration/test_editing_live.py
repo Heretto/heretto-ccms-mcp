@@ -461,3 +461,66 @@ async def test_an_attribute_change_reviewers_can_resolve(sandbox, tools, live_cl
     assert final.count("Wait for the display.") == 1
     assert 'importance="required"' in final and 'importance="optional"' not in final
     await tools.call("finish_work", summary="done")
+
+
+async def test_a_replacement_of_a_step_a_person_commented_on(
+    sandbox, tools, live_client, reviewer_client
+):
+    """The person's Review panel comment stays on the old step, marked
+    deleted, and isn't duplicated in the copy; rejecting the replacement
+    leaves the comment where it was."""
+    doc_id = await sandbox.client.create_document(
+        sandbox.folder_id, "attr-replace-commented.dita", TASK
+    )
+    person = reviewer_client.settings.heretto_account
+    card = await reviewer_client.add_comment(doc_id, "Is this right?", "Wait")
+    comment = card["id"]
+    millis = int(__import__("time").time() * 1000)
+    content = (await live_client.get_document_content(doc_id)).replace(
+        b"Wait for",
+        f"<?ezd-review-start {comment}:comment:{person}:{millis}?>Wait"
+        f"<?ezd-review-end {comment}?> for".encode(),
+    )
+    await live_client.update_document_content(doc_id, content)
+    await tools.call("begin_work", title="Replace commented", intent="test")
+    step = await handle(tools, doc_id, "//step[2]")
+    result = await tools.call(
+        "edit_document",
+        document_id=doc_id,
+        operations=[
+            {
+                "op": "set_attribute",
+                "target": step,
+                "name": "importance",
+                "value": "required",
+            }
+        ],
+        reason="This step is required",
+        track_changes=True,
+        track_attributes_as="element_replacement",
+        targets=[{"handle": "e1"}],
+    )
+    assert result["validation"]["is_valid"] is True, result["validation"]
+    assert person in result["operations"][0]["note"]
+    [sid] = result["operations"][0]["suggestion_ids"]
+    content = (await sandbox.client.get_document_content(doc_id)).decode()
+    assert content.count(f"<?ezd-review-start {comment}:comment:") == 1
+    assert (
+        content.index(f"{sid}:ct-del:")
+        < content.index(comment)
+        < content.index(f"{sid}:ct-ins:")
+    )
+    assert comment in {c["id"] for c in await live_client.get_comments(doc_id)}
+    resolved = await tools.call(
+        "resolve_suggestion",
+        document_id=doc_id,
+        suggestion_id=sid,
+        action="reject",
+        reason="Keep it optional",
+    )
+    assert resolved["validation"]["is_valid"] is True
+    final = (await sandbox.client.get_document_content(doc_id)).decode()
+    assert final.count(f"<?ezd-review-start {comment}:comment:") == 1
+    assert "ct-del" not in final and "ct-ins" not in final
+    assert 'importance="optional"' in final and 'importance="required"' not in final
+    await tools.call("finish_work", summary="done")
