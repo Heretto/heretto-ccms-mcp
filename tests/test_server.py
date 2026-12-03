@@ -249,6 +249,7 @@ def fresh_server(monkeypatch, api, tmp_path):
     for var in ("HERETTO_ORG", "HERETTO_ACCOUNT", "HERETTO_API_TOKEN"):
         monkeypatch.setenv(var, "test-org" if var == "HERETTO_ORG" else "x")
     monkeypatch.setenv("HERETTO_AGENT_ID", "test-agent")
+    monkeypatch.setenv("HERETTO_ACCOUNTABLE_USER", "jane@acme.com")
     monkeypatch.setenv("HERETTO_STATE_DIR", str(tmp_path / "state"))
 
     def settings_without_dotenv():
@@ -376,6 +377,29 @@ async def test_writes_require_an_agent_id(fresh_server, monkeypatch):
     with pytest.raises(PolicyError, match="HERETTO_AGENT_ID"):
         await fresh_server.initialize()
     assert fresh_server.client is None
+
+
+async def test_writes_require_the_accountable_person(fresh_server, monkeypatch):
+    """The person who set up the agent is recorded on every change: writing
+    without them is refused (repair mode), and they can't be the agent's own
+    account."""
+    monkeypatch.setenv("HERETTO_ACCESS", "write")
+    monkeypatch.delenv("HERETTO_ACCOUNTABLE_USER")
+    with pytest.raises(PolicyError, match="HERETTO_ACCOUNTABLE_USER"):
+        await fresh_server.initialize()
+    monkeypatch.setenv("HERETTO_ACCOUNTABLE_USER", " X ")  # the agent's account
+    with pytest.raises(PolicyError, match="your own Heretto username"):
+        await fresh_server.initialize()
+
+
+def test_the_accountable_person_is_one_plain_line():
+    with pytest.raises(ValueError, match="HERETTO_ACCOUNTABLE_USER"):
+        Settings(
+            _env_file=None,
+            heretto_org="acme",
+            heretto_account="bot@acme.com",
+            heretto_accountable_user="jane\nAgent: someone",
+        )
 
 
 async def test_agent_id_must_be_simple(fresh_server, monkeypatch):

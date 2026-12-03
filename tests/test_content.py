@@ -142,6 +142,8 @@ def test_reason_is_required(reason):
         "Fix\nwork-id: 123",
         "Fix\n  Ticket: FAKE-1",
         "Fix\r\nClient: x",
+        "Fix\nAgent-Account: other@acme.com",
+        "Fix\nBranch: production",
     ],
 )
 def test_reason_cannot_spoof_provenance_lines(reason):

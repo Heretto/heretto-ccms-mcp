@@ -92,7 +92,7 @@
 <details id="levels-help">
   <summary class="muted">What do the levels mean?</summary>
   <div class="legend">
-    <b>Read</b><span>Claude can read here, and changes nothing.</span>
+    <b>Read only</b><span>Claude can read here, and changes nothing.</span>
     <b>Comment</b><span>Claude can comment on other people's content.</span>
     <b>Suggest</b><span>Claude can also propose changes as tracked changes.</span>
     <b>Edit</b><span>Claude can also change other people's content directly.</span>
@@ -152,7 +152,7 @@ async function callTool(name, args) {
 // State
 let data = null;            // structuredContent from choose_access
 const chosen = new Map();   // path -> { level, create, maxLevel, mayCreate }
-const LEVELS = [["read", "Read"], ["comment", "Comment"], ["suggest", "Suggest"], ["edit", "Edit"]];
+const LEVELS = [["read", "Read only"], ["comment", "Comment"], ["suggest", "Suggest"], ["edit", "Edit"]];
 const RANK = { read: 0, view: 0, comment: 1, suggest: 2, edit: 3 };
 
 function el(tag, attrs, ...children) {

@@ -23,7 +23,7 @@ from heretto_ccms_mcp.client import HerettoCCMSClient
 from heretto_ccms_mcp.config import Settings
 from heretto_ccms_mcp.policy import PolicyConfig, build_policy
 from heretto_ccms_mcp.workflow import _flat_metadata
-from tests.integration.harness import load_config
+from tests.integration.harness import load_config, load_reviewer
 
 BASE = Path(__file__).parent / "base"
 
@@ -63,15 +63,25 @@ def corpus() -> dict[str, bytes]:
     return {p.relative_to(BASE).as_posix(): p.read_bytes() for p in corpus_files()}
 
 
-async def scoped_client(seed_folder: str) -> HerettoCCMSClient:
+async def scoped_client(
+    seed_folder: str, as_colleague: bool = False
+) -> HerettoCCMSClient:
+    """A client that may write only in ``seed_folder``: the agent's test
+    account, or with ``as_colleague`` the reviewer account if one is set (so
+    the content is a colleague's, as in real work, not the agent's own)."""
     config, reason = load_config()
     if config is None:
         raise SystemExit(reason)
+    account, token = config.account, config.api_token
+    if as_colleague:
+        reviewer, reviewer_token = load_reviewer()
+        if reviewer and reviewer_token:
+            account, token = reviewer, reviewer_token
     settings = Settings(
         _env_file=None,
         heretto_org=config.org,
-        heretto_account=config.account,
-        heretto_api_token=config.api_token,
+        heretto_account=account,
+        heretto_api_token=token,
         heretto_base_url=config.base_url,
     )
     client = HerettoCCMSClient(settings)
@@ -89,13 +99,17 @@ async def scoped_client(seed_folder: str) -> HerettoCCMSClient:
 
 
 async def load(
-    branch: str, name: str | None = None, files: dict[str, bytes] | None = None
+    branch: str,
+    name: str | None = None,
+    files: dict[str, bytes] | None = None,
+    as_colleague: bool = False,
 ) -> Loaded:
-    """Upload ``files`` (default: the base corpus) into a new run folder."""
+    """Upload ``files`` (default: the base corpus) into a new run folder, with
+    ``as_colleague``, as the reviewer account (see scoped_client)."""
     files = corpus() if files is None else files
     seed = SEED_FOLDERS[branch]
     name = name or datetime.now(timezone.utc).strftime("corpus-%Y-%m-%d-%H-%M-%S")
-    client = await scoped_client(seed)
+    client = await scoped_client(seed, as_colleague)
     try:
         folder_id = await client.create_folder(seed, name)
         path = await client.resolve_folder_uri(folder_id)

@@ -59,7 +59,12 @@ class StoryRun:
             if branch in self.story.existing:
                 continue
             files = overlay(base) if overlay else base
-            loaded = asyncio.run(loader.load(branch, self.name, files))
+            # Loaded as a colleague: the corpus is other people's content, as
+            # in real work, so the agent's own-draft rule applies only to what
+            # it creates.
+            loaded = asyncio.run(
+                loader.load(branch, self.name, files, as_colleague=True)
+            )
             if loaded.problems:
                 raise RuntimeError(
                     f"{branch}: the corpus didn't load cleanly: {loaded.problems}"
@@ -128,6 +133,7 @@ class StoryRun:
             "HERETTO_API_TOKEN": self.config.api_token,
             "HERETTO_POLICY_FILE": str(policy),
             "HERETTO_AGENT_ID": f"story-{self.story.id}",
+            "HERETTO_ACCOUNTABLE_USER": "story-owner@example.com",
             "HERETTO_STATE_DIR": str(self.dir / "state"),
             "HERETTO_STYLE_GUIDE": str(STYLE_GUIDE),
             "HERETTO_ENABLE_TOOLS": ",".join(sorted(BETA_TOOLS)),

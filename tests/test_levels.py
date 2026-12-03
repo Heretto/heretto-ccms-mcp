@@ -29,7 +29,6 @@ COMMENT_TOOLS = [
     "add_comment",
     "reply_to_comment",
     "set_comment_status",
-    "archive_comment",
 ]
 SUGGEST_TOOLS = ["edit_tracked", "suggest_change"]
 EDIT_TOOLS = [
@@ -37,6 +36,8 @@ EDIT_TOOLS = [
     "update_content",
     "update_metadata_status",
     "resolve_suggestion",
+    # Someone else's Review panel comment: archiving it can't be undone.
+    "archive_comment",
 ]
 ALLOWED_AT = {
     "view": [],
@@ -97,7 +98,9 @@ async def test_own_drafts_are_edited_whatever_the_level(
     meta = {"status": status} if status else {}
     doc = fake.add_doc(folder, "mine.dita", TOPIC, owner=ME, **meta)
     await begin(manager)
-    assert await outcome(tool, manager, fake, doc, folder) == "allowed"
+    # Jane's comment stays hers, also in the agent's own draft.
+    expected = "refused" if tool == "archive_comment" else "allowed"
+    assert await outcome(tool, manager, fake, doc, folder) == expected
 
 
 async def test_own_document_handed_on_gets_the_level(ccms, manager, fake, folder):

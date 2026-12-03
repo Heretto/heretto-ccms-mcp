@@ -203,6 +203,7 @@ def make_work_manager(live_client, tmp_path):
             build_workflow_settings(PolicyConfig(version=1, **config)),
             AgentState(tmp_path / name, "integration"),
             agent_id="integration-tests",
+            accountable_user="integration-owner@example.com",
             client_info=lambda: "pytest",
         )
 

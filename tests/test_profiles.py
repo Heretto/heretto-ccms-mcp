@@ -114,6 +114,7 @@ def test_minimal_profile():
         ),
         ("name = 'A'\n[settings]\naccount = 'x'", "each person's own"),
         ("name = 'A'\n[settings]\napi_token = 'x'", "each person's own"),
+        ("name = 'A'\n[settings]\naccountable_user = 'x'", "each person's own"),
         ("name = 'A'\n[settings]\npolicy_file = '/p'", r"\[policy\] table"),
         ("name = 'A'\n[settings]\nsuggest_only = 'yes'", "true or false"),
         ("name = 'A'\n[settings]\nenable_tools = []", "non-empty list"),
@@ -521,7 +522,13 @@ def test_build_for_the_reviewer_profile():
     assert env["HERETTO_PROFILE"] == "${__dirname}/profile.toml"
     assert env["DESKTOP_ALLOW_CHANGES"] == "true"
     # The form only connects: the settings page does the rest.
-    assert set(m["user_config"]) == {"org", "base_url", "account", "api_token"}
+    assert set(m["user_config"]) == {
+        "org",
+        "base_url",
+        "account",
+        "api_token",
+        "accountable_user",
+    }
     # Every variable refers to a field that's still there.
     for value in env.values():
         if "user_config." in value:
@@ -545,7 +552,13 @@ def test_build_for_a_read_only_profile_asks_only_for_credentials():
     m = build.profile_manifest(
         base_manifest(), read_profile(BUILT_IN / "researcher.toml")
     )
-    assert set(m["user_config"]) == {"org", "base_url", "account", "api_token"}
+    assert set(m["user_config"]) == {
+        "org",
+        "base_url",
+        "account",
+        "api_token",
+        "accountable_user",
+    }
 
 
 def test_build_for_a_profile_that_names_the_instance(tmp_path):

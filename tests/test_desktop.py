@@ -116,20 +116,28 @@ def manifest():
 
 def test_the_form_only_connects():
     data = manifest()
-    assert set(data["user_config"]) == {"org", "base_url", "account", "api_token"}
+    assert set(data["user_config"]) == {
+        "org",
+        "base_url",
+        "account",
+        "api_token",
+        "accountable_user",
+    }
+    assert data["user_config"]["accountable_user"]["required"] is True
     env = data["server"]["mcp_config"]["env"]
     assert set(env) == {
         "HERETTO_ORG",
         "HERETTO_BASE_URL",
         "HERETTO_ACCOUNT",
         "HERETTO_API_TOKEN",
+        "HERETTO_ACCOUNTABLE_USER",
     }
     assert set(env) <= set(FORM_VARIABLES)
 
 
 def test_manifest_variables_are_real_settings():
     fields = {
-        f"HERETTO_{name[len('heretto_'):].upper()}" for name in Settings.model_fields
+        f"HERETTO_{name[len('heretto_') :].upper()}" for name in Settings.model_fields
     }
     for name in manifest()["server"]["mcp_config"]["env"]:
         assert name.startswith("DESKTOP_") or name in fields, name

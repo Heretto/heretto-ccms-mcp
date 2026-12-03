@@ -948,6 +948,54 @@ async def test_archiving_our_own_comment(manager, fake, doc):
     assert await manager.client.get_comments(doc) != []  # archived, not deleted
 
 
+async def test_archiving_our_own_comment_needs_only_the_comment_level(
+    ccms, manager, fake, doc
+):
+    from .test_levels import at_level
+
+    await at_level(ccms, "comment")
+    fake.docs[doc].content = commented_by(ME)
+    fake.comments[doc] = [comment_record(ME)]
+    await begin(manager)
+    result = await manager.set_comment_status(doc, COMMENT, "archived", "Filed")
+    assert result["archived"] is True
+    assert fake.docs[doc].content == STEP
+
+
+@pytest.mark.parametrize("level", ["comment", "suggest"])
+async def test_archiving_a_colleagues_comment_needs_the_edit_level(
+    ccms, manager, fake, janes, level
+):
+    """Security review M3: archiving removes Jane's comment from the content
+    and the Review panel can't reopen it, so below Edit for other people's
+    content it's refused before anything changes. Resolving stays allowed:
+    it can be reopened."""
+    from .test_levels import at_level
+
+    await at_level(ccms, level)
+    await begin(manager)
+    before = len(store_writes(fake))
+    with pytest.raises(PolicyDenied, match="Edit level") as refused:
+        await manager.set_comment_status(janes, COMMENT, "archived", "Filed")
+    assert f"{JANE}'s comment" in str(refused.value)
+    assert len(store_writes(fake)) == before
+    assert fake.docs[janes].content == commented_by(JANE)
+    result = await manager.set_comment_status(janes, COMMENT, "resolved", "Done")
+    assert result["comment_status"] == "resolved"
+
+
+async def test_archiving_a_colleagues_comment_at_the_edit_level(
+    ccms, manager, fake, janes
+):
+    from .test_levels import at_level
+
+    await at_level(ccms, "edit")
+    await begin(manager)
+    result = await manager.set_comment_status(janes, COMMENT, "archived", "Filed")
+    assert result["archived"] is True
+    assert fake.docs[janes].content == STEP
+
+
 async def test_a_comment_not_in_content_is_archived_in_the_store(manager, fake, doc):
     fake.comments[doc] = [comment_record()]
     await begin(manager)

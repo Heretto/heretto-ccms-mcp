@@ -80,7 +80,12 @@ IDLE_SECONDS = 15 * 60
 DEFAULT_OWN_STATUSES = ["draft"]
 
 # The settings this page writes. Everything else in the file is kept as is.
-CONNECTION_KEYS = ("HERETTO_ORG", "HERETTO_BASE_URL", "HERETTO_ACCOUNT")
+CONNECTION_KEYS = (
+    "HERETTO_ORG",
+    "HERETTO_BASE_URL",
+    "HERETTO_ACCOUNT",
+    "HERETTO_ACCOUNTABLE_USER",
+)
 PLACE_KEYS = (
     "HERETTO_ACCESS",
     "HERETTO_WRITE_BRANCHES",
@@ -372,6 +377,7 @@ def form_changes(form: dict, current: dict[str, str]) -> dict[str, Optional[str]
         "HERETTO_ORG": given("org"),
         "HERETTO_BASE_URL": given("base_url"),
         "HERETTO_ACCOUNT": given("account"),
+        "HERETTO_ACCOUNTABLE_USER": given("accountable_user"),
         "HERETTO_PROFILE": profile,
     }
     if current.get("HERETTO_POLICY_FILE"):
@@ -405,7 +411,9 @@ class Problem:
 
 
 def _field_of(message: str) -> Optional[str]:
-    for name in (*MANAGED_KEYS, "HERETTO_POLICY_FILE", "HERETTO_DISABLE_TOOLS"):
+    # The longest name first: HERETTO_ACCOUNT is inside HERETTO_ACCOUNTABLE_USER.
+    names = (*MANAGED_KEYS, "HERETTO_POLICY_FILE", "HERETTO_DISABLE_TOOLS")
+    for name in sorted(names, key=len, reverse=True):
         if name in message:
             return name
     return None
@@ -455,6 +463,9 @@ async def check_settings(
                         "HERETTO_AGENT_ID",
                     )
                 ]
+            from .server import check_accountable_user
+
+            check_accountable_user(settings)
 
         async def no_folders(uuid: str) -> str:
             raise PolicyError(
@@ -609,6 +620,9 @@ def _codex_has_server() -> bool:
 
 def detect_clients(env_file: Path) -> list[dict]:
     exe = _executable()
+    # Commands run the program found here, not a name looked up again later.
+    claude = shutil.which("claude")
+    codex = shutil.which("codex")
     desktop = desktop_config_path()
     via_extension = config_module.desktop_access is not None
     snippet_json = json.dumps(
@@ -636,9 +650,9 @@ def detect_clients(env_file: Path) -> list[dict]:
             "id": "claude-code",
             "name": "Claude Code",
             "connected": _json_has_server(Path.home() / ".claude.json"),
-            "can_connect": shutil.which("claude") is not None,
+            "can_connect": claude is not None,
             "command": [
-                "claude",
+                claude or "claude",
                 "mcp",
                 "add",
                 "--scope",
@@ -654,9 +668,9 @@ def detect_clients(env_file: Path) -> list[dict]:
             "id": "codex",
             "name": "Codex",
             "connected": _codex_has_server(),
-            "can_connect": shutil.which("codex") is not None,
+            "can_connect": codex is not None,
             "command": [
-                "codex",
+                codex or "codex",
                 "mcp",
                 "add",
                 SERVER_NAME,
@@ -848,6 +862,7 @@ def page_state(env_file: Path) -> dict:
             "org": org,
             "base_url": values.get("HERETTO_BASE_URL", ""),
             "account": account,
+            "accountable_user": values.get("HERETTO_ACCOUNTABLE_USER", ""),
             "token_stored": token_stored
             or token_in_file
             or bool(os.environ.get("HERETTO_API_TOKEN")),
@@ -1313,7 +1328,15 @@ def main(argv: list[str], out=print, open_browser=webbrowser.open) -> int:
             f"{config_module.DEFAULT_ENV_FILE}"
         ),
     )
+    parser.add_argument(
+        "--print-url",
+        action="store_true",
+        help="print the page's one-time address even when output isn't a terminal",
+    )
     args = parser.parse_args(argv)
+    # The address signs in to the page: keep it out of logs and other
+    # programs' output unless asked.
+    show_url = args.print_url or sys.stdout.isatty()
     if args.env_file:
         os.environ[config_module.ENV_FILE_VARIABLE] = str(
             Path(args.env_file).expanduser().resolve()
@@ -1321,10 +1344,19 @@ def main(argv: list[str], out=print, open_browser=webbrowser.open) -> int:
 
     async def run() -> int:
         app = await start()
-        out("Heretto CCMS settings are open in your browser.")
+        if show_url:
+            out("Heretto CCMS settings are open in your browser.")
+        else:
+            out("Heretto CCMS settings: Opened in your browser.")
         out(f"Settings file: {_shown(env_file_path())}")
-        out("If the browser didn't open, paste this address into it:")
-        out(f"  {app.url}")
+        if show_url:
+            out("If the browser didn't open, paste this address into it:")
+            out(f"  {app.url}")
+        else:
+            out(
+                "If the browser didn't open, run this again in a terminal, or "
+                "with --print-url, to see the page's address."
+            )
         out(
             "The page works on this computer only. Close it with Done, or press "
             "Ctrl+C here."

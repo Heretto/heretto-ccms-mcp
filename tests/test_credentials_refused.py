@@ -6,10 +6,16 @@ otherwise lock the writer out of Heretto entirely (found 2026-11-24, when
 stale tokens in other sessions locked the test account).
 """
 
+import asyncio
+import os
+import stat
+from concurrent.futures import ThreadPoolExecutor
+
 import httpx
 import pytest
 
-from heretto_ccms_mcp.client import CredentialsRefused, HerettoCCMSClient
+from heretto_ccms_mcp import refusals, state
+from heretto_ccms_mcp.client import IN_FLIGHT, CredentialsRefused, HerettoCCMSClient
 from heretto_ccms_mcp.policy import Access, Policy
 
 
@@ -58,3 +64,94 @@ async def test_other_errors_dont_stop_the_client(settings):
         with pytest.raises(httpx.HTTPStatusError):
             await client.get_branches()
     assert len(calls) == 2
+
+
+def slow_client(settings, statuses):
+    """A client whose Heretto answers slowly, with ``statuses`` in turn (the
+    last repeats)."""
+    calls = []
+
+    async def handler(request):
+        calls.append(request.url.path)
+        status = statuses[min(len(calls), len(statuses)) - 1]
+        await asyncio.sleep(0.05)  # network latency
+        return httpx.Response(status, text="<branches/>")
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    client = HerettoCCMSClient(
+        settings, http_client=http, policy=Policy(Access.READ, Access.READ)
+    )
+    return client, calls
+
+
+async def test_parallel_calls_with_a_stale_token_send_it_once(settings):
+    """Security review M1: tool calls run concurrently, and each one used to
+    send the refused token before the first refusal came back (6 calls, 6
+    refusals: the account locked)."""
+    client, calls = slow_client(settings, [401])
+    results = await asyncio.gather(
+        *[client.get_branches() for _ in range(6)], return_exceptions=True
+    )
+    assert all(isinstance(r, CredentialsRefused) for r in results)
+    assert len(calls) == 1
+
+
+async def test_a_token_revoked_mid_session_costs_at_most_two_refusals(settings):
+    client, calls = slow_client(settings, [200, 401])
+    await client.get_branches()
+    results = await asyncio.gather(
+        *[client.get_branches() for _ in range(6)], return_exceptions=True
+    )
+    assert all(isinstance(r, CredentialsRefused) for r in results)
+    assert len(calls) - 1 <= IN_FLIGHT == 2
+
+
+async def test_calls_run_in_parallel_once_signed_in(settings):
+    client, calls = slow_client(settings, [200])
+    await client.get_branches()
+    started = asyncio.get_running_loop().time()
+    await asyncio.gather(*[client.get_branches() for _ in range(4)])
+    # Two at a time: about two round trips, not four.
+    assert asyncio.get_running_loop().time() - started < 0.18
+    assert len(calls) == 5
+
+
+async def test_another_process_signing_in_is_waited_for(settings):
+    """Across processes, the sign-in lock covers checking the remembered
+    refusals, the first request and recording a refusal: a second process
+    starting with the same stale token sends nothing."""
+    client, calls = slow_client(settings, [401])
+    lock_path = refusals._path(settings.heretto_state_dir).with_name(
+        refusals.SIGN_IN_LOCK
+    )
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    other = open(lock_path, "a+")
+    assert state._try_lock(other)  # the other process is signing in
+    try:
+        call = asyncio.create_task(client.get_branches())
+        await asyncio.sleep(0.2)
+        assert not call.done() and calls == []
+        # Heretto refused the other process, which remembers it and lets go.
+        refusals.record(settings.heretto_state_dir, client._sign_in())
+    finally:
+        state._unlock(other)
+        other.close()
+    with pytest.raises(CredentialsRefused, match="less than 40 minutes ago"):
+        await call
+    assert calls == []
+
+
+def test_concurrent_records_keep_every_refusal(settings):
+    """Security review L2: writers shared one temporary file name and
+    replaced each other's updates."""
+    entries = [f"entry-{n}" for n in range(16)]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(
+            pool.map(lambda e: refusals.record(settings.heretto_state_dir, e), entries)
+        )
+    for entry in entries:
+        assert refusals.refused(settings.heretto_state_dir, entry)
+    path = refusals._path(settings.heretto_state_dir)
+    assert [p.name for p in path.parent.glob("*.tmp")] == []
+    if os.name != "nt":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600

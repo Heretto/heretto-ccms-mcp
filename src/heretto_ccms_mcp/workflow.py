@@ -440,6 +440,7 @@ class WorkManager:
         settings: WorkflowSettings,
         state: AgentState,
         agent_id: str,
+        accountable_user: Optional[str] = None,
         client_info: Callable[[], Optional[str]] = lambda: None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
@@ -449,6 +450,8 @@ class WorkManager:
         self.settings = settings
         self.state = state
         self.agent_id = agent_id
+        # The person on whose behalf the agent works (HERETTO_ACCOUNTABLE_USER).
+        self.accountable_user = accountable_user
         self.client_info = client_info
         self.sleep = sleep
         self.clock = clock
@@ -534,7 +537,8 @@ class WorkManager:
             branch=branch,
             agent=self.agent_id,
             client=self._client_name(),
-            accountable_user=self.account,
+            agent_account=self.account,
+            accountable_user=self.accountable_user,
         )
         return {
             "work_id": self._work["id"],
@@ -2246,7 +2250,7 @@ class WorkManager:
             raise ContentError(
                 f"Unknown status {status!r}: use one of {', '.join(STATUS_CHOICES)}"
             )
-        await self._document(document_id, "comment")
+        doc = await self._document(document_id, "comment")
         record = await self.client.get_comment(
             document_id, comment_id, "set_comment_status"
         )
@@ -2266,6 +2270,8 @@ class WorkManager:
                 f"Comment {comment_id} is archived. Heretto's Review panel doesn't "
                 "reopen or change archived comments: add a new comment instead"
             )
+        if status == "archived":
+            self._check_archiving(doc["path"], record)
         if record["status"] == status:
             return {
                 "status": "done",
@@ -2309,6 +2315,37 @@ class WorkManager:
             "comment_status": record["status"],
             "archived": record["archived"],
         }
+
+    def _check_archiving(self, path: Optional[str], record: dict) -> None:
+        """Refuse archiving someone else's comment unless the place's level
+        for other people's content is Edit, and in suggestions-only mode.
+        Archiving removes the comment's anchor and the Review panel can't
+        reopen it, so unlike resolving it can't be undone."""
+        author = (record.get("author") or "").strip()
+        if author.casefold() == self.account.casefold():
+            return
+        whose = f"{author}'s comment" if author else "someone else's comment"
+        hint = (
+            "Resolve it instead (set_comment_status resolved), which can be "
+            "reopened, or leave archiving it to its author"
+        )
+        if self.settings.suggest_only:
+            raise PolicyDenied(
+                f"Suggestions-only mode is on ({SUGGEST_ONLY_SETTING}), so archiving "
+                f"{whose} {record['id']} isn't allowed: archiving removes it from "
+                f"the content and the Review panel can't reopen it. {hint}."
+            )
+        where = (
+            normalize_path(path, self.client.settings.heretto_org) if path else None
+        )
+        level = self.client.policy.others_level_at(where)
+        if level != "edit":
+            raise PolicyDenied(
+                f"Comment {record['id']} is {whose}. Archiving it removes it from "
+                "the content and the Review panel can't reopen it, so it needs the "
+                "Edit level for other people's content; where "
+                f"{path or 'this document'} is, the settings allow {level}. {hint}."
+            )
 
     async def _unanchor(
         self, document_id: str, comment_id: str, reason: str, if_locked: Optional[str]
@@ -3198,7 +3235,9 @@ class WorkManager:
         client = self._client_name()
         if client:
             lines.append(f"Client: {client}")
-        lines.append(f"Accountable-User: {self.account}")
+        lines.append(f"Agent-Account: {self.account}")
+        if self.accountable_user:
+            lines.append(f"Accountable-User: {self.accountable_user}")
         if work.get("ticket"):
             lines.append(f"Ticket: {work['ticket']}")
         if work.get("branch"):

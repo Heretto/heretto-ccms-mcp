@@ -286,6 +286,11 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
           </div>
           <p class="help" id="token-help">Saved in your system keychain, never in the settings file.</p>
         </div>
+        <div class="field" data-field="HERETTO_ACCOUNTABLE_USER">
+          <label for="accountable_user">Your Heretto username</label>
+          <input id="accountable_user" type="email" autocomplete="off" spellcheck="false" placeholder="jane.smith@acme.com">
+          <p class="help">Yours, not the agent's. Every change Claude makes records you as the person it works for.</p>
+        </div>
       </div>
       <div class="with-button test-row">
         <button id="test" type="button">Test connection</button>
@@ -533,7 +538,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
   // State <-> form
 
   function connection() {
-    return { org: $("org").value.trim(), base_url: $("base_url").value.trim(), account: $("account").value.trim(), token: $("token").value.trim() };
+    return { org: $("org").value.trim(), base_url: $("base_url").value.trim(), account: $("account").value.trim(), accountable_user: $("accountable_user").value.trim(), token: $("token").value.trim() };
   }
   function canAsk() {
     const c = connection();
@@ -549,7 +554,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
       options: JSON.parse(JSON.stringify(s.options)),
     };
     $("file").textContent = s.env_file;
-    $("org").value = s.connection.org; $("base_url").value = s.connection.base_url; $("account").value = s.connection.account;
+    $("org").value = s.connection.org; $("base_url").value = s.connection.base_url; $("account").value = s.connection.account; $("accountable_user").value = s.connection.accountable_user || "";
     $("token").value = "";
     $("token").placeholder = s.connection.token_stored ? "•••••••• (stored)" : "Paste the agent's API token";
     $("token-help").textContent = s.connection.token_in_file
@@ -568,7 +573,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
   }
 
   function lockField(name) {
-    const map = { HERETTO_ORG: "org", HERETTO_BASE_URL: "base_url", HERETTO_ACCOUNT: "account", HERETTO_AGENT_ID: "agent_id", HERETTO_STYLE_GUIDE: "style_guide", HERETTO_UPLOAD_DIRS: "upload_dirs", HERETTO_SUGGEST_ONLY: "suggest_only" };
+    const map = { HERETTO_ORG: "org", HERETTO_BASE_URL: "base_url", HERETTO_ACCOUNT: "account", HERETTO_ACCOUNTABLE_USER: "accountable_user", HERETTO_AGENT_ID: "agent_id", HERETTO_STYLE_GUIDE: "style_guide", HERETTO_UPLOAD_DIRS: "upload_dirs", HERETTO_SUGGEST_ONLY: "suggest_only" };
     const input = map[name] && $(map[name]);
     if (!input) return;
     input.disabled = true;
@@ -850,7 +855,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
   function wire() {
     for (const id of ["agent_id", "style_guide", "upload_dirs", "publish_scenarios"]) $(id).addEventListener("input", changed);
     for (const id of ["suggest_only", "elsewhere"]) $(id).addEventListener("change", changed);
-    for (const id of ["org", "base_url", "account", "token"]) $(id).addEventListener("input", () => { setDirty(true); scheduleValidate(); touch(); if (!refusedNow()) clearRefused(); });
+    for (const id of ["org", "base_url", "account", "accountable_user", "token"]) $(id).addEventListener("input", () => { setDirty(true); scheduleValidate(); touch(); if (!refusedNow()) clearRefused(); });
     $("token-show").addEventListener("click", () => {
       const t = $("token"), show = t.type === "password"; t.type = show ? "text" : "password";
       $("token-show").textContent = show ? "Hide" : "Show"; $("token-show").setAttribute("aria-pressed", String(show));

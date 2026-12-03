@@ -88,6 +88,9 @@ CREDENTIALS_REFUSED = (
 )
 
 MIN_PLATFORM_YEAR = 2026
+# Requests in flight at once once signed in: a token revoked mid-session
+# costs at most this many refusals (Heretto locks the account at 5).
+IN_FLIGHT = 2
 MAX_SEARCH_PAGE = 100
 
 SORT_OPTIONS = (
@@ -319,6 +322,12 @@ class HerettoCCMSClient:
         self.work_branch: Optional[str] = None
         # Set once Heretto refuses the credentials; nothing is sent after that.
         self._credentials_refused = False
+        # Requests go one at a time until one is answered with these
+        # credentials, then at most IN_FLIGHT at once: parallel tool calls
+        # with a stale token would otherwise each count as a refusal.
+        self._signed_in = False
+        self._first_request = asyncio.Lock()
+        self._in_flight = asyncio.Semaphore(IN_FLIGHT)
         # The organization's statuses, content types and templates, loaded on
         # first need (org_config).
         self._org_config: Optional[OrgConfig] = None
@@ -500,49 +509,77 @@ class HerettoCCMSClient:
 
         Heretto locks an account for 30 minutes after 5 failed sign-ins, even
         for a correct token afterwards, so after one refusal nothing more is
-        sent until the server is restarted with corrected credentials.
+        sent until the server is restarted with corrected credentials. Until
+        a request has been answered with these credentials, requests go one
+        at a time, also across processes sharing the state folder; after
+        that, at most IN_FLIGHT at once, so a token revoked mid-session costs
+        at most that many refusals.
 
         With ``max_bytes``, the body is read only that far: a longer one
         raises TooLarge.
         """
+        if not self._signed_in:
+            async with self._first_request:
+                if not self._signed_in:
+                    state_dir = self.settings.heretto_state_dir
+                    async with refusals.sign_in_locked(state_dir):
+                        response = await self._send_checked(
+                            method, url, max_bytes, **kwargs
+                        )
+                    if response.status_code < 500:
+                        self._signed_in = True
+                    return response
+        async with self._in_flight:
+            return await self._send_checked(method, url, max_bytes, **kwargs)
+
+    async def _send_checked(
+        self, method: str, url: str, max_bytes: Optional[int], **kwargs
+    ) -> httpx.Response:
+        """Send one request unless these credentials were refused; remember
+        a refusal."""
         if self._credentials_refused:
             raise CredentialsRefused(CREDENTIALS_REFUSED)
         if refusals.refused(self.settings.heretto_state_dir, self._sign_in()):
             # Refused recently, maybe by another process: don't count again.
             self._credentials_refused = True
             raise CredentialsRefused(RECENTLY_REFUSED)
-        if max_bytes is None:
-            response = await self._http.request(method, url, auth=self.auth, **kwargs)
-        else:
-            request = self._http.build_request(method, url, **kwargs)
-            streamed = await self._http.send(request, auth=self.auth, stream=True)
-            try:
-                body = bytearray()
-                if streamed.status_code != 401:
-                    async for chunk in streamed.aiter_bytes():
-                        body.extend(chunk)
-                        if len(body) > max_bytes:
-                            raise TooLarge(f"The response is over {max_bytes} bytes")
-            finally:
-                await streamed.aclose()
-            # The body is decoded already, so it mustn't say it's compressed.
-            headers = [
-                (k, v)
-                for k, v in streamed.headers.multi_items()
-                if k.lower()
-                not in ("content-encoding", "content-length", "transfer-encoding")
-            ]
-            response = httpx.Response(
-                streamed.status_code,
-                headers=headers,
-                content=bytes(body),
-                request=request,
-            )
+        response = await self._transmit(method, url, max_bytes, **kwargs)
         if response.status_code == 401:
             self._credentials_refused = True
             refusals.record(self.settings.heretto_state_dir, self._sign_in())
             raise CredentialsRefused(CREDENTIALS_REFUSED)
         return response
+
+    async def _transmit(
+        self, method: str, url: str, max_bytes: Optional[int], **kwargs
+    ) -> httpx.Response:
+        """The request itself."""
+        if max_bytes is None:
+            return await self._http.request(method, url, auth=self.auth, **kwargs)
+        request = self._http.build_request(method, url, **kwargs)
+        streamed = await self._http.send(request, auth=self.auth, stream=True)
+        try:
+            body = bytearray()
+            if streamed.status_code != 401:
+                async for chunk in streamed.aiter_bytes():
+                    body.extend(chunk)
+                    if len(body) > max_bytes:
+                        raise TooLarge(f"The response is over {max_bytes} bytes")
+        finally:
+            await streamed.aclose()
+        # The body is decoded already, so it mustn't say it's compressed.
+        headers = [
+            (k, v)
+            for k, v in streamed.headers.multi_items()
+            if k.lower()
+            not in ("content-encoding", "content-length", "transfer-encoding")
+        ]
+        return httpx.Response(
+            streamed.status_code,
+            headers=headers,
+            content=bytes(body),
+            request=request,
+        )
 
     async def check_version(self) -> str:
         """Return the platform version, or raise if it predates 2026.x.

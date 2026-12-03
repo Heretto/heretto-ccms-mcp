@@ -71,7 +71,7 @@ from .policy import (
 )
 from .profile import check_narrows
 from .reviews import draft_comments, reviews
-from .state import AgentState, account_key
+from .state import AgentState, StateError, account_key
 from .style import style_rules
 from .workflow import WorkManager, build_workflow_settings
 
@@ -1929,6 +1929,24 @@ async def _verify_scopes(ccms: HerettoCCMSClient) -> None:
             )
 
 
+def check_accountable_user(loaded) -> str:
+    """The person on whose behalf the agent writes: required for writing, and
+    never the agent's own account."""
+    person = loaded.heretto_accountable_user
+    if not person:
+        raise PolicyError(
+            "Writing requires HERETTO_ACCOUNTABLE_USER: the Heretto username of the "
+            "person who set up the agent, recorded on every change as accountable "
+            "for its work"
+        )
+    if person.casefold() == (loaded.heretto_account or "").strip().casefold():
+        raise PolicyError(
+            "HERETTO_ACCOUNTABLE_USER is the agent's own account: enter your own "
+            "Heretto username, the person accountable for the agent's work"
+        )
+    return person
+
+
 async def _start_work_manager(loaded, ccms, workflow_settings) -> WorkManager:
     """Writes are possible: require an agent identity, claim the account on this
     machine, and finish anything a previous crash left behind."""
@@ -1939,10 +1957,16 @@ async def _start_work_manager(loaded, ccms, workflow_settings) -> WorkManager:
             "(letters, digits, . _ @ -), recorded on every commit. Give each agent "
             "its own Heretto account."
         )
+    person = check_accountable_user(loaded)
     state_dir = Path(loaded.heretto_state_dir).expanduser()
     state = AgentState(state_dir, account_key(loaded.base_url, loaded.heretto_account))
     work = WorkManager(
-        ccms, workflow_settings, state, agent_id, client_info=lambda: client_name
+        ccms,
+        workflow_settings,
+        state,
+        agent_id,
+        accountable_user=person,
+        client_info=lambda: client_name,
     )
     # Another session with this account may be running (Claude Desktop starts
     # one for chat and one for Cowork and Code). Writing is claimed per unit of
@@ -2350,6 +2374,7 @@ def connection() -> dict:
     levels = places(client.policy)
     result = {
         "account": settings.heretto_account,
+        "accountable_user": settings.heretto_accountable_user,
         "instance": settings.base_url,
         "settings": settings_source(),
         "changes": where,
@@ -2421,8 +2446,10 @@ def _problem_text(e: BaseException) -> str:
 
 def _is_settings_problem(e: BaseException) -> bool:
     """Whether the settings themselves are wrong (repair mode), rather than
-    Heretto being out of reach for now (tried again at the next call)."""
-    if isinstance(e, (ValueError, CredentialsRefused, UnsupportedVersion)):
+    Heretto being out of reach for now (tried again at the next call). A
+    StateError (a corrupt journal, an unreadable access choice) won't go
+    away by trying again either."""
+    if isinstance(e, (ValueError, CredentialsRefused, UnsupportedVersion, StateError)):
         return True
     return isinstance(e, httpx.HTTPStatusError) and e.response.status_code < 500
 
@@ -2514,10 +2541,22 @@ async def _start_settings_page() -> dict:
 
 
 def _open_in_browser(url: str) -> bool:
+    """Open ``url`` in a graphical browser. Never a console one: on Linux
+    without a display, webbrowser may pick a text browser (lynx, w3m), which
+    would run on this server's stdin and stdout, the MCP connection. False
+    sends the user to the terminal command instead."""
     import webbrowser
 
     try:
-        return bool(webbrowser.open(url))
+        browser = webbrowser.get()
+        # Console browsers are plain GenericBrowsers (BackgroundBrowser, its
+        # subclass, starts GUI ones such as xdg-open) or Elinks.
+        console = getattr(webbrowser, "Elinks", None)
+        if type(browser) is webbrowser.GenericBrowser or (
+            console is not None and isinstance(browser, console)
+        ):
+            return False
+        return bool(browser.open(url))
     except Exception:
         return False
 
@@ -3599,7 +3638,8 @@ READING AND RESEARCH:
 - list_reviews shows the comments, suggestions and draft comments in a
   document; list_comments, what reviewers wrote in the Review panel. Content may contain <?ezd-review-...?> processing instructions:
   these are other people's comments and suggestions. They must stay as they
-  are; edits that would drop or change them are refused.
+  are; edits that would drop or change them are refused. Archiving someone
+  else's Review panel comment needs the Edit level for other people's content.
 Check for existing content before creating new documents.
 
 MAKING CHANGES (when writes are allowed):
@@ -3683,6 +3723,10 @@ track_changes or suggest_change), comment (describe changes in comments) or
 view (tell the user instead). The level also says if you may create new
 content there (create). Once you hand your document on (for example set it to
 in_review), it's shared and gets the place's level too.
+Ownership changes only how you make a change (directly, or as a suggestion or
+comment). Everything else applies to your own documents too: check what
+reuses or links to a document before you change it, follow the style guide,
+and keep other people's comments and suggestions.
 
 LOCKED DOCUMENTS:
 A write or checkout may return status "blocked" (someone else holds the lock or

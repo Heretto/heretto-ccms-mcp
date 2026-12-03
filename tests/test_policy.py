@@ -403,6 +403,8 @@ def test_commit_operations_can_be_denied():
         ("staging:suggest", ("staging", "suggest", False)),
         (" staging : Comment ", ("staging", "comment", False)),
         ("master/docs/drafts:view+create", ("master/docs/drafts", "view", True)),
+        ("master/docs/drafts:read+create", ("master/docs/drafts", "view", True)),
+        ("staging:Read", ("staging", "view", False)),
         ("agent-work:edit-create", ("agent-work", "edit", False)),
         (
             "/db/organizations/acme/repositories/dev/docs",

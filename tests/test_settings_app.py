@@ -185,7 +185,7 @@ def test_places_become_place_level_settings():
     assert changes == {
         "HERETTO_ACCESS": "write",
         "HERETTO_WRITE_BRANCHES": "agent-work,staging:suggest",
-        "HERETTO_WRITE_PATHS": "agent-work/docs/frozen:view,master/docs/drafts:view+create",
+        "HERETTO_WRITE_PATHS": "agent-work/docs/frozen:read,master/docs/drafts:read+create",
         "HERETTO_READ_BRANCHES": None,
         "HERETTO_READ_PATHS": None,
     }
@@ -267,7 +267,12 @@ def test_options_become_settings():
 
 
 FORM = {
-    "connection": {"org": "acme", "account": "bot@acme.com", "token": "new-token"},
+    "connection": {
+        "org": "acme",
+        "account": "bot@acme.com",
+        "accountable_user": "jane@acme.com",
+        "token": "new-token",
+    },
     "profile": "",
     "places": [
         {"place": "staging", "level": "suggest", "create": False},
@@ -296,6 +301,7 @@ def test_save_writes_settings_and_the_token_goes_to_the_keychain(tmp_path, keych
         "HERETTO_WHEN_LOCKED": "wait",
         "HERETTO_ORG": "acme",
         "HERETTO_ACCOUNT": "bot@acme.com",
+        "HERETTO_ACCOUNTABLE_USER": "jane@acme.com",
         "HERETTO_ACCESS": "write",
         "HERETTO_WRITE_BRANCHES": "agent-work,staging:suggest",
         "HERETTO_AGENT_ID": "claude-docs",
@@ -327,7 +333,10 @@ def test_settings_from_the_environment_are_not_written(tmp_path, monkeypatch):
     signed_in(client)
     state = client.get("/api/state", headers=HEADERS).json()
     assert state["fixed"] == ["HERETTO_ORG"]
-    form = {**FORM, "connection": {"account": "bot@acme.com"}}
+    form = {
+        **FORM,
+        "connection": {"account": "bot@acme.com", "accountable_user": "jane@acme.com"},
+    }
     assert client.post("/api/save", json={"form": form}, headers=HEADERS).json()["ok"]
     assert "HERETTO_ORG" not in envfile.read(env_file)
 
@@ -554,6 +563,22 @@ async def test_a_bad_agent_id_is_a_problem():
     assert problems and problems[0].field == "HERETTO_AGENT_ID"
 
 
+async def test_writing_needs_the_accountable_person_and_says_where():
+    values = {
+        "HERETTO_ORG": "acme",
+        "HERETTO_ACCOUNT": "bot@acme.com",
+        "HERETTO_ACCESS": "write",
+        "HERETTO_AGENT_ID": "claude-docs",
+    }
+    problems = await settings_app.check_settings(values)
+    assert problems and problems[0].field == "HERETTO_ACCOUNTABLE_USER"
+    same = {**values, "HERETTO_ACCOUNTABLE_USER": "Bot@acme.com"}
+    problems = await settings_app.check_settings(same)
+    assert "agent's own account" in problems[0].message
+    ok = {**values, "HERETTO_ACCOUNTABLE_USER": "jane@acme.com"}
+    assert await settings_app.check_settings(ok) == []
+
+
 def test_a_relative_env_file_is_refused(monkeypatch):
     monkeypatch.setenv("HERETTO_ENV_FILE", "settings.env")
     with pytest.raises(settings_app.ConfigError, match="absolute path"):
@@ -565,6 +590,7 @@ def test_save_takes_the_connection_from_the_environment(
 ):
     monkeypatch.setenv("HERETTO_ORG", "acme")
     monkeypatch.setenv("HERETTO_ACCOUNT", "bot@acme.com")
+    monkeypatch.setenv("HERETTO_ACCOUNTABLE_USER", "jane@acme.com")  # the form's
     client, env_file, _ = make(tmp_path)
     signed_in(client)
     form = {**FORM, "connection": {"token": "new-token"}}
@@ -657,6 +683,54 @@ def test_configure_edits_the_file_it_is_given(tmp_path, monkeypatch):
     )
     assert seen == [target]
     assert any("team.env" in line for line in printed)
+
+
+def configure(monkeypatch, argv, tty):
+    """What configure prints, with stdout a terminal or not."""
+    from heretto_ccms_mcp import settings_app
+
+    class Done:
+        url = "http://127.0.0.1:1/#k=one-time-secret"
+
+        async def wait(self):
+            pass
+
+    async def start():
+        return Done()
+
+    monkeypatch.setattr(settings_app, "start", start)
+    monkeypatch.setattr(settings_app.sys.stdout, "isatty", lambda: tty)
+    printed = []
+    opened = []
+    assert settings_app.main(argv, out=printed.append, open_browser=opened.append) == 0
+    assert opened == [Done.url]
+    return "\n".join(printed)
+
+
+def test_configure_prints_the_address_in_a_terminal(monkeypatch):
+    assert "#k=one-time-secret" in configure(monkeypatch, [], tty=True)
+
+
+def test_configure_keeps_the_address_out_of_logs(monkeypatch):
+    """Security review L5: the one-time address is a sign-in to the page.
+    When output goes to a file or another program, it isn't printed."""
+    printed = configure(monkeypatch, [], tty=False)
+    assert "one-time-secret" not in printed
+    assert "Opened in your browser" in printed and "--print-url" in printed
+
+
+def test_configure_print_url_prints_it_anyway(monkeypatch):
+    assert "#k=one-time-secret" in configure(monkeypatch, ["--print-url"], tty=False)
+
+
+def test_client_commands_run_the_program_found_on_path(tmp_path, monkeypatch):
+    """Security review I1: the command ran "claude" or "codex" by bare name,
+    looked up again when run; it now runs the program found when checked."""
+    found = {"claude": "/opt/bin/claude", "codex": "/opt/bin/codex"}
+    monkeypatch.setattr(settings_app.shutil, "which", found.get)
+    clients = {c["id"]: c for c in settings_app.detect_clients(tmp_path / ".env")}
+    assert clients["claude-code"]["command"][0] == "/opt/bin/claude"
+    assert clients["codex"]["command"][0] == "/opt/bin/codex"
 
 
 def test_configure_refuses_unknown_arguments(monkeypatch):

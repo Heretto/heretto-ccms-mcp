@@ -254,7 +254,16 @@ def check_name(name: str) -> str:
 # Characters some renderers treat as line breaks; never needed in a reason.
 UNUSUAL_LINE_BREAKS = "\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
 
-PROVENANCE_KEYS = ("work-id", "work", "agent", "client", "accountable-user", "ticket")
+PROVENANCE_KEYS = (
+    "work-id",
+    "work",
+    "agent",
+    "agent-account",
+    "client",
+    "accountable-user",
+    "ticket",
+    "branch",
+)
 # A provenance key at the start of a line, after any markup or symbols
 # (``- ``, ``> ``, ``**``, backticks, ``#``), then a colon or a lookalike.
 _COLONS = ":\u2236\u2237\ua789\u0589\u02d0\u01c3"
