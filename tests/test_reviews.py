@@ -353,3 +353,18 @@ def test_draft_comments_inside_xml_comments_dont_count():
     assert draft_comments(hidden) == []
     with pytest.raises(ContentError, match="draft comments"):
         check_draft_comments(DRAFT, hidden, ME)
+
+
+def test_text_from_keys_is_shown_by_key_name():
+    """Text that comes from a key has nothing between its tags; without the
+    key's name a suggestion reads as if words were missing (IDV-1168 trial)."""
+    doc = (
+        f"<task><title>T</title><taskbody><steps><step><cmd>"
+        f'{start(A, "ct-ins")}Open <ph keyref="product-name"/> and choose '
+        f'<uicontrol conkeyref="ui/find-replace"></uicontrol>.{end(A)}'
+        f"</cmd></step></steps></taskbody></task>"
+    ).encode()
+    [found] = reviews(doc)
+    assert found["text"] == (
+        "Open [key:product-name] and choose [key:ui/find-replace]."
+    )

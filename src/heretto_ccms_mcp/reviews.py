@@ -61,6 +61,11 @@ _ID = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
 )
 _TAG = re.compile(r"<[^>]*>")
+# An element whose text comes from a key: empty, so shown by the key's name.
+_KEYED = re.compile(
+    r"<([\w:.-]+)\b[^>]*?\b(?:con)?keyref=(\"[^\"]*\"|'[^']*')[^>]*?"
+    r"(?:/>|>\s*</\1\s*>)"
+)
 TEXT_LIMIT = 200
 
 
@@ -134,6 +139,7 @@ def _covered(content: bytes, markup, after_start: int, id_: str) -> str:
         (pos for i, pos in _ends(markup) if i == id_ and pos >= after_start), None
     )
     inner = content[after_start:end].decode("utf-8", errors="replace") if end else ""
+    inner = _KEYED.sub(lambda m: f"[key:{m.group(2)[1:-1]}]", inner)
     words = " ".join(unescape(_TAG.sub("", inner)).split())
     return words if len(words) <= TEXT_LIMIT else words[:TEXT_LIMIT] + "…"
 
