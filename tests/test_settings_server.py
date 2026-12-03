@@ -190,6 +190,77 @@ async def test_a_refused_token_is_never_sent_again(settings, api):
     assert len(api.requests) == sent + 1
 
 
+def test_state_errors_start_repair_mode(apps):
+    """A corrupt journal or an unreadable access choice raises StateError (a
+    RuntimeError). It used to count as Heretto being out of reach, so every
+    tool listing failed again instead of offering the settings."""
+    from heretto_ccms_mcp.state import StateError
+
+    assert apps._is_settings_problem(StateError("Agent journal x is corrupt"))
+
+
+async def test_a_corrupt_journal_at_startup_starts_repair_mode(apps, monkeypatch):
+    import contextlib
+
+    from heretto_ccms_mcp.state import StateError
+
+    async def initialize():
+        if apps.repair_problem is None:  # as the real one: once in repair mode
+            raise StateError("Agent journal x is corrupt (bad JSON)")
+
+    @contextlib.asynccontextmanager
+    async def stdio_server():
+        yield (None, None)
+
+    async def run(*args, **kwargs):
+        pass
+
+    monkeypatch.setattr(apps, "initialize", initialize)
+    monkeypatch.setattr(apps.mcp.server.stdio, "stdio_server", stdio_server)
+    monkeypatch.setattr(apps.server, "run", run)
+    monkeypatch.setattr(apps, "client", None)
+    await apps.main()
+    assert apps.repair_problem == "Agent journal x is corrupt (bad JSON)"
+    assert await names(apps) == {"open_settings", "settings_open"}
+
+
+@pytest.mark.parametrize("console", ["lynx", "w3m", "www-browser"])
+def test_a_console_browser_is_never_opened(apps, monkeypatch, console):
+    """Security review L6: on Linux with TERM and no display, webbrowser picks
+    a text browser, which would run on the server's stdin and stdout (the MCP
+    connection). The user gets the terminal command instead."""
+    import webbrowser
+
+    started = []
+
+    browser = webbrowser.GenericBrowser(console)
+    monkeypatch.setattr(browser, "open", lambda url, *a, **k: started.append(url))
+    monkeypatch.setattr(webbrowser, "get", lambda *a: browser)
+    assert apps._open_in_browser("http://127.0.0.1:1/#k=x") is False
+    assert started == []
+
+
+def test_a_graphical_browser_is_opened(apps, monkeypatch):
+    import webbrowser
+
+    started = []
+    browser = webbrowser.BackgroundBrowser("xdg-open")  # a GUI launcher
+    monkeypatch.setattr(browser, "open", lambda url, *a, **k: started.append(url) or 1)
+    monkeypatch.setattr(webbrowser, "get", lambda *a: browser)
+    assert apps._open_in_browser("http://127.0.0.1:1/#k=x") is True
+    assert started == ["http://127.0.0.1:1/#k=x"]
+
+
+def test_no_browser_at_all_is_not_opened(apps, monkeypatch):
+    import webbrowser
+
+    def none(*a):
+        raise webbrowser.Error("could not locate runnable browser")
+
+    monkeypatch.setattr(webbrowser, "get", none)
+    assert apps._open_in_browser("http://127.0.0.1:1/#k=x") is False
+
+
 def test_transient_errors_dont_start_repair_mode(apps):
     import httpx
 

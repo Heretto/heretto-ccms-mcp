@@ -71,7 +71,7 @@ from .policy import (
 )
 from .profile import check_narrows
 from .reviews import draft_comments, reviews
-from .state import AgentState, account_key
+from .state import AgentState, StateError, account_key
 from .style import style_rules
 from .workflow import WorkManager, build_workflow_settings
 
@@ -2421,8 +2421,10 @@ def _problem_text(e: BaseException) -> str:
 
 def _is_settings_problem(e: BaseException) -> bool:
     """Whether the settings themselves are wrong (repair mode), rather than
-    Heretto being out of reach for now (tried again at the next call)."""
-    if isinstance(e, (ValueError, CredentialsRefused, UnsupportedVersion)):
+    Heretto being out of reach for now (tried again at the next call). A
+    StateError (a corrupt journal, an unreadable access choice) won't go
+    away by trying again either."""
+    if isinstance(e, (ValueError, CredentialsRefused, UnsupportedVersion, StateError)):
         return True
     return isinstance(e, httpx.HTTPStatusError) and e.response.status_code < 500
 
@@ -2514,10 +2516,22 @@ async def _start_settings_page() -> dict:
 
 
 def _open_in_browser(url: str) -> bool:
+    """Open ``url`` in a graphical browser. Never a console one: on Linux
+    without a display, webbrowser may pick a text browser (lynx, w3m), which
+    would run on this server's stdin and stdout, the MCP connection. False
+    sends the user to the terminal command instead."""
     import webbrowser
 
     try:
-        return bool(webbrowser.open(url))
+        browser = webbrowser.get()
+        # Console browsers are plain GenericBrowsers (BackgroundBrowser, its
+        # subclass, starts GUI ones such as xdg-open) or Elinks.
+        console = getattr(webbrowser, "Elinks", None)
+        if type(browser) is webbrowser.GenericBrowser or (
+            console is not None and isinstance(browser, console)
+        ):
+            return False
+        return bool(browser.open(url))
     except Exception:
         return False
 
