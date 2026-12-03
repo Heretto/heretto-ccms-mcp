@@ -185,7 +185,7 @@ def test_places_become_place_level_settings():
     assert changes == {
         "HERETTO_ACCESS": "write",
         "HERETTO_WRITE_BRANCHES": "agent-work,staging:suggest",
-        "HERETTO_WRITE_PATHS": "agent-work/docs/frozen:view,master/docs/drafts:view+create",
+        "HERETTO_WRITE_PATHS": "agent-work/docs/frozen:read,master/docs/drafts:read+create",
         "HERETTO_READ_BRANCHES": None,
         "HERETTO_READ_PATHS": None,
     }

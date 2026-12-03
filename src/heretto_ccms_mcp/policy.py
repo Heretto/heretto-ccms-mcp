@@ -172,6 +172,9 @@ LEVEL_MODES = {
     "suggest": "suggesting",
     "edit": "full",
 }
+# The level names a setting may use. "read" is the name people see (Read
+# only); "view" is Heretto's own name, accepted too.
+LEVEL_NAMES = {"read": "view", "view": "view", **{n: n for n in LEVELS[1:]}}
 # Operations that add content, refused where the place doesn't allow creating.
 CREATE_OPERATIONS = frozenset({"create_document", "create_folder"})
 
@@ -195,12 +198,12 @@ def parse_place(entry: str) -> tuple[str, str, bool]:
     for suffix, value in (("+create", True), ("-create", False)):
         if rest.endswith(suffix):
             rest, create = rest[: -len(suffix)].strip(), value
-    level = rest or "edit"
-    if not place or level not in LEVELS:
+    level = LEVEL_NAMES.get(rest or "edit")
+    if not place or level is None:
         raise PolicyError(
             f"Invalid place {entry!r}: write it as place:level, where level is "
-            f"{', '.join(LEVELS)} (for example staging:suggest, or "
-            "master/docs/drafts:view+create)"
+            "read, comment, suggest or edit (for example staging:suggest, or "
+            "master/docs/drafts:read+create)"
         )
     return place, level, (level == "edit") if create is None else create
 
@@ -209,7 +212,8 @@ def format_place(place: str, level: str, create: bool) -> str:
     """The setting parse_place reads back as the same place, level and
     create permission, as short as possible."""
     default = level == "edit"
-    text = place if default and create else f"{place}:{level}"
+    shown = "read" if level == "view" else level
+    text = place if default and create else f"{place}:{shown}"
     if create != default:
         text += "+create" if create else "-create"
     return text
