@@ -71,7 +71,7 @@ A unit of work is governable when seven questions can be answered. Each is a fou
 
 **7. Audit and recovery: what happened, and how do we fix it?**
 - The [work report](HOW-IT-WORKS.md#the-work-report) lists every commit and its reason, the documents changed and skipped, open reviews, what the agent declared it would change, and what reuses the changed documents.
-- Each commit carries the unit of work's ID, so you can find all of its changes in the documents' history and restore earlier revisions.
+- Each commit carries the unit of work's ID, so you can find all of its changes in the documents' history and restore earlier revisions. See [Undoing the agent's work](HOW-IT-WORKS.md#undoing-the-agents-work).
 
 ## Quality gates
 
@@ -91,7 +91,7 @@ A quality gate is a point where the work can go on only if its evidence is there
 
 These need Heretto CCMS features that do not exist yet. Where a step is missing, a person does it, and often a person should:
 
-- **Revert one unit of work.** You find its commits by the unit of work's ID and restore revisions by hand. There is no one-step revert that keeps other people's later changes.
+- **Revert one unit of work.** You find its commits by the unit of work's ID and restore revisions by hand. There is no one-step revert that keeps other people's later changes. See [Undoing the agent's work](HOW-IT-WORKS.md#undoing-the-agents-work) for what you can do today.
 - **Merge requests and assignments.** People merge branches and assign reviews in Heretto CCMS. The agent cannot open a merge request, and it does not know when someone mentions it.
 - **Sources in the history.** A commit has the agent's reason, but not a list of the sources that the agent used. The list of what it read stays in the audit log on your computer.
 - **Quality scans on each change.** The agent can read Heretto CCMS's quality report, but the report is not run on each change.

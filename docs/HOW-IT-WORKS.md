@@ -1,6 +1,6 @@
 # How it works
 
-This page tells how the agent works in Heretto: how it reads, how it makes changes, and what you see in Heretto afterwards. It is for writers, documentation managers and administrators. For the settings, see [REFERENCE.md](REFERENCE.md). For the safety model and its limits, see [SECURITY.md](SECURITY.md).
+This page tells how the agent works in Heretto: how it reads, how it makes changes, and what you see in Heretto afterwards. It is for writers, documentation managers and administrators. For the settings, see [REFERENCE.md](REFERENCE.md). For the safety model and its limits, see [SECURITY.md](SECURITY.md). For short definitions of the terms, see [GLOSSARY.md](GLOSSARY.md).
 
 - [The parts](#the-parts)
 - [Agent identity](#agent-identity)
@@ -18,6 +18,7 @@ This page tells how the agent works in Heretto: how it reads, how it makes chang
 - [Comments](#comments)
   - [Whole-topic comments (experimental)](#whole-topic-comments-experimental)
 - [The work report](#the-work-report)
+- [Undoing the agent's work](#undoing-the-agents-work)
 - [Pausing, resuming and interrupted work](#pausing-resuming-and-interrupted-work)
 - [Heretto's statuses and editing rules](#herettos-statuses-and-editing-rules)
 - [Templates](#templates)
@@ -118,9 +119,9 @@ Clarify install prerequisites after v4.2 dependency change
 Work-Id: 7f3c…
 Work: Update install docs
 Agent: docs-bot
+Client: claude-code/2.1.0
 Agent-Account: docs-bot@acme.com
 Accountable-User: jane.smith@acme.com
-Client: claude-code/2.1.0
 Ticket: DOC-1432
 Branch: master
 ```
@@ -317,6 +318,18 @@ After each change, the MCP server also reads back Heretto's validity and broken-
 
 Each unit of work also has an **audit log** on your computer: `~/.heretto-ccms-mcp/work/<work-id>.jsonl`. It records each write, each skipped document, each refusal and each read during the work.
 
+## Undoing the agent's work
+
+There is no one-step revert of a unit of work. A person undoes the agent's work in Heretto CCMS, with these steps:
+
+- **Reject its tracked changes.** In Heretto CCMS's editor, reject each suggestion on its card in the Review panel. The text then stays as it was before the suggestion. The work report's `open_reviews` lists the open ones.
+- **Find the unit of work's commits.** The work report lists each commit (`commits`) and each changed document (`documents_changed`). Without the report, open each document's history in Heretto CCMS and look for commits whose message has the unit of work's `Work-Id` line. The audit log on your computer, `~/.heretto-ccms-mcp/work/<work-id>.jsonl`, also lists each write. See [Commits and reasons](#commits-and-reasons) for the lines on each commit.
+- **Restore an earlier revision.** In the document's history in Heretto CCMS, restore the revision from before the agent's first commit. Do this for each document. A restore also removes changes that other people made after that revision, so check the history first.
+- **Discard the agent's branch.** If the agent worked on a branch of its own (the [Branch author](SETUPS.md#4-branch-author) setup), do not merge it. A person can delete the branch in Heretto CCMS.
+- **Delete what it created.** The agent cannot delete anything. A person deletes the topics, maps, folders and uploads that it created (`folders_created` and the commits in the report).
+
+You can also ask the agent to change content back, in a new unit of work. These are new changes, with their own reasons and commits. They do not remove the earlier commits from the history.
+
 ## Pausing, resuming and interrupted work
 
 - **Pausing** (`suspend_work`): the agent commits its open changes, releases its locks and keeps a note. At most 20 units of work can be paused.
@@ -439,7 +452,7 @@ The page can also connect Claude Code, Claude Desktop or Codex to the MCP server
 
 ## The access picker
 
-In Claude Desktop, and other clients that show [MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps), you can narrow where Claude works in a chat. Ask Claude to "limit where you can work". A panel opens. It lists the branches and repositories that the settings allow, and you can search for folders by name. Choose locations, give each one a level (**Read**, **Comment**, **Suggest** or **Edit**) and, where your settings allow it, **Can create**. Choose if Claude can still read everything else, and save. Levels the settings do not allow at a location are greyed out.
+In Claude Desktop, and other clients that show [MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps), you can narrow where Claude works in a chat. Ask Claude to "limit where you can work". A panel opens. It lists the branches and repositories that the settings allow, and you can search for folders by name. Choose locations, give each one a level (**Read only**, **Comment**, **Suggest** or **Edit**) and, where your settings allow it, **Can create**. Choose if Claude can still read everything else, and save. Levels the settings do not allow at a location are greyed out.
 
 - **It only narrows.** The settings are the limit. The picker cannot give more than the settings give.
 - **Only you can save a choice.** The picker's own tools are hidden from the model.
