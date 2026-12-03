@@ -14,6 +14,8 @@ def apps(server, monkeypatch):
     monkeypatch.setattr(server, "_client_shows_apps", lambda: True)
     monkeypatch.setattr(server, "repair_problem", None)
     monkeypatch.setattr(server, "reload_pending", False)
+    monkeypatch.setattr(server, "saved_meanwhile", None)
+    monkeypatch.setattr(server, "settings_seen", server.settings_seen)
     return server
 
 
@@ -146,10 +148,11 @@ async def test_unusable_settings_keep_the_old_ones(apps, monkeypatch):
 
 
 async def test_settings_saved_during_work_apply_after_it(apps, monkeypatch):
-    busy = SimpleNamespace(_work={"id": "w"}, state=SimpleNamespace(locks={}))
-    monkeypatch.setattr(apps, "manager", busy)
+    _busy(monkeypatch, apps)
+    monkeypatch.setattr(apps, "access_picks", None)
+    _limits(apps, monkeypatch, apps.ceiling)
     message = await apps._settings_saved()
-    assert "once that work is finished" in message
+    assert "waits until that work is finished" in message
     assert apps.reload_pending is True
 
 
@@ -270,3 +273,166 @@ def test_transient_errors_dont_start_repair_mode(apps):
     assert not apps._is_settings_problem(
         httpx.HTTPStatusError("busy", request=response.request, response=response)
     )
+
+
+# Settings saved while work is open: what they take away applies at once
+
+
+def _busy(monkeypatch, apps, rules=None):
+    from heretto_ccms_mcp.workflow import LockSettings, WorkflowSettings
+
+    lock = LockSettings(
+        hold="change", when_locked="ask", when_collaborative="ask", wait_timeout=60
+    )
+    busy = SimpleNamespace(
+        _work={"id": "w"},
+        state=SimpleNamespace(locks={}),
+        settings=rules
+        or WorkflowSettings(
+            locking=lock,
+            work_type_locking={},
+            work_types={},
+            allowed_metadata={},
+            protected={},
+        ),
+    )
+    monkeypatch.setattr(apps, "manager", busy)
+    from heretto_ccms_mcp.policy import Access, Policy
+
+    writable = Policy(access=Access.WRITE, default_access=Access.WRITE)
+    monkeypatch.setattr(apps, "ceiling", writable)
+    monkeypatch.setattr(apps.client, "policy", writable)
+    return busy
+
+
+def _limits(apps, monkeypatch, policy, **rules):
+    from dataclasses import replace
+
+    async def saved_limits():
+        return apps.settings, policy, replace(apps.manager.settings, **rules)
+
+    monkeypatch.setattr(apps, "_saved_limits", saved_limits)
+
+
+async def test_narrower_settings_apply_during_work(apps, monkeypatch):
+    from heretto_ccms_mcp.policy import Access, Policy
+
+    _busy(monkeypatch, apps)
+    monkeypatch.setattr(apps, "access_picks", None)
+    _limits(apps, monkeypatch, Policy(access=Access.READ, default_access=Access.READ))
+    assert apps.client.policy.possible("update_metadata")
+    message = await apps._settings_saved()
+    assert "take away applies now" in message
+    assert not apps.client.policy.possible("update_metadata")  # read only at once
+    assert apps.reload_pending is True  # the rest once the work ends
+
+
+async def test_wider_settings_wait_for_the_work(apps, monkeypatch):
+    from heretto_ccms_mcp.policy import Access, Policy
+
+    _busy(monkeypatch, apps)
+    monkeypatch.setattr(apps, "access_picks", None)
+    narrowed = Policy(access=Access.READ, default_access=Access.READ)
+    monkeypatch.setattr(apps, "ceiling", narrowed)
+    apps.client.policy = narrowed
+    _limits(apps, monkeypatch, Policy(access=Access.WRITE, default_access=Access.WRITE))
+    await apps._settings_saved()
+    assert not apps.client.policy.possible("update_metadata")
+    assert apps.reload_pending is True
+
+
+async def test_suggestions_only_applies_during_work(apps, monkeypatch):
+    busy = _busy(monkeypatch, apps)
+    monkeypatch.setattr(apps, "access_picks", None)
+    _limits(
+        apps,
+        monkeypatch,
+        apps.ceiling,
+        suggest_only=True,
+        protected={"status": frozenset({"approved"})},
+    )
+    await apps._settings_saved()
+    assert busy.settings.suggest_only is True
+    assert busy.settings.protected == {"status": frozenset({"approved"})}
+
+
+async def test_settings_that_cant_be_used_during_work_change_nothing(apps, monkeypatch):
+    _busy(monkeypatch, apps)
+    before = apps.client.policy
+
+    async def saved_limits():
+        raise ValueError("HERETTO_ACCESS: Invalid access level 'lots'")
+
+    monkeypatch.setattr(apps, "_saved_limits", saved_limits)
+    message = await apps._settings_saved()
+    assert "can't use these settings yet" in message
+    assert apps.client.policy is before
+
+
+def test_stricter_workflow_rules():
+    from heretto_ccms_mcp.workflow import LockSettings, WorkflowSettings, stricter
+
+    lock = LockSettings(
+        hold="change", when_locked="ask", when_collaborative="ask", wait_timeout=60
+    )
+
+    def rules(**kw):
+        return WorkflowSettings(
+            locking=lock,
+            work_type_locking={},
+            work_types={},
+            **{"allowed_metadata": {}, "protected": {}, **kw},
+        )
+
+    a = rules(
+        allowed_metadata={"status": frozenset({"draft", "in review"})},
+        protected={"status": frozenset({"approved"})},
+        own_statuses=frozenset({"draft", "wip"}),
+    )
+    b = rules(
+        allowed_metadata={"status": frozenset({"draft"}), "audience": frozenset({"x"})},
+        protected={"status": frozenset({"published"})},
+        suggest_only=True,
+    )
+    both = stricter(a, b)
+    assert both.allowed_metadata == {
+        "status": frozenset({"draft"}),
+        "audience": frozenset({"x"}),
+    }
+    assert both.protected == {"status": frozenset({"approved", "published"})}
+    assert both.suggest_only is True
+    assert both.own_statuses == frozenset({"draft"})
+
+
+async def test_other_sessions_pick_up_saved_settings(apps, monkeypatch):
+    """Claude Desktop runs a session for chat and others for Cowork and Code;
+    the settings page saves in one of them. The others notice at their next
+    call."""
+    saved = []
+
+    async def settings_saved():
+        saved.append(True)
+        apps.settings_seen = ("new",)
+        return "Saved and applied"
+
+    monkeypatch.setattr(apps, "_settings_saved", settings_saved)
+    monkeypatch.setattr(apps, "settings_seen", ("old",))
+    monkeypatch.setattr(apps, "_settings_signature", lambda: ("new",))
+    await call_tool(apps, "list_work", {})
+    await call_tool(apps, "list_work", {})
+    assert saved == [True]  # once, not at every call
+
+
+async def test_a_session_in_repair_mode_picks_up_fixed_settings(apps, monkeypatch):
+    monkeypatch.setattr(apps, "repair_problem", "HERETTO_ORG is missing")
+    monkeypatch.setattr(apps, "settings_seen", ("old",))
+    monkeypatch.setattr(apps, "_settings_signature", lambda: ("new",))
+
+    async def settings_saved():
+        apps.repair_problem = None
+        apps.settings_seen = ("new",)
+        return "Saved and applied"
+
+    monkeypatch.setattr(apps, "_settings_saved", settings_saved)
+    result = await call_tool(apps, "list_work", {})
+    assert "open_settings" not in result.content[0].text  # out of repair mode

@@ -111,6 +111,10 @@ and recorded.
   values, a profile widened, a wrong token, an older Heretto) don't stop it.
   Claude gets only `open_settings` and says what to fix, so Claude Desktop
   users can fix their settings without a terminal.
+- **Saved settings apply everywhere.** Every session checks the settings
+  file at each call, so a change saved in one Claude Desktop session (chat,
+  Cowork or Code) reaches the others. While work is open, what the new
+  settings take away applies at once; what they add waits until the work ends.
 - Settings with an empty value (including `HERETTO_API_TOKEN`) are refused,
   so an empty token is never sent.
 - See [docs/SECURITY.md](docs/SECURITY.md) for the threat model and the known

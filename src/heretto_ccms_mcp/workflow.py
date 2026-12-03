@@ -189,6 +189,31 @@ def build_workflow_settings(config: PolicyConfig) -> WorkflowSettings:
     )
 
 
+def stricter(a: WorkflowSettings, b: WorkflowSettings) -> WorkflowSettings:
+    """What both sets of rules require: for settings saved while work is open,
+    which can take things away at once but add them only once the work ends.
+    Locking and work types stay as they are until then."""
+    allowed = {}
+    for field in a.allowed_metadata.keys() | b.allowed_metadata.keys():
+        if field in a.allowed_metadata and field in b.allowed_metadata:
+            allowed[field] = a.allowed_metadata[field] & b.allowed_metadata[field]
+        else:
+            allowed[field] = a.allowed_metadata.get(
+                field, b.allowed_metadata.get(field)
+            )
+    protected = {
+        field: a.protected.get(field, frozenset()) | b.protected.get(field, frozenset())
+        for field in a.protected.keys() | b.protected.keys()
+    }
+    return replace(
+        a,
+        allowed_metadata=allowed,
+        protected=protected,
+        suggest_only=a.suggest_only or b.suggest_only,
+        own_statuses=a.own_statuses & b.own_statuses,
+    )
+
+
 def _scope_targets(targets: Any) -> list[Target]:
     """Validate a list of scope targets and build Target objects (handles
     aren't resolved here; apply_operations does that against the document)."""

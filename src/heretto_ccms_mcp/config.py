@@ -299,6 +299,11 @@ def _env_file() -> Optional[Path]:
     return default if default.is_file() else None
 
 
+def settings_file() -> Optional[Path]:
+    """The settings file this server reads, if there is one."""
+    return _env_file()
+
+
 def settings_source() -> str:
     """Where the settings came from, for telling the agent (no values)."""
     path = _env_file()

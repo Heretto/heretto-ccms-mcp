@@ -52,7 +52,14 @@ from .client import (
 )
 from .client import _check_id as check_id
 from .comments import STATUS_CHOICES, read_threads
-from .config import get_settings, narrowing_config, policy_config, settings_source
+from .config import (
+    ConfigError,
+    get_settings,
+    narrowing_config,
+    policy_config,
+    settings_file,
+    settings_source,
+)
 from .documents import READ_LIMIT, Documents
 from .editing import ATTRIBUTE_MODES, DISPOSITIONS, MAX_OPERATIONS, POSITIONS
 from .files import check_file, image_type, read_upload, text_type
@@ -73,7 +80,7 @@ from .profile import check_narrows
 from .reviews import draft_comments, reviews
 from .state import AgentState, StateError, account_key
 from .style import style_rules
-from .workflow import WorkManager, build_workflow_settings
+from .workflow import WorkManager, build_workflow_settings, stricter
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, stream=sys.stderr)
@@ -95,6 +102,8 @@ access_picks = None  # the user's choice (access.Picks), or None
 repair_problem = None
 settings_page = None  # the running settings page (settings_app.SettingsApp)
 reload_pending = False  # settings saved during work: reload once it's done
+saved_meanwhile = None  # those settings, whose tool switches apply at once
+settings_seen = None  # the settings file's signature when last read
 last_session = None  # the client session, to tell it the tool list changed
 picks_seen = None  # the saved choice's file as last read, to notice new saves
 
@@ -260,15 +269,22 @@ def check_tool_switches(loaded) -> tuple[set[str], set[str]]:
 
 
 def _switched_off(name: str) -> str | None:
-    """Why a tool is switched off by HERETTO_*_TOOLS, or None if it's on."""
-    enabled, disabled = check_tool_switches(settings)
-    if name in disabled:
-        return f"'{name}' is turned off by the administrator (HERETTO_DISABLE_TOOLS)"
-    if name in BETA_TOOLS and name not in enabled:
-        return (
-            f"'{name}' is a beta tool and isn't turned on; the administrator "
-            "turns it on with HERETTO_ENABLE_TOOLS"
-        )
+    """Why a tool is switched off by HERETTO_*_TOOLS, or None if it's on.
+    Settings saved during work can switch a tool off at once, not on."""
+    for loaded in (settings, saved_meanwhile):
+        if loaded is None:
+            continue
+        enabled, disabled = check_tool_switches(loaded)
+        if name in disabled:
+            return (
+                f"'{name}' is turned off by the administrator "
+                "(HERETTO_DISABLE_TOOLS)"
+            )
+        if name in BETA_TOOLS and name not in enabled:
+            return (
+                f"'{name}' is a beta tool and isn't turned on; the administrator "
+                "turns it on with HERETTO_ENABLE_TOOLS"
+            )
     return None
 
 
@@ -288,11 +304,13 @@ async def initialize():
     Any configuration or policy error is raised; the server must not start
     with a policy it could not fully load.
     """
+    global settings_seen
     if client is not None or repair_problem is not None:
         return
     async with _start_lock():
         if client is not None or repair_problem is not None:
             return  # another call started it meanwhile
+        settings_seen = _settings_signature()
         _apply(await _build())
 
 
@@ -338,8 +356,10 @@ async def _build() -> tuple:
 def _apply(state: tuple) -> None:
     """Make a built state the running one."""
     global settings, client, manager, documents, ceiling, access_picks, picks_seen
+    global saved_meanwhile
     loaded, ccms, work, top, picks = state
     settings, client, manager = loaded, ccms, work
+    saved_meanwhile = None
     if work:
         work.identity = _identity
         # Suggestions' Review panel cards are review-store records: none when
@@ -2289,6 +2309,10 @@ async def handle_call_tool(
         raise ValueError(f"Unknown tool: {name}")
     # A switched-off tool answers the same whatever its arguments.
     await initialize()
+    if _settings_signature() != settings_seen:
+        # Saved by the settings page in another session (Claude Desktop runs
+        # one for chat and others for Cowork and Code), or by hand.
+        await _settings_saved()
     if repair_problem is not None:
         return await _repair_call(name)
     if (
@@ -2570,18 +2594,69 @@ async def _tools_changed() -> None:
         pass
 
 
+def _settings_signature():
+    """When the settings file last changed, to notice a save in another
+    session (None without a file)."""
+    try:
+        path = settings_file()
+        found = path.stat() if path else None
+    except (OSError, ConfigError):
+        return None
+    return (found.st_mtime_ns, found.st_size) if found else None
+
+
 async def _settings_saved() -> str:
-    """Apply settings the page saved: now, or once the current work is done."""
-    global reload_pending
+    """Apply saved settings. In the middle of this session's work, what they
+    take away applies now and the rest once that work is finished or paused:
+    a full reload would release the work's locks."""
+    global reload_pending, settings_seen
+    settings_seen = _settings_signature()
     if manager is not None and (manager._work or manager.state.locks):
-        # Not in the middle of this session's work: apply it once that ends.
         reload_pending = True
-        return (
-            "Saved. Claude is in the middle of a unit of work, so it uses the "
-            "new settings once that work is finished or paused."
-        )
+        return await _narrow_now()
     reload_pending = False
     return await _reload_settings()
+
+
+async def _saved_limits() -> tuple:
+    """The saved settings, and the policy and rules they give."""
+    loaded = get_settings()
+    check_tool_switches(loaded)
+    config = policy_config(loaded)
+    top = await build_policy(config, loaded.heretto_org, client.resolve_folder_uri)
+    narrowing = narrowing_config(loaded)
+    if narrowing is not None:
+        own = await build_policy(
+            narrowing, loaded.heretto_org, client.resolve_folder_uri
+        )
+        top = intersect(top, own)
+    return loaded, top, build_workflow_settings(config)
+
+
+async def _narrow_now() -> str:
+    """During work: limit the running policy and rules to what the saved
+    settings also allow. This only ever takes away."""
+    global ceiling, saved_meanwhile
+    try:
+        loaded, top, rules = await _saved_limits()
+    except Exception as e:
+        logger.error(f"The saved settings can't be used: {e}")
+        return (
+            "Saved, but Claude can't use these settings yet: "
+            f"{_problem_text(e)}. It keeps working with the earlier settings "
+            "until this is fixed."
+        )
+    ceiling = intersect(ceiling, top)
+    client.policy = narrow(ceiling, access_picks) if access_picks else ceiling
+    manager.settings = stricter(manager.settings, rules)
+    saved_meanwhile = loaded
+    logger.info("Settings saved during work: what they take away applies now")
+    await _tools_changed()
+    return (
+        "Saved. Anything the new settings take away applies now. Claude is "
+        "in the middle of a unit of work, so anything they add waits until "
+        "that work is finished or paused."
+    )
 
 
 async def _reload_settings() -> str:

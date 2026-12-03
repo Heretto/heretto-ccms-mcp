@@ -82,7 +82,7 @@ A profile is a limit: other settings can only narrow it. Each setup also shows t
 
 ![Nested boxes: the Heretto permissions of the agent's account contain the profile, which contains the settings, which contain the access picker. Each layer can only narrow the one outside it, and Heretto's own rules apply inside every layer.](images/setup-limits.svg)
 
-After you edit the settings file by hand, restart your client: in Claude Code, start a new session; in Claude Desktop, quit it completely and open it again.
+After you edit the settings file by hand, Claude uses it at its next Heretto tool call (see [When changes take effect](REFERENCE.md#where-settings-come-from)). If Claude's list of Heretto tools does not change, restart your client: in Claude Code, start a new session; in Claude Desktop, quit it completely and open it again.
 
 ---
 
