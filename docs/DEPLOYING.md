@@ -100,12 +100,13 @@ Claude Desktop installs Python and what the MCP server needs. Authors do not nee
 
 **Every build that you send needs a new version.** Claude Desktop does not replace an installed extension with a `.mcpb` file of the same version. So a new build with the same version, for example after a profile change, does not reach your authors.
 
-**To give a build a new version,** set the same version in two places, then build:
+**To give a build a new version,** pass it to the build script:
 
-- `__version__` in `src/heretto_ccms_mcp/__init__.py`;
-- `"version"` in `desktop-extension/manifest.json`.
+```bash
+python desktop-extension/build.py --profile acme-reviewers.toml --version 1.0.1
+```
 
-The build script stops if the two differ. The version is also in the file name, for example `dist/heretto-ccms-acme-reviewers-1.0.1.mcpb`. Use a version higher than every build that you sent before.
+This sets only the extension's version: the MCP server inside it keeps the release's version. The version is also in the file name, for example `dist/heretto-ccms-acme-reviewers-1.0.1.mcpb`. Use a plain version (`1.0.1`, not `1.0.1-acme`), higher than every build that you sent before. It can't be lower than the MCP server's release. When you take a new release of the MCP server, continue from the higher of your last build version and the release's version.
 
 - **Update:** change the profile, or take the new release of the MCP server. Set a new version, build, and send the new file. Authors install it as in [5. What authors do](#5-what-authors-do). Claude Desktop replaces the older version.
 - **Roll back:** keep each `.mcpb` file that you send. The simplest way back is to build the earlier profile or release again with a new, higher version, and send it as an update. Or tell authors to uninstall the extension in **Settings**, then **Extensions**, and then install the earlier file. After an uninstall, authors may need to fill in the form again.

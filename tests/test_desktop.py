@@ -162,3 +162,28 @@ def test_form_text():
     data = manifest()
     assert "never your own" in data["user_config"]["account"]["description"]
     assert "open Heretto settings" in data["long_description"]
+
+
+def _build_script():
+    import importlib.util
+
+    path = Path(__file__).resolve().parent.parent / "desktop-extension" / "build.py"
+    spec = importlib.util.spec_from_file_location("mcpb_build", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_a_build_version_without_changing_the_package():
+    """Claude Desktop doesn't replace an extension with one of the same
+    version, so every team build needs its own; the MCP server's version
+    stays the release's."""
+    build = _build_script()
+    assert build.build_version(None, "1.0.0") == "1.0.0"
+    assert build.build_version("1.0.3", "1.0.0") == "1.0.3"
+    with pytest.raises(SystemExit, match="plain version"):
+        build.build_version("1.0.1-acme.2", "1.0.0")  # sorts below 1.0.1
+    with pytest.raises(SystemExit, match="lower"):
+        build.build_version("0.9.0", "1.0.0")
+    with pytest.raises(SystemExit, match="version"):
+        build.build_version("one", "1.0.0")
