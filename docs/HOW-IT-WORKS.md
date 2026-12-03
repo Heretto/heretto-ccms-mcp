@@ -424,7 +424,7 @@ To open it:
 
 - **Claude Code and other clients:** these clients cannot show the panel. Ask Claude to "open Heretto settings", and it gives you the command to run in a terminal. Or run it yourself: `heretto-ccms-mcp configure`, with the full path of the MCP server that you installed (see [Install in Claude Code](../README.md#install-in-claude-code)).
 
-<img src="images/settings-page.png" alt="The settings page: Connection, Setup with the five ready-made setups, and the What Claude can do summary" width="720">
+<img src="images/settings-page.png" alt="The settings page: Connection with the agent's account and your Heretto username, Setup with the five ready-made setups, and the What Claude can do summary" width="720">
 
 **Which settings file it edits.** The page edits the settings file that the MCP server reads:
 

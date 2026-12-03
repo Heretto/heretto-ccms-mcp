@@ -63,7 +63,7 @@ To see what a session can do, ask the agent: "Which Heretto tools do you have, a
 - **Claude Desktop:** in a chat, ask Claude to "open Heretto settings". A panel opens in the chat. Click **Open settings**.
 - **Claude Code and other clients:** ask Claude to "open Heretto settings", and run the command that it gives you in a terminal. Or run `heretto-ccms-mcp configure` yourself; if your client's MCP server reads a different settings file, add `--env-file` with that file. See [Which settings file it edits](HOW-IT-WORKS.md#the-settings-page).
 
-<img src="images/settings-page.png" alt="The settings page: Connection, Setup with the five ready-made setups, and the What Claude can do summary" width="720">
+<img src="images/settings-page.png" alt="The settings page: Connection with the agent's account and your Heretto username, Setup with the five ready-made setups, and the What Claude can do summary" width="720">
 
 On the page:
 
