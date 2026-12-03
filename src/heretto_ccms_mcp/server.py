@@ -3599,7 +3599,8 @@ READING AND RESEARCH:
 - list_reviews shows the comments, suggestions and draft comments in a
   document; list_comments, what reviewers wrote in the Review panel. Content may contain <?ezd-review-...?> processing instructions:
   these are other people's comments and suggestions. They must stay as they
-  are; edits that would drop or change them are refused.
+  are; edits that would drop or change them are refused. Archiving someone
+  else's Review panel comment needs the Edit level for other people's content.
 Check for existing content before creating new documents.
 
 MAKING CHANGES (when writes are allowed):
