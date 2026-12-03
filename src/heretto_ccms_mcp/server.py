@@ -2529,14 +2529,15 @@ def _open_settings_panel():
             "This client can't show the settings panel. Ask the user to run "
             f"this in a terminal: {configure_command()}\nIt opens the settings "
             "page in their browser, for the settings file this server reads. "
-            "Then they start a new session." + problem
+            "The saved settings apply at your next Heretto tool call." + problem
         )
     return (
         _text(
             "The Heretto settings panel is showing in the chat. The user opens the "
             "settings page from it and saves there; you can't see the page. When "
-            "they've saved, the new settings apply at once (or after your current "
-            "work, if a unit of work is active)." + problem
+            "they've saved, the new settings apply at once; while a unit of work "
+            "is active, what they add waits until it is finished or paused."
+            + problem
         ),
         {"problem": repair_problem},
     )
@@ -2878,10 +2879,14 @@ async def _choose_access():
             f"most: {_access_text(ceiling)}"
         )
     else:
+        from .settings_app import configure_command
+
         text = (
             f"Current access: {_access_text(client.policy)} This client can't "
-            "show the access picker (Claude Desktop can); the administrator's "
-            "settings set access here."
+            "show the access picker (Claude Desktop can). To change where you "
+            "may work, ask the user to run this in a terminal: "
+            f"{configure_command()}\nIt opens the settings page (Places and "
+            "levels); the saved settings apply at your next Heretto tool call."
         )
     if not shown:
         return _text(text)

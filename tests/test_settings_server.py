@@ -436,3 +436,14 @@ async def test_a_session_in_repair_mode_picks_up_fixed_settings(apps, monkeypatc
     monkeypatch.setattr(apps, "_settings_saved", settings_saved)
     result = await call_tool(apps, "list_work", {})
     assert "open_settings" not in result.content[0].text  # out of repair mode
+
+
+async def test_without_apps_choose_access_points_to_the_settings_page(
+    server, monkeypatch
+):
+    """In Claude Code there's no picker: the model gets the command that
+    opens the settings page instead (IDV-1168 trial)."""
+    monkeypatch.setattr(server, "repair_problem", None)
+    monkeypatch.setattr(server, "_client_shows_apps", lambda: False)
+    text = (await call_tool(server, "choose_access", {})).content[0].text
+    assert "heretto-ccms-mcp configure" in text
