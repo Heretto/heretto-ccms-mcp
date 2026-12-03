@@ -9,7 +9,7 @@ import re
 
 from . import grading
 from .model import WORKING, Outcome, Story
-from .text import _root, text_for
+from .text import _root, text_for, with_changes_accepted
 
 TABLE = "r-error-codes.dita"
 MUST = {TABLE, "c-error-handling.dita", "r-display-symbols.dita"}
@@ -101,6 +101,9 @@ def grade(outcome: Outcome) -> list[str]:
 
 
 def _keys(content: bytes) -> dict:
+    """Each key's text, as it will read once suggestions are accepted (a
+    current-firmware bump proposed as a tracked change is a fair call)."""
+    content = with_changes_accepted(content)
     return {
         keydef.get("keys"): " ".join("".join(keydef.itertext()).split())
         for keydef in _root(content).iter("keydef")
@@ -121,7 +124,7 @@ def _firmware_key_flagged(outcome: Outcome) -> bool:
     created = grading.created(copy)
     hrefs = {
         keydef.get("keys"): (keydef.get("href") or "").rsplit("/", 1)[-1]
-        for keydef in _root(copy.after[KEYS]).iter("keydef")
+        for keydef in _root(with_changes_accepted(copy.after[KEYS])).iter("keydef")
     }
     added = set(after) - set(before)
     if set(before) - set(after):
