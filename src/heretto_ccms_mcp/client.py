@@ -383,12 +383,20 @@ class HerettoCCMSClient:
         )
         if decision.allowed and on_branch and (not path or path[0] != self.work_branch):
             where = "/".join(path) if path else "that location"
+            copy = (
+                " Each branch has its own copy of a document, with its own ID: "
+                "look for this one's at "
+                f"{'/'.join((self.work_branch, *path[1:]))} (get_folder or "
+                "search on that branch)."
+                if path and len(path) > 1
+                else ""
+            )
             decision = Decision(
                 op,
                 False,
                 f"This unit of work is on branch {self.work_branch!r}, and {where} "
-                "isn't. Finish or pause this work, then begin work on that branch "
-                "to change it",
+                f"isn't.{copy} To change {where} itself, finish or pause this "
+                "work, then begin work on its branch",
             )
         if OPERATIONS[op].level == Access.WRITE:
             target = "/".join(path) if path else resource_id

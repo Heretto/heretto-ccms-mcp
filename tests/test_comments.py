@@ -2214,3 +2214,16 @@ async def test_topic_comments_through_the_tools(tools, fake, folder, settings):
     )
     assert "HERETTO_ENABLE_TOOLS" in off["error"]
     assert len(fake.comments[doc]) == 1
+
+
+async def test_the_branch_refusal_says_where_the_copy_is(make_manager, fake):
+    """The same document on another branch has another ID; the refusal says
+    where to look for the copy on the work's branch (IDV-1168 trial)."""
+    prod = fake.add_folder(parent_path="production/docs/documents")
+    theirs = fake.add_doc(prod, "a.dita", content=STEP)
+    manager = make_manager()
+    await manager.begin_work(title="Fix", intent="x", branch="dev")
+    with pytest.raises(PolicyDenied) as refused:
+        await manager.add_topic_comment(theirs, "Outdated?", "Asking")
+    assert "own ID" in str(refused.value)
+    assert "dev/docs/documents/" in str(refused.value)
