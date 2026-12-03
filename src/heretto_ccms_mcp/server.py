@@ -3743,13 +3743,48 @@ async def _dispatch(
     raise ValueError(f"Unknown tool: {name}")
 
 
+# In each search hit: bookkeeping agents don't use (with lang_* IDs, one per
+# locale, and empty values), about two thirds of a hit.
+HIT_NOISE = frozenset(
+    {
+        "@class",
+        "mode",
+        "ownerGroup",
+        "hasExtendedPermissions",
+        "canExecute",
+        "lockToken",
+        "isExistDocument",
+        "checksum",
+        "normalized-checksum",
+        "isDependencyOfProvidedSet",
+        "isDependencyOfProvidedFullSet",
+    }
+)
+
+
+def _compact(value):
+    if isinstance(value, dict):
+        return {
+            k: _compact(v)
+            for k, v in value.items()
+            if k not in HIT_NOISE and not k.startswith("lang_") and v not in ("", None)
+        }
+    if isinstance(value, list):
+        return [_compact(v) for v in value]
+    return value
+
+
 def _without_echo(results: dict) -> dict:
     """Search results without Heretto's echo of the request and its facet
     counts: the tool never asks for facets, and both cost agents thousands of
-    tokens per search (facets also list every author's account)."""
-    return {
+    tokens per search (facets also list every author's account). Each hit
+    is compacted too."""
+    kept = {
         k: v for k, v in results.items() if k not in ("originalRequest", "facetResults")
     }
+    if isinstance(kept.get("hits"), list):
+        kept["hits"] = _compact(kept["hits"])
+    return kept
 
 
 INSTRUCTIONS = """
