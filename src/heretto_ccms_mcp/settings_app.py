@@ -80,7 +80,12 @@ IDLE_SECONDS = 15 * 60
 DEFAULT_OWN_STATUSES = ["draft"]
 
 # The settings this page writes. Everything else in the file is kept as is.
-CONNECTION_KEYS = ("HERETTO_ORG", "HERETTO_BASE_URL", "HERETTO_ACCOUNT")
+CONNECTION_KEYS = (
+    "HERETTO_ORG",
+    "HERETTO_BASE_URL",
+    "HERETTO_ACCOUNT",
+    "HERETTO_ACCOUNTABLE_USER",
+)
 PLACE_KEYS = (
     "HERETTO_ACCESS",
     "HERETTO_WRITE_BRANCHES",
@@ -372,6 +377,7 @@ def form_changes(form: dict, current: dict[str, str]) -> dict[str, Optional[str]
         "HERETTO_ORG": given("org"),
         "HERETTO_BASE_URL": given("base_url"),
         "HERETTO_ACCOUNT": given("account"),
+        "HERETTO_ACCOUNTABLE_USER": given("accountable_user"),
         "HERETTO_PROFILE": profile,
     }
     if current.get("HERETTO_POLICY_FILE"):
@@ -405,7 +411,9 @@ class Problem:
 
 
 def _field_of(message: str) -> Optional[str]:
-    for name in (*MANAGED_KEYS, "HERETTO_POLICY_FILE", "HERETTO_DISABLE_TOOLS"):
+    # The longest name first: HERETTO_ACCOUNT is inside HERETTO_ACCOUNTABLE_USER.
+    names = (*MANAGED_KEYS, "HERETTO_POLICY_FILE", "HERETTO_DISABLE_TOOLS")
+    for name in sorted(names, key=len, reverse=True):
         if name in message:
             return name
     return None
@@ -455,6 +463,9 @@ async def check_settings(
                         "HERETTO_AGENT_ID",
                     )
                 ]
+            from .server import check_accountable_user
+
+            check_accountable_user(settings)
 
         async def no_folders(uuid: str) -> str:
             raise PolicyError(
@@ -848,6 +859,7 @@ def page_state(env_file: Path) -> dict:
             "org": org,
             "base_url": values.get("HERETTO_BASE_URL", ""),
             "account": account,
+            "accountable_user": values.get("HERETTO_ACCOUNTABLE_USER", ""),
             "token_stored": token_stored
             or token_in_file
             or bool(os.environ.get("HERETTO_API_TOKEN")),

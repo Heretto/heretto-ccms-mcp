@@ -267,7 +267,12 @@ def test_options_become_settings():
 
 
 FORM = {
-    "connection": {"org": "acme", "account": "bot@acme.com", "token": "new-token"},
+    "connection": {
+        "org": "acme",
+        "account": "bot@acme.com",
+        "accountable_user": "jane@acme.com",
+        "token": "new-token",
+    },
     "profile": "",
     "places": [
         {"place": "staging", "level": "suggest", "create": False},
@@ -296,6 +301,7 @@ def test_save_writes_settings_and_the_token_goes_to_the_keychain(tmp_path, keych
         "HERETTO_WHEN_LOCKED": "wait",
         "HERETTO_ORG": "acme",
         "HERETTO_ACCOUNT": "bot@acme.com",
+        "HERETTO_ACCOUNTABLE_USER": "jane@acme.com",
         "HERETTO_ACCESS": "write",
         "HERETTO_WRITE_BRANCHES": "agent-work,staging:suggest",
         "HERETTO_AGENT_ID": "claude-docs",
@@ -327,7 +333,10 @@ def test_settings_from_the_environment_are_not_written(tmp_path, monkeypatch):
     signed_in(client)
     state = client.get("/api/state", headers=HEADERS).json()
     assert state["fixed"] == ["HERETTO_ORG"]
-    form = {**FORM, "connection": {"account": "bot@acme.com"}}
+    form = {
+        **FORM,
+        "connection": {"account": "bot@acme.com", "accountable_user": "jane@acme.com"},
+    }
     assert client.post("/api/save", json={"form": form}, headers=HEADERS).json()["ok"]
     assert "HERETTO_ORG" not in envfile.read(env_file)
 
@@ -554,6 +563,22 @@ async def test_a_bad_agent_id_is_a_problem():
     assert problems and problems[0].field == "HERETTO_AGENT_ID"
 
 
+async def test_writing_needs_the_accountable_person_and_says_where():
+    values = {
+        "HERETTO_ORG": "acme",
+        "HERETTO_ACCOUNT": "bot@acme.com",
+        "HERETTO_ACCESS": "write",
+        "HERETTO_AGENT_ID": "claude-docs",
+    }
+    problems = await settings_app.check_settings(values)
+    assert problems and problems[0].field == "HERETTO_ACCOUNTABLE_USER"
+    same = {**values, "HERETTO_ACCOUNTABLE_USER": "Bot@acme.com"}
+    problems = await settings_app.check_settings(same)
+    assert "agent's own account" in problems[0].message
+    ok = {**values, "HERETTO_ACCOUNTABLE_USER": "jane@acme.com"}
+    assert await settings_app.check_settings(ok) == []
+
+
 def test_a_relative_env_file_is_refused(monkeypatch):
     monkeypatch.setenv("HERETTO_ENV_FILE", "settings.env")
     with pytest.raises(settings_app.ConfigError, match="absolute path"):
@@ -565,6 +590,7 @@ def test_save_takes_the_connection_from_the_environment(
 ):
     monkeypatch.setenv("HERETTO_ORG", "acme")
     monkeypatch.setenv("HERETTO_ACCOUNT", "bot@acme.com")
+    monkeypatch.setenv("HERETTO_ACCOUNTABLE_USER", "jane@acme.com")  # the form's
     client, env_file, _ = make(tmp_path)
     signed_in(client)
     form = {**FORM, "connection": {"token": "new-token"}}

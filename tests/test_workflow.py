@@ -18,7 +18,7 @@ from .fake_heretto import FakeHeretto
 ME = "user@example.com"  # the client's account (see conftest settings)
 # New DITA documents need a DOCTYPE.
 NEW_TOPIC = (
-    b'<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd">' b"<topic/>"
+    b'<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd"><topic/>'
 )
 
 
@@ -71,6 +71,7 @@ def make_manager(ccms, state, clock):
             build_workflow_settings(PolicyConfig(version=1, **config)),
             state,
             agent_id="docs-bot",
+            accountable_user="jane.smith@acme.com",
             client_info=lambda: "test-client/1.0",
             sleep=sleep or no_sleep,
             clock=clock,
@@ -153,7 +154,8 @@ async def test_each_write_is_its_own_finalized_commit(manager, fake, folder):
         "Work: Fix install docs",
         "Agent: docs-bot",
         "Client: test-client/1.0",
-        f"Accountable-User: {ME}",
+        f"Agent-Account: {ME}",
+        "Accountable-User: jane.smith@acme.com",
         "Ticket: DOC-1432",
     ):
         assert line in message
@@ -468,7 +470,8 @@ async def test_finish_work_report(manager, fake, folder, state):
     assert events[0] == "begin_work" and events[-1] == "finish_work"
     assert entries[0]["agent"] == "docs-bot"
     assert entries[0]["client"] == "test-client/1.0"
-    assert entries[0]["accountable_user"] == ME
+    assert entries[0]["accountable_user"] == "jane.smith@acme.com"
+    assert entries[0]["agent_account"] == ME
     assert "write" in events and "blocked" in events
 
 

@@ -65,6 +65,9 @@ class Settings(BaseSettings):
 
     # Agent identity and local state (journal, audit log), needed for writes
     heretto_agent_id: Optional[str] = None
+    # The person who set up the agent, recorded on every change as the one
+    # accountable for its work: their own Heretto username, never the agent's.
+    heretto_accountable_user: Optional[str] = None
     heretto_state_dir: str = "~/.heretto-ccms-mcp"
 
     # Folders upload_file and replace_file may read from. Unset: no uploads.
@@ -104,11 +107,27 @@ class Settings(BaseSettings):
             raise ValueError("HERETTO_ORG must be a plain organization name")
         return value
 
-    @field_validator("heretto_account", "heretto_agent_id", mode="before")
+    @field_validator(
+        "heretto_account", "heretto_agent_id", "heretto_accountable_user", mode="before"
+    )
     @classmethod
     def _not_blank(cls, value, info):
         if isinstance(value, str) and not value.strip():
             raise ValueError(f"{info.field_name.upper()} is set but empty")
+        return value
+
+    @field_validator("heretto_accountable_user")
+    @classmethod
+    def _one_plain_line(cls, value: Optional[str]) -> Optional[str]:
+        # It goes into every commit message: no line breaks or control
+        # characters that could add or fake a provenance line.
+        if value is None:
+            return None
+        value = value.strip()
+        if len(value) > 200 or any(ord(c) < 32 or ord(c) == 127 for c in value):
+            raise ValueError(
+                "HERETTO_ACCOUNTABLE_USER must be your Heretto username, on one line"
+            )
         return value
 
     @field_validator("heretto_api_token", mode="before")

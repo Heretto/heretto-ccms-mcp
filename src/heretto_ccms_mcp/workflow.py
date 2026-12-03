@@ -440,6 +440,7 @@ class WorkManager:
         settings: WorkflowSettings,
         state: AgentState,
         agent_id: str,
+        accountable_user: Optional[str] = None,
         client_info: Callable[[], Optional[str]] = lambda: None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
@@ -449,6 +450,8 @@ class WorkManager:
         self.settings = settings
         self.state = state
         self.agent_id = agent_id
+        # The person on whose behalf the agent works (HERETTO_ACCOUNTABLE_USER).
+        self.accountable_user = accountable_user
         self.client_info = client_info
         self.sleep = sleep
         self.clock = clock
@@ -534,7 +537,8 @@ class WorkManager:
             branch=branch,
             agent=self.agent_id,
             client=self._client_name(),
-            accountable_user=self.account,
+            agent_account=self.account,
+            accountable_user=self.accountable_user,
         )
         return {
             "work_id": self._work["id"],
@@ -3198,7 +3202,9 @@ class WorkManager:
         client = self._client_name()
         if client:
             lines.append(f"Client: {client}")
-        lines.append(f"Accountable-User: {self.account}")
+        lines.append(f"Agent-Account: {self.account}")
+        if self.accountable_user:
+            lines.append(f"Accountable-User: {self.accountable_user}")
         if work.get("ticket"):
             lines.append(f"Ticket: {work['ticket']}")
         if work.get("branch"):

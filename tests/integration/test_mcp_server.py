@@ -114,6 +114,7 @@ async def test_real_server_writes_over_stdio(live_config, run_folder, tmp_path):
         "HERETTO_ACCESS": "write",
         "HERETTO_WRITE_PATHS": run_folder[1],
         "HERETTO_AGENT_ID": "stdio-integration",
+        "HERETTO_ACCOUNTABLE_USER": "integration-owner@example.com",
         "HERETTO_STATE_DIR": str(state_dir),
         "PYTHONPATH": str(SRC),
     }

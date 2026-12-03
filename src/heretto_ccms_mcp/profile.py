@@ -81,6 +81,7 @@ SETTINGS_KEYS = (
 FORBIDDEN_KEYS = {
     "account": "the account is each person's own",
     "api_token": "the API token is each person's own",
+    "accountable_user": "the person accountable is each person's own",
     "policy_file": "put the policy in the profile's [policy] table",
     "profile": "a profile can't select another",
     "env_file": "a profile can't name a settings file",

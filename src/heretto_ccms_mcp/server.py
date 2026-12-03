@@ -1929,6 +1929,24 @@ async def _verify_scopes(ccms: HerettoCCMSClient) -> None:
             )
 
 
+def check_accountable_user(loaded) -> str:
+    """The person on whose behalf the agent writes: required for writing, and
+    never the agent's own account."""
+    person = loaded.heretto_accountable_user
+    if not person:
+        raise PolicyError(
+            "Writing requires HERETTO_ACCOUNTABLE_USER: the Heretto username of the "
+            "person who set up the agent, recorded on every change as accountable "
+            "for its work"
+        )
+    if person.casefold() == (loaded.heretto_account or "").strip().casefold():
+        raise PolicyError(
+            "HERETTO_ACCOUNTABLE_USER is the agent's own account: enter your own "
+            "Heretto username, the person accountable for the agent's work"
+        )
+    return person
+
+
 async def _start_work_manager(loaded, ccms, workflow_settings) -> WorkManager:
     """Writes are possible: require an agent identity, claim the account on this
     machine, and finish anything a previous crash left behind."""
@@ -1939,10 +1957,16 @@ async def _start_work_manager(loaded, ccms, workflow_settings) -> WorkManager:
             "(letters, digits, . _ @ -), recorded on every commit. Give each agent "
             "its own Heretto account."
         )
+    person = check_accountable_user(loaded)
     state_dir = Path(loaded.heretto_state_dir).expanduser()
     state = AgentState(state_dir, account_key(loaded.base_url, loaded.heretto_account))
     work = WorkManager(
-        ccms, workflow_settings, state, agent_id, client_info=lambda: client_name
+        ccms,
+        workflow_settings,
+        state,
+        agent_id,
+        accountable_user=person,
+        client_info=lambda: client_name,
     )
     # Another session with this account may be running (Claude Desktop starts
     # one for chat and one for Cowork and Code). Writing is claimed per unit of
@@ -2350,6 +2374,7 @@ def connection() -> dict:
     levels = places(client.policy)
     result = {
         "account": settings.heretto_account,
+        "accountable_user": settings.heretto_accountable_user,
         "instance": settings.base_url,
         "settings": settings_source(),
         "changes": where,
@@ -3683,6 +3708,10 @@ track_changes or suggest_change), comment (describe changes in comments) or
 view (tell the user instead). The level also says if you may create new
 content there (create). Once you hand your document on (for example set it to
 in_review), it's shared and gets the place's level too.
+Ownership changes only how you make a change (directly, or as a suggestion or
+comment). Everything else applies to your own documents too: check what
+reuses or links to a document before you change it, follow the style guide,
+and keep other people's comments and suggestions.
 
 LOCKED DOCUMENTS:
 A write or checkout may return status "blocked" (someone else holds the lock or
