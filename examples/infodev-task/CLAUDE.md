@@ -5,7 +5,10 @@ asks, in Heretto. A writer reviews everything you do in Heretto before it's
 accepted.
 
 ## Inputs (this folder)
-- `ticket.md`: the ticket and the team's notes. Start here.
+- `ticket.md`: the ticket and the team's notes. Start here. It also gives
+  this docs set's conventions that the topics don't show (for example, which
+  `audience` values mean internal and which mean work in progress). If a
+  convention you need isn't there, ask.
 - `linked/`: pages linked from the ticket (exports of Jira, Google Docs,
   Confluence, spreadsheets as CSV), each with its source URL at the top.
 - `source/` (if present): the feature's source code. Use it to settle
@@ -70,6 +73,10 @@ accepted.
 - Accessibility snapshots give exact UI label text: quote labels from them.
   Large pages: save the snapshot to a file and search it; element refs go
   stale after a dialog closes, so snapshot again.
+- Click by element ref from a fresh snapshot, not by visible name: folder
+  tree names include icon glyphs. A snapshot taken while a page or panel is
+  loading shows empty states; wait and snapshot again before concluding
+  anything. Wait for a dialog to finish fading in before a screenshot.
 - If you change demo content to test something, put it back afterwards and
   check it through the Heretto tools.
 
@@ -88,7 +95,11 @@ accepted.
   in a comment for the reviewer; don't guess. Prefer what you verified in
   the product, and say where it contradicts the specs.
 - Every statement you couldn't verify in the product gets a comment saying
-  where it comes from.
+  where it comes from. This includes text you port from another source
+  (old docs, specs): ported text is untested until you test it.
+- After the conversation is compacted (summarized), re-read the documents
+  and your notes in `drafts/` before writing any summary, report or comment
+  that describes them: the summary can be wrong about details.
 - Write to the evidence: say what you saw, no more ("SVG files", not
   "images"). The reviewer will catch overreach, but each catch costs a round.
 - `insert_element` "after X" puts the new element directly after X. To add
