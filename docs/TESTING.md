@@ -7,7 +7,7 @@ You will:
 1. Install the MCP server and connect Claude, read-only.
 2. Make a sandbox folder in Heretto.
 3. Let Claude change content in the sandbox only.
-4. Do four short tasks: a question, an edit, a review and a reply to your feedback.
+4. Do five short tasks: a question, an edit, a review, a reply to your feedback, and Claude's own draft with the levels.
 
 What Claude can and cannot do, and why, is in [SETUPS.md](SETUPS.md#what-the-default-does). How it works is in [HOW-IT-WORKS.md](HOW-IT-WORKS.md).
 
@@ -62,7 +62,7 @@ Ask again:
 
 The list must now also include `begin_work`, `finish_work`, `edit_document`, `create_document`, `update_metadata`, `suggest_change` and `add_comment`. Claude must say that it can make changes only in the sandbox.
 
-## Step 4: Four first tasks
+## Step 4: Five first tasks
 
 Do these in order. Replace the names in *italics* with your own.
 
@@ -102,6 +102,25 @@ In the Review panel, reply to one of Claude's suggestion cards with a question. 
 > I reviewed your changes to *t-calibrating.dita* in the Review panel. Address my feedback.
 
 **What to expect:** Claude reads the cards and your replies (`list_comments`). It answers your question on the card (`reply_to_comment`), proposes a new tracked change where you rejected one, and does not change the accepted change. It resolves the comments that it dealt with. It archives a comment only when you ask, as with **Archive** in the panel.
+
+### Task 5: Claude's own draft, and the levels
+
+This task shows how Claude treats its own drafts and other people's content. See [Your content and other people's](HOW-IT-WORKS.md#your-content-and-other-peoples). Before you change a level, ask Claude to finish any open work.
+
+1. In the settings page, under **Where Claude works**, set the sandbox's level to **Suggest**. Keep **Can create** on. Click **Save settings**.
+2. Ask:
+
+   > In the sandbox, create a concept topic *t-agent-draft.dita* about *calibration intervals*. Then fix *one sentence* in it. Then, in *t-installing.dita*, *shorten the first paragraph*. Finish the work and show me the report.
+
+   **What to expect:** the new topic is Claude's own draft: its account created it, and it is still a draft. Claude edits it directly, with no tracked changes or comments. *t-installing.dita* is not Claude's, so its change is a tracked change, with a card in the Review panel. If Claude tries a direct edit there, the MCP server refuses it with a message such as `<path> is owned by <owner>. Where it is, the settings allow only suggestions (tracked changes) and comments on other people's content, so this isn't allowed. Propose it as tracked changes`.
+3. Set the sandbox's level to **Comment**, and save. Ask Claude to change another of your sandbox topics.
+
+   **What to expect:** Claude does not edit the topic, directly or with tracked changes. If it tries, the MCP server refuses, with a message such as `... the settings allow only comments on other people's content, so this isn't allowed. Leave a comment (add_comment or add_draft_comment) instead`. Claude can add a comment instead.
+4. Set the level to **Read only**, and save. Ask again.
+
+   **What to expect:** Claude neither edits nor comments on your topics. If it tries, the MCP server refuses, with a message such as `... the settings allow only reading on other people's content`. Claude tells you what it would change instead. At every level, Claude can still edit *t-agent-draft.dita* directly while it is a draft.
+
+When you are done, set the sandbox back to **Edit**.
 
 ## Rules of thumb
 

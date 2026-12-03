@@ -10,6 +10,17 @@ The Heretto CCMS MCP server makes AI agents working members of your documentatio
 
 All tools, and which are on by default, are in [Tools](#tools).
 
+### Start here
+
+| You are | Read |
+|---|---|
+| A writer who wants to try it in Claude Desktop | [Install in Claude Desktop](#install-in-claude-desktop), then [TESTING.md](docs/TESTING.md) |
+| A Claude Code user | [Install in Claude Code](#install-in-claude-code), then the [DITA plugin](#dita-plugin-for-claude-code) |
+| An administrator who rolls it out to a team | [SETUPS.md](docs/SETUPS.md), then [DEPLOYING.md](docs/DEPLOYING.md) |
+| Evaluating governance and security | [Governance](docs/GOVERNANCE.md), then [SECURITY.md](docs/SECURITY.md) |
+
+New terms are in the [glossary](docs/GLOSSARY.md).
+
 ## Governance
 
 Anyone can now use AI to write documentation. The hard problem is trusting it. Our principle is that **the amount of autonomy you can safely give an agent is set by how much of its work you can govern**. Structured content makes much of that work verifiable and controllable, so the MCP server is built on it:
@@ -223,6 +234,7 @@ The settings panel and the access picker also use `settings_open`, `access_find_
 | [docs/SETUPS.md](docs/SETUPS.md) | The defaults and the five setups |
 | [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) | Units of work, branches, commits, locks, granular edits, tracked changes, comments and the work report |
 | [docs/DEPLOYING.md](docs/DEPLOYING.md) | Rolling out a setup to a team, with your own profiles and Claude Desktop extension |
+| [docs/GLOSSARY.md](docs/GLOSSARY.md) | Short definitions of the terms in these pages |
 | [docs/REFERENCE.md](docs/REFERENCE.md) | Every setting, the profile and policy file formats, every tool, and installing by hand |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Error messages and what to do, and how to report a problem |
 | [docs/SECURITY.md](docs/SECURITY.md) | The safety model and its known limits |

@@ -98,12 +98,21 @@ Claude Desktop installs Python and what the MCP server needs. Authors do not nee
 
 ## Updating and rolling back
 
-- **Update:** change the profile, build again, and send the new file. Authors install it over the old one. Their form values stay.
-- **Roll back:** keep each `.mcpb` file that you send. To roll back, send the earlier file. Authors install it over the newer one.
-- **New server version:** build again from the new release, with the same profile.
+**Every build that you send needs a new version.** Claude Desktop does not replace an installed extension with a `.mcpb` file of the same version. So a new build with the same version, for example after a profile change, does not reach your authors.
+
+**To give a build a new version,** set the same version in two places, then build:
+
+- `__version__` in `src/heretto_ccms_mcp/__init__.py`;
+- `"version"` in `desktop-extension/manifest.json`.
+
+The build script stops if the two differ. The version is also in the file name, for example `dist/heretto-ccms-acme-reviewers-1.0.1.mcpb`. Use a version higher than every build that you sent before.
+
+- **Update:** change the profile, or take the new release of the MCP server. Set a new version, build, and send the new file. Authors install it as in [5. What authors do](#5-what-authors-do). Claude Desktop replaces the older version.
+- **Roll back:** keep each `.mcpb` file that you send. The simplest way back is to build the earlier profile or release again with a new, higher version, and send it as an update. Or tell authors to uninstall the extension in **Settings**, then **Extensions**, and then install the earlier file. After an uninstall, authors may need to fill in the form again.
+- **Before they install,** authors ask Claude to finish or pause any open work.
 - **Changes take effect** when Claude Desktop starts the MCP server again. Tell authors to quit Claude Desktop completely and open it again.
 
-Give each build a clear name, or keep a list, so that you know which setup each author has. An author can check the profile in the settings page, or in the `connection` that the agent's `begin_work` result shows.
+Keep a list of the versions that you sent, with the profile of each, so that you know which setup each author has. An author can check the profile in the settings page, or in the `connection` that the agent's `begin_work` result shows.
 
 ## What authors cannot change
 
