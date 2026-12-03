@@ -29,7 +29,11 @@ async def handle(tools, doc_id, xpath):
 
 
 async def edit(tools, doc_id, scope_id, operations, track=False, reason="Integration"):
-    extra = {"scope_id": scope_id} if scope_id is not None else {}
+    extra = (
+        {"scope_id": scope_id}
+        if scope_id is not None
+        else {"targets": [{"handle": "e1"}]}
+    )
     return await tools.call(
         "edit_document",
         document_id=doc_id,
@@ -427,6 +431,7 @@ async def test_an_attribute_change_reviewers_can_resolve(sandbox, tools, live_cl
         reason="This step is required",
         track_changes=True,
         track_attributes_as="element_replacement",
+        targets=[{"handle": "e1"}],
     )
     assert result["validation"]["is_valid"] is True, result["validation"]
     [sid] = result["operations"][0]["suggestion_ids"]

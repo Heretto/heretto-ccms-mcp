@@ -40,6 +40,7 @@ async def test_reviewer_profile_suggests_and_refuses_direct_changes(sandbox, too
             document_id=doc_id,
             operations=[edit],
             reason="Integration: direct edit",
+            targets=[{"handle": "e1"}],
         )
     assert await sandbox.client.get_document_content(doc_id) == before
     with pytest.raises(ToolError, match="Suggestions-only mode is on"):
@@ -62,6 +63,7 @@ async def test_reviewer_profile_suggests_and_refuses_direct_changes(sandbox, too
         operations=[edit],
         reason="Integration: suggested edit",
         track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     assert result["status"] == "committed"
     content = await sandbox.client.get_document_content(doc_id)

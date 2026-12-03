@@ -62,12 +62,18 @@ def add_record(fake, doc):
 async def run(tool, manager, fake, doc):
     edit = {"op": "replace_text", "target": "e3", "find": "Old", "replace_with": "New"}
     if tool == "edit_untracked":
-        return await manager.edit_document(doc, [edit], reason="r")
+        return await manager.edit_document(
+            doc, [edit], reason="r", targets=[{"handle": "e1"}]
+        )
     if tool == "edit_tracked":
-        return await manager.edit_document(doc, [edit], reason="r", track_changes=True)
+        return await manager.edit_document(
+            doc, [edit], reason="r", track_changes=True, targets=[{"handle": "e1"}]
+        )
     if tool == "edit_comment_op":
         op = {"op": "comment", "target": "e3", "text": "Check"}
-        return await manager.edit_document(doc, [op], reason="r")
+        return await manager.edit_document(
+            doc, [op], reason="r", targets=[{"handle": "e1"}]
+        )
     if tool == "suggest_change":
         return await manager.suggest_change(doc, "Old", "New", reason="r")
     if tool == "update_content":
@@ -273,7 +279,9 @@ async def test_edit_document_resolve_operation_needs_full_editing(
     await begin(manager)
     op = {"op": "resolve_suggestion", "suggestion_id": "s1", "action": "accept"}
     with pytest.raises(PolicyDenied, match="reviewer"):
-        await manager.edit_document(doc, [op], reason="r", track_changes=True)
+        await manager.edit_document(
+            doc, [op], reason="r", track_changes=True, targets=[{"handle": "e1"}]
+        )
     assert fake.writes() == []
 
 

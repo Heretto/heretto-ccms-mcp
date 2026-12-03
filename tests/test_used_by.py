@@ -70,6 +70,7 @@ EDITS = {
             }
         ],
         reason="Clearer title",
+        targets=[{"handle": "e1"}],
     ),
     "update_content": lambda m, doc: m.update_content(
         doc, TOPIC.replace(b"three", b"five"), reason="Five seconds"

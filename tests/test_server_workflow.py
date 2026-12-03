@@ -1139,28 +1139,8 @@ async def test_replace_file_doesnt_rewrite_xml_documents(tools, fake, uploads):
     assert fake.docs[doc].content == TOPIC
 
 
-# Optional and inline scope on edit_document
-
-
-async def test_edit_without_a_scope_just_applies(tools, fake):
-    doc = fake.add_doc(fake.add_folder(), "t.dita", content=TOPIC)
-    await tools("begin_work", title="t", intent="i")
-    result = await tools(
-        "edit_document",
-        document_id=doc,
-        operations=[
-            {
-                "op": "replace_text",
-                "target": "e6",
-                "find": "three",
-                "replace_with": "five",
-            }
-        ],
-        reason="Firmware 2 timings",
-    )
-    assert result["status"] == "committed"
-    assert result["updated"][0]["handle"] == "e6"
-    assert fake.docs[doc].content == TOPIC.replace(b"three", b"five")
+# Inline scope on edit_document (an edit with none is refused: see
+# test_guarantees_workflow)
 
 
 async def test_inline_targets_confine_the_edit(tools, fake):
@@ -1200,6 +1180,32 @@ async def test_inline_targets_confine_the_edit(tools, fake):
     assert ok["status"] == "committed"
 
 
+async def test_an_element_added_next_to_a_target_is_shown(tools, fake):
+    """A target covers inserting right after it; the new element is outside
+    the target, so the result shows it too, with its handle."""
+    doc = fake.add_doc(fake.add_folder(), "t.dita", content=TOPIC)
+    await tools("begin_work", title="t", intent="i")
+    result = await tools(
+        "edit_document",
+        document_id=doc,
+        targets=[{"handle": "e7"}],
+        operations=[
+            {
+                "op": "insert_element",
+                "target": "e7",
+                "position": "after",
+                "xml": "<step><cmd>Release CAL.</cmd></step>",
+            }
+        ],
+        reason="r",
+    )
+    assert result["status"] == "committed", result
+    shown = [u["handle"] for u in result["updated"]]
+    new = result["operations"][0]["handle"]
+    assert shown == ["e7", new]
+    assert "Release CAL." in result["updated"][1]["xml"]
+
+
 async def test_scope_id_and_targets_are_mutually_exclusive(tools, fake):
     doc = fake.add_doc(fake.add_folder(), "t.dita", content=TOPIC)
     await tools("begin_work", title="t", intent="i")
@@ -1222,22 +1228,9 @@ async def test_scope_id_and_targets_are_mutually_exclusive(tools, fake):
     assert "not both" in result["error"]
 
 
-async def test_edit_audit_records_whether_it_was_confined(tools, fake, tmp_path):
+async def test_edit_audit_records_each_edit(tools, fake, tmp_path):
     doc = fake.add_doc(fake.add_folder(), "t.dita", content=TOPIC)
     work = await tools("begin_work", title="t", intent="i")
-    await tools(
-        "edit_document",
-        document_id=doc,
-        operations=[
-            {
-                "op": "set_attribute",
-                "target": "e6",
-                "name": "importance",
-                "value": "high",
-            }
-        ],
-        reason="open",
-    )
     await tools(
         "edit_document",
         document_id=doc,
@@ -1254,7 +1247,9 @@ async def test_edit_audit_records_whether_it_was_confined(tools, fake, tmp_path)
     )
     log = (tmp_path / "work" / f"{work['work_id']}.jsonl").read_text()
     edits = [json.loads(line) for line in log.splitlines() if '"event": "edit"' in line]
-    assert [e["confined"] for e in edits] == [False, True]
+    assert [(e["rewrites_document"], e["operations"][0]["target"]) for e in edits] == [
+        (False, "e7")
+    ]
 
 
 # Review actions as edit_document operations
@@ -1275,6 +1270,7 @@ async def test_comment_and_resolve_through_edit_document(tools, fake):
             }
         ],
         reason="Question for the SME",
+        targets=[{"handle": "e1"}],
     )
     comment_id = added["operations"][0]["comment_id"]
     assert 'author="user@example.com"'.encode() in fake.docs[doc].content
@@ -1291,6 +1287,7 @@ async def test_comment_and_resolve_through_edit_document(tools, fake):
             }
         ],
         reason="Confirmed CAL",
+        targets=[{"handle": "e1"}],
     )
     assert resolved["status"] == "committed"
     assert b'disposition="completed"' in fake.docs[doc].content
@@ -1312,6 +1309,7 @@ async def test_resolve_comment_by_handle_for_a_comment_with_no_id(tools, fake):
             {"op": "resolve_comment", "target": handle, "disposition": "completed"}
         ],
         reason="Addressed Pat's note",
+        targets=[{"handle": "e1"}],
     )
     assert result["status"] == "committed"
     assert b'disposition="completed"' in fake.docs[doc].content
@@ -1334,6 +1332,7 @@ async def test_resolve_suggestion_through_edit_document(tools, fake):
         ],
         reason="Suggest firmware 2 timing",
         track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     sid = suggested["operations"][0]["suggestion_ids"][0]
     accepted = await tools(
@@ -1343,6 +1342,7 @@ async def test_resolve_suggestion_through_edit_document(tools, fake):
             {"op": "resolve_suggestion", "suggestion_id": sid, "action": "accept"}
         ],
         reason="Accept the timing change",
+        targets=[{"handle": "e1"}],
     )
     assert accepted["status"] == "committed"
     assert fake.docs[doc].content == TOPIC.replace(b"three", b"five")
@@ -1369,6 +1369,7 @@ async def test_a_reviewer_can_suggest_and_comment_in_one_call(tools, fake):
         ],
         reason="Review round 1",
         track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     assert result["status"] == "committed"
     listed = await tools("list_reviews", document_id=doc)
@@ -1516,6 +1517,7 @@ async def test_a_removal_shows_what_was_removed(tools, fake):
         document_id=doc,
         operations=[{"op": "remove_element", "target": "e7"}],
         reason="Drop the waiting step",
+        targets=[{"handle": "e7"}],
     )
     [removed] = [u for u in result["updated"] if u["handle"] == "e7"]
     assert removed["removed"] is True
@@ -1588,7 +1590,11 @@ async def test_refusal_by_status_through_the_tools(tools, fake):
     await tools("begin_work", title="Edit", intent="test")
     edit = {"op": "replace_text", "target": "e2", "find": "Old", "replace_with": "New"}
     refused = await tools(
-        "edit_document", document_id=doc, operations=[edit], reason="r"
+        "edit_document",
+        document_id=doc,
+        operations=[edit],
+        reason="r",
+        targets=[{"handle": "e1"}],
     )
     assert "In Review" in refused["error"] and "track_changes" in refused["error"]
     tracked = await tools(
@@ -1597,6 +1603,7 @@ async def test_refusal_by_status_through_the_tools(tools, fake):
         operations=[edit],
         reason="r",
         track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     assert tracked["status"] == "committed"
 

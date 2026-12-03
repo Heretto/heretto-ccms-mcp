@@ -399,12 +399,13 @@ About these rules:
 
 ## Tools
 
-The server has 59 tools. Which tools the agent sees depends on the settings:
+The server has 62 tools. The agent sees only the ones that its settings allow. For the list of all tools, what each does, and which are on by default, see [Tools in the README](../README.md#tools). This section gives each tool's arguments and results.
 
-- **Read-only (the default):** 24 tools: `get_document`, `get_document_content`, `read_document`, `find_in_document`, `list_reviews`, `list_comments`, `list_templates`, `get_template`, `get_document_bundle`, `get_folder`, `get_lock`, `get_dependencies`, `get_inbound_links`, `get_quality_report`, `export_quality_report`, `get_content_overview`, `get_insights_report`, `list_locales`, `get_localization_status`, `list_localization_jobs`, `get_branches`, `get_releases`, `search` and `choose_access`. Clients that show MCP Apps also get the two access picker tools, which only the picker uses.
-- **With writing on:** also the unit-of-work tools and the write tools.
+- **Read-only (the default):** the reading, link, report, localization and review-reading tools, `open_settings` and `choose_access`.
+- **With changes on:** also the unit-of-work tools and the write tools.
 - **Only when configured:** `get_style_rules` (needs `HERETTO_STYLE_GUIDE`), `upload_file` and `replace_file` (need `HERETTO_UPLOAD_DIRS`), and the publishing tools (need `HERETTO_PUBLISH_SCENARIOS`).
 - **Beta tools** are off until you turn them on. See [Beta tools](#beta-tools).
+- **Panel tools:** `settings_open`, `access_find_folders` and `access_save` are used only by the settings panel and the access picker. The agent does not see them.
 
 The tool names below are exact. In Claude Code, a tool's full name has a prefix, such as `mcp__heretto-ccms__search`.
 
@@ -550,14 +551,14 @@ Returns: {"document_id", "matches": [{"handle", "element", "path", "xml" | "attr
 An XPath runs in a separate process that is stopped after 10 seconds. Long values are shortened, with `truncated` set. There's no regular-expression search.
 
 #### edit_document
-Change an XML document with atomic operations on elements named by handle. All operations apply together, or none do, as one commit (or, inside `begin_change`, as part of the group's commit); everything not targeted stays byte-for-byte unchanged. With `track_changes`, each operation becomes a suggestion reviewers accept or reject in Heretto; without it the change is direct. Optionally confine the edit by passing `targets` (or a `scope_id` from `declare_scope`): operations outside them are refused (see [What a target covers](HOW-IT-WORKS.md#what-a-target-covers)).
+Change an XML document with atomic operations on elements named by handle. All operations apply together, or none do, as one commit (or, inside `begin_change`, as part of the group's commit); everything not targeted stays byte-for-byte unchanged. With `track_changes`, each operation becomes a suggestion reviewers accept or reject in Heretto; without it the change is direct. Every call names what it may change, with `targets` or a `scope_id` from `declare_scope`; a call with neither is refused, and so is any operation outside them (see [Granular edits](HOW-IT-WORKS.md#granular-edits) and [What a target covers](HOW-IT-WORKS.md#what-a-target-covers)). To rewrite a whole document, target its root element.
 ```
 Arguments:
 - document_id: UUID of the document
 - operations: list of operations (below), applied in order, all or none
 - reason: why (the commit message)
-- targets: optional [{"handle", "attribute"?}] to confine the edit
-- scope_id: optional, from declare_scope (instead of targets)
+- targets: [{"handle", "attribute"?}], the elements or attributes this edit may change
+- scope_id: from declare_scope, instead of targets (one of the two is required)
 - track_changes: make the operations suggestions for review (default false)
 - track_attributes_as: with track_changes, how attribute changes are recorded:
   "attribute" (default, Heretto's attribute-change markup) or "element_replacement"
@@ -596,7 +597,7 @@ Heretto's editor can't accept or reject tracked *attribute* changes (only `resol
 Several `insert_element` operations at the same target and position land in the order given: each goes right after the one before it (as Heretto's editor places a batch of insertions), so three inserts `after` one step come out in that order after it. With `track_changes` they join into one suggestion.
 
 #### declare_scope
-Optional. Reserve a change scope spanning several `edit_document` calls that share one intent, and see the current content of each target. For a single call, pass `targets` to `edit_document` instead.
+Reserve a change scope spanning several `edit_document` calls that share one intent, and see the current content of each target. For a single call, pass `targets` to `edit_document` instead.
 ```
 Arguments:
 - document_id: UUID of the document
@@ -1141,3 +1142,15 @@ Arguments: none
 
 #### access_find_folders / access_save
 Used only by the access picker page. Clients that show MCP Apps hide them from the model, and other clients don't get them. `access_save` can only narrow the settings.
+
+### Settings
+
+#### open_settings
+Opens the [settings page](HOW-IT-WORKS.md#the-settings-page). In clients that show MCP Apps, such as Claude Desktop, it shows a panel with an **Open settings** button. In other clients, it returns the exact command to run in a terminal: `heretto-ccms-mcp configure` with its full path, and `--env-file` when the server reads a named settings file. The page's address never goes to the agent. It is on whatever the settings allow, and it is the only tool while the settings can't be used (repair mode).
+```
+Arguments: none
+Returns: {"problem"}: what is wrong with the settings, or null
+```
+
+#### settings_open
+Used only by the settings panel: it starts the page and opens it in the browser. Clients that show MCP Apps hide it from the model, and other clients don't get it. It follows `open_settings`'s switch.

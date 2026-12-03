@@ -74,6 +74,7 @@ async def test_in_review_takes_tracked_edits_only(sandbox, tools, work_manager):
                 document_id=doc,
                 operations=[edit],
                 reason="Integration: untracked edit in review",
+                targets=[{"handle": "e1"}],
             )
         tracked = await tools.call(
             "edit_document",
@@ -81,6 +82,7 @@ async def test_in_review_takes_tracked_edits_only(sandbox, tools, work_manager):
             operations=[edit],
             reason="Integration: tracked edit in review",
             track_changes=True,
+            targets=[{"handle": "e1"}],
         )
         assert tracked["status"] == "committed"
     finally:

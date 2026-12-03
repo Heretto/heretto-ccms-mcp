@@ -7,8 +7,10 @@ With it, an agent can:
 - **find and read** topics, maps and folders, and answer questions about them;
 - **trace relationships**: what a topic reuses and links to, what reuses or links to it, and what a change would affect;
 - **review**: comment on exact text, reply to people and work with them on revisions, and propose tracked changes and `<draft-comment>` elements, which authors and subject matter experts see in Heretto's editor;
-- **update and revise content**, where you allow it: edit topics element by element, create topics from your templates, set metadata and upload images. Edits are granular: the agent changes only the elements it names, and the rest stays byte for byte. It can declare its targets first, and the server then refuses any change outside them, so content that the task did not touch cannot be dropped or rewritten. See [Direct edits and tracked changes](docs/HOW-IT-WORKS.md#direct-edits-and-tracked-changes);
+- **update and revise content**, where you allow it: edit topics element by element, create topics from your templates, set metadata and upload images. Edits are [granular](#edits-are-granular): the agent never rewrites a topic to change part of it;
 - **publish** and **start translation jobs**, if you turn these on.
+
+All tools, and which are on by default, are listed in [Tools](#tools).
 
 ## Governance comes from the CCMS
 
@@ -19,6 +21,7 @@ The server adds rules for agents on top of that foundation. The result is an age
 - **Read-only by default.** The agent changes nothing until an administrator allows changes, and only where they allow them.
 - **Every change has a reason.** Each change is a commit in the document's history, with the agent's reason. At the end, the agent gives a report of all it did.
 - **No overwriting.** The agent locks a document before it changes it. It skips documents that other people have open or locked.
+- **Granular edits.** The agent changes only the elements it names, never a whole topic. See [Edits are granular](#edits-are-granular).
 - **Other people's reviews are kept.** The agent cannot remove or change another person's comment or suggestion.
 - **No self-approval.** By default, the agent can set a status only to Draft or In Review. Documents with protected statuses cannot change.
 - **Heretto's rules apply.** If a status allows only suggestions in Heretto, the agent can only suggest.
@@ -26,6 +29,21 @@ The server adds rules for agents on top of that foundation. The result is an age
 - **Changes come in units of work.** Every change belongs to a unit of work on one branch. Like a pull request, it is one set of related changes that a person reviews. Only one is active at a time, and each keeps an audit log of every write, skipped document and refusal. See [Units of work](docs/HOW-IT-WORKS.md#units-of-work).
 
 These are guardrails against mistakes. The real limit is the agent's Heretto account and its permissions. See [SECURITY.md](docs/SECURITY.md).
+
+### Edits are granular
+
+The agent never rewrites a topic or a map to change part of it. It changes elements by handle, one operation at a time, and everything else stays exactly as it was, byte for byte. This matters in a CCMS: a whole rewrite can silently drop an ID, a conref, an attribute or another person's comment, and the loss spreads to every publication that reuses the topic. With granular edits, the history shows only what the agent meant to change, and that is what the reviewer reviews.
+
+The server enforces this:
+
+- **Every edit names its targets**, the elements or attributes it may change. The server refuses any operation outside them.
+- **Topics and maps are never replaced whole.** A complete rewrite needs the root element as its target, and a reason.
+- **Edits are all or nothing**, one commit per call, with a reason.
+- **Content the agent has not seen is safe.** If someone changed an element after the agent read it, the edit is refused until the agent reads it again.
+- **Other people's comments and suggestions are kept**, and an edit that would make the XML malformed is refused.
+- **Every change is reported.** The result shows each changed and removed element, and how many other documents reuse the document. The work report lists what the agent declared it would change, and why.
+
+The server cannot judge whether a change matches the task. It makes every change small, declared, attributed and reported, so that a person can. See [Granular edits](docs/HOW-IT-WORKS.md#granular-edits).
 
 ## Quick start
 
@@ -169,7 +187,7 @@ Ask the agent:
 
 > Which Heretto tools do you have, and where can you make changes?
 
-It must list reading tools such as `search`, `read_document` and `get_branches`, and say that it cannot make changes. Then ask a real question, for example "Find the topics in the master branch that mention calibration."
+It must list reading tools such as `search`, `read_document` and `get_branches`, and say that it cannot make changes. All tools are listed in [Tools](#tools). Then ask a real question, for example "Find the topics in the master branch that mention calibration."
 
 If it has no Heretto tools, see [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
@@ -199,6 +217,96 @@ Choose a setup, add the branches and folders where Claude works with a level for
 ### Narrowing access during a chat: the access picker
 
 In Claude Desktop, ask Claude to "limit where you can work". A panel opens in the chat. Choose the branches and folders that Claude may read or change, with a level for each, and save. The choice can only narrow what the settings allow. It stays until you change it. See [The access picker](docs/HOW-IT-WORKS.md#the-access-picker).
+
+## Tools
+
+The agent sees only the tools that its settings allow. **On** means on by default, in the read-only default. **With changes** means on wherever an administrator allows changes. Any tool can be turned off with `HERETTO_DISABLE_TOOLS`, and the beta tools are turned on with `HERETTO_ENABLE_TOOLS`. See [Turning tools on and off](docs/REFERENCE.md#turning-tools-on-and-off). Each tool's arguments and results are in [REFERENCE.md](docs/REFERENCE.md#tools).
+
+**Finding and reading**
+
+| Tool | What it does | Default |
+|---|---|---|
+| `search` | Find files in one branch or folder by keywords, metadata and dates | On |
+| `get_branches` | List the branches | On |
+| `get_releases` | List a resource's releases | On |
+| `get_folder` | List a folder's contents | On |
+| `get_document` | A document's metadata | On |
+| `read_document` | Read a topic or map, with a handle on every element, as an outline if it is large | On |
+| `find_in_document` | Find elements in a topic or map by XPath or text | On |
+| `get_document_content` | A document's raw content | On |
+| `get_document_bundle` | A document and everything it depends on, as a ZIP | On |
+| `get_lock` | Whether a document is locked, and by whom | On |
+| `list_templates`, `get_template` | The templates for new documents | On |
+| `get_style_rules` | The house style guide's rules | When a style guide is set |
+
+**Links and impact**
+
+| Tool | What it does | Default |
+|---|---|---|
+| `get_dependencies` | What a document reuses and links to | On |
+| `get_inbound_links` | What reuses or links to a document (where used) | On |
+| `analyze_impact` | What a change affects, and how each linking document uses it | On |
+
+**Reports**
+
+| Tool | What it does | Default |
+|---|---|---|
+| `get_quality_report` | Heretto's quality report for a folder or map | On |
+| `export_quality_report` | Save a quality report as a CSV file on your computer | On |
+| `get_content_overview` | Counts for a folder or map | On |
+| `get_insights_report` | A page of a Heretto insights report | On |
+
+**Units of work**
+
+| Tool | What it does | Default |
+|---|---|---|
+| `begin_work`, `current_work`, `finish_work` | Start a unit of work, show it, and finish it with the work report | With changes |
+| `suspend_work`, `list_work`, `resume_work` | Pause work, list paused work, and resume it | With changes |
+| `begin_change`, `commit_change` | Group changes that belong together into one commit | With changes |
+| `checkout_document`, `release_document` | Lock a document while working on it, and release the lock | With changes |
+
+**Changing content**
+
+| Tool | What it does | Default |
+|---|---|---|
+| `edit_document` | Change a topic or map with [granular operations](docs/HOW-IT-WORKS.md#granular-edits) on the elements it names, direct or as tracked changes | With changes |
+| `declare_scope` | Declare the parts of a document that several edits will change, and why | With changes |
+| `create_document` | Create a topic, map or other text document, from a template if you like | With changes |
+| `update_document_content` | Replace a text file that is not XML, such as Markdown or CSS | With changes |
+| `update_metadata` | Set a document's metadata, such as its status | With changes |
+| `create_folder` | Create a folder | With changes |
+| `upload_file`, `replace_file` | Upload an image or other file, or replace one, from an upload folder | With changes, when upload folders are set |
+
+**Review**
+
+| Tool | What it does | Default |
+|---|---|---|
+| `list_reviews` | The comments, tracked changes and draft comments in a document | On |
+| `list_comments` | A document's Review panel threads | On |
+| `suggest_change` | Propose a small text change as a tracked change | With changes |
+| `resolve_suggestion` | Accept or reject a tracked change | With changes |
+| `add_comment`, `reply_to_comment` | Comment on exact text in the Review panel, and reply | With changes |
+| `set_comment_status` | Resolve, reopen or archive a Review panel comment | With changes |
+| `card_suggestions` | Give the agent's older suggestions their Review panel cards | With changes |
+| `add_draft_comment`, `resolve_draft_comment` | Add a DITA `<draft-comment>` in the content, and resolve one | With changes |
+| `add_topic_comment` | A Review panel comment on a whole document. Experimental | Beta: off |
+
+**Publishing and translation**
+
+| Tool | What it does | Default |
+|---|---|---|
+| `list_locales`, `get_localization_status`, `list_localization_jobs` | Locales, what needs retranslating, and translation jobs | On |
+| `create_localization_job` | Start a translation job on a map | Beta: off |
+| `list_publishing_scenarios`, `publish`, `get_publish_job`, `download_publish_output` | Publish a map with an allowed scenario, follow the job and download the output | Beta: off, and needs publishing scenarios |
+
+**Settings**
+
+| Tool | What it does | Default |
+|---|---|---|
+| `open_settings` | Open the settings page, from a panel in Claude Desktop or with a command to run in a terminal | On, also when the settings can't be used |
+| `choose_access` | Show the [access picker](#narrowing-access-during-a-chat-the-access-picker), to narrow where the agent works | On |
+
+The settings panel and the access picker also use `settings_open`, `access_find_folders` and `access_save`. Only the panels call them; the agent does not see them.
 
 ## Choose a setup
 

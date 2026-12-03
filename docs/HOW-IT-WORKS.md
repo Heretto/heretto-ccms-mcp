@@ -10,6 +10,8 @@ This page tells how the agent works in Heretto: how it reads, how it makes chang
 - [Commits and reasons](#commits-and-reasons)
 - [Locks](#locks)
 - [Your content and other people's](#your-content-and-other-peoples)
+- [Granular edits](#granular-edits)
+  - [What a target covers](#what-a-target-covers)
 - [Direct edits and tracked changes](#direct-edits-and-tracked-changes)
 - [Suggestions-only mode](#suggestions-only-mode)
 - [Review panel cards](#review-panel-cards)
@@ -174,6 +176,43 @@ Here the agent writes new topics cleanly on `agent-work`. On `staging`, every ch
 
 You set the levels in the [settings page](#the-settings-page), in the [access picker](#the-access-picker) during a chat, or as `place:level` in a settings file (see [Places and levels](REFERENCE.md#places-and-levels)).
 
+## Granular edits
+
+The agent never rewrites a topic or a map to change it. It changes the elements that the task needs, one operation at a time, and everything else stays exactly as it was, byte for byte.
+
+**Why this matters.** An AI agent that rewrites a whole document to change one sentence can also change what it did not mean to change: a dropped `@id` or `conref`, a lost attribute, a reworded step, another person's comment. In a CCMS, content is reused, so a silent change in one topic can show up in every publication that uses it. A whole rewrite also gives the reviewer a diff of the whole document, in which the real change is hard to find. Granular edits keep each change small, deliberate and reviewable:
+
+- **The diff is the change.** In Heretto's history, a revision differs from the one before only where the agent meant to change it.
+- **Reuse stays intact.** IDs, keys, conrefs and attributes that the task does not name are not touched.
+- **People can work beside the agent.** Other people's comments, suggestions and draft comments in the document stay as they are.
+
+**How the agent changes a document.** The agent reads the document with `read_document` or `find_in_document`. Every element has a handle, such as `e12`. Then it calls `edit_document` with operations on elements by handle: insert, replace, remove, move or rename an element; insert, remove or replace text; set or remove an attribute. Each call has a reason, which becomes the commit message.
+
+**The guards.** The server checks every edit before anything is written:
+
+| Guard | What it stops |
+|---|---|
+| **Declared targets.** Every `edit_document` call names the elements or attributes it may change (`targets`, or a scope from `declare_scope`). An operation outside them is refused | Changes beyond what the agent said it would change |
+| **No whole rewrites of XML.** `update_document_content` refuses topics and maps. To rewrite a document completely, the agent must target its root element and say why | Replacing a document to change part of it |
+| **All or nothing.** All operations in one call apply together as one commit, or none apply. At most 50 operations per call | Half-applied changes |
+| **Out-of-date handles are refused.** If someone else changed an element after the agent read it, its handle no longer works, and the agent must read it again | Edits to content the agent has not seen |
+| **Other people's reviews are kept.** An edit that would remove or change another person's comment, suggestion or draft comment is refused | Lost review work |
+| **Well-formed XML only.** An edit that would make the document malformed, or add a control character, is refused. Attributes that Heretto manages cannot be set | Broken documents |
+| **What was removed is shown.** The result quotes each removed element, and shows each changed element as it now is | A wrong handle going unnoticed |
+| **Reuse is reported.** If other maps or documents use the changed document, the result says how many (`used_by`), so the agent checks the change suits each | Breaking content that reuses the changed topic |
+| **Heretto checks the result.** After each change, the server reads back Heretto's validity and broken-link flags | Invalid content or broken links going unnoticed |
+
+**How changes stay inside the unit of work.** Each change belongs to the active [unit of work](#units-of-work), whose title and intent the agent gives when it starts. The server enforces where the work may change content: only on the work's branch, only in the places that the settings allow, at each place's level. It locks each document while it writes. It cannot judge whether a change matches the intent: a person does that. So everything is recorded for the reviewer: each commit carries the reason and the unit of work's ID, the [work report](#the-work-report) lists the targets that the agent declared and why (`scopes`), and the audit log on your computer records each edit, each refusal and whether it rewrote a whole document.
+
+### What a target covers
+
+- An element target covers the element and everything in it.
+- It also covers inserting a new element directly before or after it, and moving an element in scope to directly before or after it. Thus a target on a step lets the agent add a step after it.
+- An attribute target covers only that attribute.
+- Review operations must also be inside the targets. To resolve a draft comment, the comment must be inside a target. To accept or reject a suggestion, all of the suggestion's anchors must be inside.
+
+For several edits with one intent, the agent can declare the targets once with `declare_scope`, and pass its `scope_id` to each `edit_document` call.
+
 ## Direct edits and tracked changes
 
 The agent can change an existing document in two ways:
@@ -189,19 +228,6 @@ The agent can change an existing document in two ways:
 4. **Suggestions-only mode is on.** See the next section.
 
 ![A decision flow. If the session is read-only, nothing changes. If suggestions-only mode is on, the document's status allows only suggestions, the document is someone else's in a place at Suggest, or you asked for tracked changes, the edit is a tracked change with a Review panel card. Otherwise it is a direct edit.](images/edits-direct-or-tracked.svg)
-
-The agent changes XML documents (topics and maps) with `edit_document`. It changes only the elements that it names. Everything else stays exactly as it was, byte for byte. All operations in one call happen together, or none happen.
-
-### What a target covers
-
-The agent can confine an edit to declared **targets**: the elements or attributes it intends to change. Then the server refuses any operation outside them.
-
-- An element target covers the element and everything in it.
-- It also covers inserting a new element directly before or after it, and moving an element in scope to directly before or after it. Thus a target on a step lets the agent add a step after it.
-- An attribute target covers only that attribute.
-- Review operations must also be inside the targets. To resolve a draft comment, the comment must be inside a target. To accept or reject a suggestion, all of the suggestion's anchors must be inside.
-
-For several edits with one intent, the agent can declare the targets once with `declare_scope`.
 
 ## Suggestions-only mode
 

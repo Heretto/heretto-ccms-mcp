@@ -65,9 +65,10 @@ and recorded.
 - **Units of work** (`begin_work` … `finish_work`) on a named branch: every
   write is attributed to the work, committed with its reason, and listed in a
   report for the reviewer. Work can be paused and resumed.
-- **Atomic edits** (`edit_document`): insert, replace, move or remove
-  elements, text and attributes by handle, confined to declared targets,
-  directly or as tracked changes. Attribute changes can be proposed as an
+- **Granular edits** (`edit_document`): insert, replace, move or remove
+  elements, text and attributes by handle, directly or as tracked changes.
+  Every edit names its targets (or a `declare_scope` scope), and operations
+  outside them are refused; topics and maps are never replaced whole. Attribute changes can be proposed as an
   element replacement that reviewers can resolve in Heretto's editor.
 - **Review, as in Heretto's editor:** suggestions get Review panel cards;
   agents comment, reply on suggestions, and resolve, reopen or archive

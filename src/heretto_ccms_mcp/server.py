@@ -860,7 +860,7 @@ TOOLS: list[types.Tool] = [
     types.Tool(
         name="declare_scope",
         description=(
-            "Optional. Reserve a change scope spanning several edit_document "
+            "Reserve a change scope spanning several edit_document "
             "calls that share one intent, and see the current content of each "
             "target. For a single edit_document call, pass targets to it directly "
             "instead. Declares what you're about to change and why: elements "
@@ -928,10 +928,11 @@ TOOLS: list[types.Tool] = [
             "the call act on the copy, whose handle the result gives. Otherwise "
             "make attribute changes untracked unless a reviewer will resolve "
             "them with the resolve_suggestion operation or tool. "
-            "To confine the edit, optionally pass targets (the elements, or single "
-            "attributes, you intend to change): operations outside them are then "
-            "refused; a target also covers placing content directly before or "
-            "after it. The comment, resolve_comment and resolve_suggestion "
+            "Every call names what it may change: targets (the elements, or "
+            "single attributes, you intend to change) or a scope_id from "
+            "declare_scope; operations outside them are refused. A target covers "
+            "everything inside it and placing content directly before or after "
+            "it; to rewrite the whole document, target its root element. The comment, resolve_comment and resolve_suggestion "
             "operations work only while the add_draft_comment, "
             "resolve_draft_comment and resolve_suggestion tools are turned on. "
             "Operations:\n"
@@ -982,13 +983,14 @@ TOOLS: list[types.Tool] = [
                         "additionalProperties": False,
                     },
                     "description": (
-                        "Optional: confine the edit to these elements (or single "
-                        "attributes). Operations outside them are refused"
+                        "Required unless you pass scope_id: the elements (or single "
+                        "attributes) this edit may change. Operations outside them "
+                        "are refused"
                     ),
                 },
                 "scope_id": {
                     "type": "string",
-                    "description": "Optional: a scope from declare_scope (instead of targets)",
+                    "description": "A scope from declare_scope, instead of targets",
                 },
                 "operations": {
                     "type": "array",
@@ -3622,11 +3624,10 @@ MAKING CHANGES (when writes are allowed):
       text; set or remove an attribute), and a reason. Set track_changes to
       make them suggestions for review instead of direct changes (Heretto's
       editor can resolve a tracked attribute change only if you also set
-      track_attributes_as to element_replacement). To guard
-      against changing more than you mean to, pass targets (the elements or
-      attributes you intend to change); edits outside them are refused. For
-      several edits that share one intent, declare_scope once and pass its
-      scope_id instead;
+      track_attributes_as to element_replacement). Every edit names what
+      it may change: pass targets (the elements or attributes you intend to
+      change), and edits outside them are refused. For several edits that
+      share one intent, declare_scope once and pass its scope_id instead;
    c. check the updated content it returns, including what each removal
       quotes, so a wrong handle shows; re-read only that part. If the
       result has used_by, other maps or documents use this one: check the

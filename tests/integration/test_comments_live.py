@@ -249,6 +249,7 @@ async def test_tracked_edits_come_with_their_cards(tools, sandbox, live_client):
         ],
         reason="Firmware 2 timings",
         track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     replaced, about, roughly, added = (
         r["suggestion_ids"] for r in result["operations"]
@@ -714,6 +715,7 @@ async def test_our_cards_follow_later_edits(tools, sandbox, live_client):
         ],
         reason="A range",
         track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     assert grown["operations"][0]["suggestion_ids"] == [sid]
     assert grown["cards_updated"] == [
@@ -738,6 +740,7 @@ async def test_our_cards_follow_later_edits(tools, sandbox, live_client):
         ],
         reason="An extra paragraph",
         track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     [extra] = added["operations"][0]["suggestion_ids"]
     removed = await tools.call(
@@ -748,6 +751,7 @@ async def test_our_cards_follow_later_edits(tools, sandbox, live_client):
         ],
         reason="Not needed after all",
         track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     assert removed["cards_archived"] == [{"id": extra, "archived": True}]
     assert extra.encode() not in await live_client.get_document_content(doc)

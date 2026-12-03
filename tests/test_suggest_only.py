@@ -44,10 +44,13 @@ async def attempt(tool, manager, fake, doc, folder):
             reason="r",
             track_changes=True,
             track_attributes_as="element_replacement",
+            targets=[{"handle": "e1"}],
         )
     if tool == "edit_resolve_op":
         op = {"op": "resolve_suggestion", "suggestion_id": "s1", "action": "accept"}
-        return await manager.edit_document(doc, [op], reason="r", track_changes=True)
+        return await manager.edit_document(
+            doc, [op], reason="r", track_changes=True, targets=[{"handle": "e1"}]
+        )
     if tool == "replace_file":
         return await manager.update_content(
             doc, b"\x89PNG", "r", file_mime="image/png", rewrite_xml=False

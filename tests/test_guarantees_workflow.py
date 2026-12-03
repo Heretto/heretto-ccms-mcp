@@ -56,7 +56,11 @@ async def edit(tools, fake, content, operations):
     doc = fake.add_doc(fake.add_folder(), "t.dita", content=content)
     await tools("begin_work", title="t", intent="i")
     result = await tools(
-        "edit_document", document_id=doc, operations=operations, reason="r"
+        "edit_document",
+        document_id=doc,
+        operations=operations,
+        reason="r",
+        targets=[{"handle": "e1"}],
     )
     return result, fake.docs[doc].content == content
 
@@ -166,6 +170,7 @@ async def test_concurrent_edits_to_one_document_both_land(manager, fake, folder)
                 }
             ],
             reason="r",
+            targets=[{"handle": handle}],
         )
 
     first = asyncio.create_task(edit_text("e6", "Press", "Push"))
@@ -241,3 +246,28 @@ async def test_untouched_bytes_are_preserved(tools, fake):
     )
     assert result.get("status") == "committed", result
     assert fake.docs[doc].content == QUIRKY.replace(b"Edit me", b"Edited")
+
+
+# 9. Every edit names the parts it may change: targets, or a declared scope.
+async def test_an_edit_without_targets_is_refused(tools, fake):
+    doc = fake.add_doc(fake.add_folder(), "t.dita", content=PLAIN)
+    await tools("begin_work", title="t", intent="i")
+    operation = {
+        "op": "replace_text",
+        "target": "e6",
+        "find": "Press",
+        "replace_with": "Push",
+    }
+    result = await tools(
+        "edit_document", document_id=doc, operations=[operation], reason="r"
+    )
+    assert "targets" in str(result) and "declare_scope" in str(result), result
+    assert fake.docs[doc].content == PLAIN
+    result = await tools(
+        "edit_document",
+        document_id=doc,
+        operations=[operation],
+        reason="r",
+        targets=[{"handle": "e6"}],
+    )
+    assert result.get("status") == "committed", result

@@ -85,6 +85,7 @@ async def test_own_topic_is_edited_directly_at_view(sandbox, at_level, live_conf
         document_id=doc_id,
         operations=[edit(handle)],
         reason="Integration: edit own draft directly",
+        targets=[{"handle": "e1"}],
     )
     assert result["track_changes"] is False
     assert b"New text" in await sandbox.client.get_document_content(doc_id)
@@ -105,6 +106,7 @@ async def test_someone_elses_topic_gets_the_level(sandbox, reviewer_client, at_l
             document_id=doc_id,
             operations=[edit(handle)],
             reason="Integration: direct edit refused",
+            targets=[{"handle": "e1"}],
         )
     assert await sandbox.client.get_document_content(doc_id) == before
     result = await tools.call(
@@ -113,6 +115,7 @@ async def test_someone_elses_topic_gets_the_level(sandbox, reviewer_client, at_l
         operations=[edit(handle)],
         reason="Integration: suggestion allowed",
         track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     assert result["track_changes"] is True
     with pytest.raises(ToolError, match="can't be created"):

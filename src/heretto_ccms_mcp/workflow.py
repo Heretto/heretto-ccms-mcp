@@ -1266,9 +1266,9 @@ class WorkManager:
         if_locked: Optional[str] = None,
         track_attributes_as: str = "attribute",
     ) -> dict:
-        """Apply atomic operations as one commit. Optionally confined to a
-        scope, given inline as ``targets`` or by ``scope_id`` from
-        declare_scope; without either, the operations aren't confined.
+        """Apply atomic operations as one commit, confined to a scope: given
+        inline as ``targets`` or by ``scope_id`` from declare_scope. One of
+        them is required, so no edit reaches parts the agent didn't name.
         ``track_attributes_as`` "element_replacement" records tracked
         attribute changes as a replacement of the element, which Heretto's
         editor can accept or reject (editing.ATTRIBUTE_MODES)."""
@@ -1298,7 +1298,12 @@ class WorkManager:
                 _scope_targets(targets),
             )
         else:
-            scope = Scope(f"open-{uuid.uuid4().hex[:8]}", document_id, reason, None)
+            raise ContentError(
+                "Name the parts you'll change: pass targets (the elements or "
+                'attributes, for example [{"handle": "e12"}]), or a scope_id from '
+                "declare_scope. Operations outside them are refused. To rewrite "
+                "the whole document, target its root element"
+            )
 
         rewrites: dict = {}
 
@@ -1352,18 +1357,23 @@ class WorkManager:
         session = self.sessions.current(document_id)
         if session is None:
             return {**result, "track_changes": track_changes}
-        # Show what changed: the declared scope's targets, or (open/inline
-        # scope) the elements the operations named and any they created.
-        if scope.targets is not None:
-            report_targets = scope.targets
-        else:
-            handles, seen = [], set()
-            for r in result.get("operations", []):
-                for handle in (r.get("target"), r.get("handle")):
-                    if handle and handle not in seen:
-                        seen.add(handle)
-                        handles.append(Target(handle))
-            report_targets = handles
+        # Show what changed: the scope's targets, and the elements the
+        # operations created next to them (outside every target element).
+        report_targets = list(scope.targets)
+        shown = {t.handle for t in scope.targets if t.attribute is None}
+        for r in result.get("operations", []):
+            handle = r.get("handle")
+            if not handle or handle in shown:
+                continue
+            try:
+                node = session.element(handle)
+            except ContentError:
+                continue
+            while node is not None and node.handle not in shown:
+                node = node.parent
+            if node is None:
+                shown.add(handle)
+                report_targets.append(Target(handle))
         updated = []
         each = max(1000, SCOPE_LIMIT // max(1, len(report_targets)))
         for target in report_targets:
@@ -1390,7 +1400,6 @@ class WorkManager:
             "edit",
             document_id=document_id,
             scope_id=scope_id,
-            confined=scope.targets is not None,
             track_changes=track_changes,
             track_attributes_as=track_attributes_as,
             rewrites_document=rewrites.get("root", False),

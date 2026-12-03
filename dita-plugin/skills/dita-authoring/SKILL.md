@@ -158,8 +158,9 @@ Practices:
 
 - Make the smallest change that does the job. Change the words, not the element
   around them.
-- Pass `targets` for the elements you mean to change, and edits outside them are
-  refused. For several edits with one intent, use `declare_scope` once and pass
+- Every `edit_document` call names its `targets`, the elements you mean to
+  change; edits outside them are refused. Target the smallest element that
+  holds the change. For several edits with one intent, use `declare_scope` once and pass
   `scope_id`.
 - Replacing inline text with an element takes `replace_content` on the element
   that holds it, because `replace_text` works only on plain text.

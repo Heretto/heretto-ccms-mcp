@@ -785,6 +785,7 @@ async def test_resolving_through_edit_document_closes_the_card(manager, fake, fo
         doc,
         [{"op": "resolve_suggestion", "suggestion_id": THEIRS, "action": "reject"}],
         "Decided",
+        targets=[{"handle": "e1"}],
     )
     assert result["cards_closed"] == [
         {"id": THEIRS, "status": "rejected", "archived": True}
@@ -1227,6 +1228,7 @@ async def test_tracked_edits_get_a_card_each(manager, fake, folder):
         ],
         "Firmware 2",
         track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     ids = [r["suggestion_ids"] for r in result["operations"]]
     assert all(len(i) == 1 for i in ids)
@@ -1254,6 +1256,7 @@ async def test_merged_insertions_get_one_card_and_report_its_id(manager, fake, f
         ],
         "Hedge",
         track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     [record] = _cards(fake, doc)
     assert [r["suggestion_ids"] for r in result["operations"]] == [
@@ -1277,6 +1280,7 @@ async def test_an_edit_joining_our_cardless_suggestion_gives_it_a_card(
         [{"op": "insert_text", "target": cmd, "text": " or six", "after": "five"}],
         "Range",
         track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     [record] = _cards(fake, doc)
     assert record["quote"] == "five or six"
@@ -1304,6 +1308,7 @@ async def test_an_edit_joining_a_carded_suggestion_makes_no_new_card(
         [{"op": "insert_text", "target": cmd, "text": " or six", "after": "five"}],
         "Range",
         track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     assert [r["id"] for r in _cards(fake, doc)] == [made["suggestion_id"]]
     assert result["operations"][0]["suggestion_ids"] == [made["suggestion_id"]]
@@ -1317,7 +1322,10 @@ async def test_untracked_edits_and_comments_make_no_cards(manager, fake, doc):
     session = await manager.documents.session(doc)
     cmd = next(e for e in elements(session.doc.root) if e.name == "cmd").handle
     await manager.edit_document(
-        doc, [{"op": "insert_text", "target": cmd, "text": "!", "at": "end"}], "Bang"
+        doc,
+        [{"op": "insert_text", "target": cmd, "text": "!", "at": "end"}],
+        "Bang",
+        targets=[{"handle": "e1"}],
     )
     await manager.add_draft_comment(doc, "three seconds", "Check", "Note")
     assert store_writes(fake) == []
@@ -1378,6 +1386,7 @@ async def test_a_failed_card_withdraws_the_others_and_still_suggests(
         ],
         "Firmware 2",
         track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     assert result["status"] == "committed"
     assert _cards(fake, doc) == []  # all or nothing
@@ -1561,6 +1570,7 @@ async def _carded_insert(manager, doc):
         ],
         "Add a step",
         track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     [change_id] = made["operations"][0]["suggestion_ids"]
     return change_id, made["operations"][0]["handle"]
@@ -1580,6 +1590,7 @@ async def test_removing_our_carded_insertion_archives_its_card(
         [{"op": "remove_element", "target": handle}],
         "Not needed after all",
         track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     assert change_id.encode() not in fake.docs[doc].content
     assert result["cards_archived"] == [{"id": change_id, "archived": True}]
@@ -1611,6 +1622,7 @@ async def test_an_untracked_edit_dropping_our_suggestion_archives_its_card(
             }
         ],
         "Settle it",
+        targets=[{"handle": "e1"}],
     )
     assert result["cards_archived"] == [{"id": made["suggestion_id"], "archived": True}]
     assert _record_of(fake, doc, made["suggestion_id"])["history"][-1][0] == "closed"
@@ -1631,6 +1643,7 @@ async def test_resolving_closes_the_card_with_its_decision_not_twice(
             }
         ],
         "Keep three",
+        targets=[{"handle": "e1"}],
     )
     assert "cards_archived" not in result
     history = _record_of(fake, doc, made["suggestion_id"])["history"]
@@ -1662,6 +1675,7 @@ async def test_another_persons_card_on_our_suggestion_is_left_alone(
         ],
         "Hedge",
         track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     assert "cards_updated" not in result and "cards_archived" not in result
     assert fake.comment_updates == []
@@ -1675,6 +1689,7 @@ async def test_another_persons_card_on_our_suggestion_is_left_alone(
             }
         ],
         "Drop it",
+        targets=[{"handle": "e1"}],
     )
     assert "cards_archived" not in result
     assert _record_of(fake, doc, mine)["history"] == ["open"]
@@ -1687,7 +1702,11 @@ async def test_a_card_already_resolved_or_archived_is_not_archived_again(
     change_id, handle = await _carded_insert(manager, doc)
     _record_of(fake, doc, change_id)["history"].append(("closed", ME))
     result = await manager.edit_document(
-        doc, [{"op": "remove_element", "target": handle}], "Drop", track_changes=True
+        doc,
+        [{"op": "remove_element", "target": handle}],
+        "Drop",
+        track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     assert "cards_archived" not in result
     assert len(_record_of(fake, doc, change_id)["history"]) == 2
@@ -1704,7 +1723,11 @@ async def test_a_card_that_cannot_be_archived_is_a_note(
 
     monkeypatch.setattr(manager.client, "set_comment_status", fails)
     result = await manager.edit_document(
-        doc, [{"op": "remove_element", "target": handle}], "Drop", track_changes=True
+        doc,
+        [{"op": "remove_element", "target": handle}],
+        "Drop",
+        track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     assert result["status"] == "committed"
     assert change_id in result["cards_note"]
@@ -1729,6 +1752,7 @@ async def test_growing_our_carded_suggestion_updates_its_card(manager, fake, doc
         ],
         "Range",
         track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     assert result["cards_updated"] == [
         {"id": change_id, "label": "Add:", "text": "five or six"}
@@ -1765,6 +1789,7 @@ async def test_shrinking_our_carded_insertion_updates_its_card(manager, fake, do
         ],
         "Wait",
         track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     [change_id] = made["operations"][0]["suggestion_ids"]
     result = await manager.edit_document(
@@ -1772,6 +1797,7 @@ async def test_shrinking_our_carded_insertion_updates_its_card(manager, fake, do
         [{"op": "remove_text", "target": _cmd(session), "text": " Then"}],
         "Shorter",
         track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     assert result["cards_updated"] == [
         {"id": change_id, "label": "Add:", "text": " wait."}
@@ -1795,6 +1821,7 @@ async def test_an_unchanged_card_text_is_not_sent(manager, fake, doc):
         ],
         "Optional",
         track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     assert fake.comment_updates == []
 
@@ -1816,6 +1843,7 @@ async def test_cards_turned_off_are_not_updated(manager, fake, doc):
         ],
         "Range",
         track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     assert fake.comment_updates == []
 
@@ -1847,6 +1875,7 @@ async def test_a_card_update_that_changes_more_is_reported_loudly(
         ],
         "Range",
         track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     assert result["status"] == "committed"
     assert "cards_updated" not in result
@@ -1874,6 +1903,7 @@ async def test_a_swallowed_card_update_is_a_note(manager, fake, doc):
         ],
         "Range",
         track_changes=True,
+        targets=[{"handle": "e1"}],
     )
     assert result["status"] == "committed"
     assert "didn't confirm" in result["cards_note"]
@@ -1944,6 +1974,7 @@ async def test_an_attribute_change_as_a_replacement_gets_one_card(tools, fake, f
         reason="Optional step",
         track_changes=True,
         track_attributes_as="element_replacement",
+        targets=[{"handle": "e1"}],
     )
     assert result["track_attributes_as"] == "element_replacement"
     [change_id] = result["operations"][0]["suggestion_ids"]
