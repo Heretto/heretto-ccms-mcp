@@ -20,6 +20,11 @@ A subagent may hand its report back through the SubagentHandback tool instead
 of a final message. Then the verdict is only in that tool call, so it's read
 from the reviewer's transcript (agent_transcript_path).
 
+Each event is for the calling session's own unit of work: the one named in
+the tool's input, else the one its transcript shows it began or resumed. Other
+sessions' work logs are never read, so their work can't open or close this
+session's gate.
+
 The gate only ever blocks on evidence. Anything it can't read lets the work
 finish, because finish_work is what releases an agent's locks.
 
@@ -42,7 +47,13 @@ DEFAULTS = {
     "max_rounds": 3,
     "ignore_kinds": ["comment", "draft_comment", "metadata"],
 }
-VERDICT = re.compile(r"^\W*VERDICT\W*:\W*(APPROVED|CHANGES REQUESTED)\b", re.M | re.I)
+# The report's last line, exactly: a verdict quoted from content, or followed
+# by more text, isn't the reviewer's.
+VERDICT = re.compile(r"VERDICT: (APPROVED|CHANGES REQUESTED)")
+# Work ids, as the server makes them: one plain file name.
+WORK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,63}")
+# What begin_work and resume_work return, in the session's transcript.
+RETURNED_WORK_ID = re.compile(r'"work_id"\s*:\s*"([A-Za-z0-9][A-Za-z0-9-]{0,63})"')
 
 
 def _valid(name: str, value) -> bool:
@@ -109,17 +120,68 @@ def read_log(path: Path) -> list[dict]:
     return entries
 
 
-def active_log(state: Path) -> Path | None:
-    """The most recent work log, if that work hasn't ended."""
-    logs = sorted(
-        (state / "work").glob("*.jsonl"),
-        key=lambda path: path.stat().st_mtime,
-    )
-    if not logs:
+def _text(content) -> str:
+    """A tool result's text, whether a string or a list of blocks."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(str(b.get("text", "")) for b in content if isinstance(b, dict))
+    return ""
+
+
+def started_work(transcript: str | None) -> str | None:
+    """The work id this transcript's latest begin_work or resume_work
+    returned, if it's readable."""
+    if not transcript or not Path(transcript).is_file():
         return None
-    entries = read_log(logs[-1])
+    calls = set()
+    work_id = None
+    for entry in read_log(Path(transcript)):
+        content = (entry.get("message") or {}).get("content")
+        if not isinstance(content, list):
+            continue
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "tool_use" and str(block.get("name")).endswith(
+                ("__begin_work", "__resume_work")
+            ):
+                calls.add(block.get("id"))
+            elif (
+                block.get("type") == "tool_result" and block.get("tool_use_id") in calls
+            ):
+                found = RETURNED_WORK_ID.findall(_text(block.get("content")))
+                if found:
+                    work_id = found[-1]
+    return work_id
+
+
+def work_of(payload: dict) -> str | None:
+    """The unit of work the calling session is in: the work_id in the tool's
+    input, else the one its own transcript shows it began or resumed (a
+    subagent's own transcript first). Never guessed from other logs: another
+    session's work must not open or close this one's gate."""
+    named = (payload.get("tool_input") or {}).get("work_id")
+    if isinstance(named, str):
+        return named
+    for transcript in ("agent_transcript_path", "transcript_path"):
+        work_id = started_work(payload.get(transcript))
+        if work_id:
+            return work_id
+    return None
+
+
+def active_log(state: Path, payload: dict) -> Path | None:
+    """The calling work's log, if that work hasn't ended."""
+    work_id = work_of(payload)
+    if not work_id or not WORK_ID.fullmatch(work_id):
+        return None
+    log = state / "work" / f"{work_id}.jsonl"
+    if not log.is_file():
+        return None
+    entries = read_log(log)
     ended = {"finish_work", "interrupted"}
-    return None if entries and entries[-1].get("event") in ended else logs[-1]
+    return None if entries and entries[-1].get("event") in ended else log
 
 
 def evidence_path(state: Path, log: Path) -> Path:
@@ -132,8 +194,10 @@ def reviews(state: Path, log: Path) -> list[dict]:
 
 
 def verdict_of(message: str) -> str | None:
-    found = VERDICT.findall(message or "")
-    return found[-1].lower().replace(" ", "_") if found else None
+    """The verdict on the report's last non-empty line, if that's all it is."""
+    lines = [line for line in (message or "").splitlines() if line.strip()]
+    found = VERDICT.fullmatch(lines[-1].strip()) if lines else None
+    return found.group(1).lower().replace(" ", "_") if found else None
 
 
 def handed_back(transcript: str | None) -> str | None:
@@ -168,7 +232,7 @@ def record(payload: dict) -> dict:
     if payload.get("agent_type") != settings["reviewer"]:
         return {}
     state = state_dir()
-    log = active_log(state)
+    log = active_log(state, payload)
     if log is None:
         return {}
     path = evidence_path(state, log)
@@ -212,7 +276,7 @@ def check(payload: dict) -> dict:
     if not settings["enabled"]:
         return {}
     state = state_dir()
-    log = active_log(state)
+    log = active_log(state, payload)
     if log is None:
         return {}
     last_change = None
@@ -270,7 +334,7 @@ def check(payload: dict) -> dict:
 
 def flag_rewrite(payload: dict) -> dict:
     """After an edit, say so if it replaced a whole document."""
-    log = active_log(state_dir())
+    log = active_log(state_dir(), payload)
     if log is None:
         return {}
     edits = [e for e in read_log(log) if e.get("event") == "edit"]
