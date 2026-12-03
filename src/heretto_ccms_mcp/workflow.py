@@ -614,12 +614,26 @@ class WorkManager:
                 for s in config.statuses
             ]
             unknown = sorted(v for v in allowed or () if config.status(v) is None)
-            if unknown:
-                result["warnings"] = [
-                    f"The policy allows status {v!r}, but Heretto has no such "
-                    "status; setting it is refused"
-                    for v in unknown
-                ]
+            warnings = [
+                f"The policy allows status {v!r}, but Heretto has no such "
+                "status; setting it is refused"
+                for v in unknown
+            ]
+            protected = {
+                v
+                for field, values in self.settings.protected.items()
+                if field.casefold() == "status"
+                for v in values
+            }
+            warnings += [
+                f"Documents with status {v!r} are protected, but Heretto has no "
+                "such status, so this protects nothing; check the protected "
+                "status names"
+                for v in sorted(protected)
+                if config.status(v) is None
+            ]
+            if warnings:
+                result["warnings"] = warnings
         if config.content_types:
             labels: dict[str, list[str]] = {}
             for t in config.templates:

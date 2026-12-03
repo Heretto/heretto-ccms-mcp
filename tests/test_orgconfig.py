@@ -821,3 +821,17 @@ def test_fill_escapes_and_keeps_file_uuid():
 )
 def test_java_date(pattern, expected):
     assert java_date(pattern, datetime(2026, 3, 4, 15, 7, 9)) == expected
+
+
+async def test_begin_work_warns_of_a_protected_status_heretto_doesnt_have(
+    make_manager,
+):
+    """The built-in setups protect "published"; an organization whose
+    statuses are named differently would otherwise get no protection and no
+    sign of it."""
+    manager = make_manager(protect={"status": ["published", "Released"]})
+    work = await begin(manager)
+    assert work["warnings"] == [
+        "Documents with status 'Released' are protected, but Heretto has no "
+        "such status, so this protects nothing; check the protected status names"
+    ]
