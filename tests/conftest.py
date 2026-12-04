@@ -112,6 +112,22 @@ def server(monkeypatch, settings, client):
 
 
 @pytest.fixture(autouse=True)
+def no_browser(monkeypatch):
+    """Tests never open the person's browser: an approval page would wait for
+    an answer. Tests that ask use their own asker."""
+    import webbrowser
+
+    from heretto_ccms_mcp import approvals
+
+    async def nobody(self, question, choices):
+        return None
+
+    monkeypatch.setattr(webbrowser, "open", lambda *a, **k: False)
+    monkeypatch.setattr(approvals.BrowserAsker, "ask", nobody)
+    monkeypatch.setattr(approvals.DialogAsker, "ask", nobody)
+
+
+@pytest.fixture(autouse=True)
 def refused_sign_ins_in_tmp(tmp_path, monkeypatch):
     """Refused sign-ins are remembered in the state folder: never the real
     one in tests."""

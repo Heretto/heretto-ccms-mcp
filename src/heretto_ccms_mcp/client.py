@@ -43,6 +43,7 @@ from .orgconfig import (
 )
 from .policy import (
     BRANCH_OPERATIONS,
+    CREATE_OPERATIONS,
     OPERATIONS,
     Access,
     Decision,
@@ -320,6 +321,13 @@ class HerettoCCMSClient:
         self.policy = policy or Policy()
         # The active unit of work's branch: changes elsewhere are refused.
         self.work_branch: Optional[str] = None
+        # Set by the work manager: asked when a rule may let the person
+        # approve a write the gate refuses (kind, op, where) -> True, or
+        # PolicyDenied. None: no one to ask, so refused.
+        self.on_refused_write = None
+        # False while the access picker narrows the settings: then nothing
+        # outside the chosen places can be approved.
+        self.ask_outside = True
         # Set once Heretto refuses the credentials; nothing is sent after that.
         self._credentials_refused = False
         # Requests go one at a time until one is answered with these
@@ -381,6 +389,20 @@ class HerettoCCMSClient:
         decision = self.policy.check(
             op, path if OPERATIONS[op].target == "path" else None
         )
+        where = "/".join(path) if path else (resource_id or "that location")
+        if not decision.allowed and await self._approved(op, path, "outside_places"):
+            decision = Decision(op, True, "approved by the person")
+        if (
+            decision.allowed
+            and op in CREATE_OPERATIONS
+            and self.policy.may_create_at(path) == "ask"
+        ):
+            if not self.on_refused_write:
+                raise PolicyDenied(
+                    f"Creating new content in {where} needs the person's approval, "
+                    "and only a unit of work can ask: call begin_work first"
+                )
+            await self.on_refused_write("create", op, where)
         if decision.allowed and on_branch and (not path or path[0] != self.work_branch):
             where = "/".join(path) if path else "that location"
             copy = (
@@ -391,13 +413,19 @@ class HerettoCCMSClient:
                 if path and len(path) > 1
                 else ""
             )
-            decision = Decision(
-                op,
-                False,
+            refusal = (
                 f"This unit of work is on branch {self.work_branch!r}, and {where} "
                 f"isn't.{copy} To change {where} itself, finish or pause this "
-                "work, then begin work on its branch",
+                "work, then begin work on its branch"
             )
+            if self.on_refused_write is None:
+                decision = Decision(op, False, refusal)
+            else:
+                try:
+                    if not await self.on_refused_write("cross_branch", op, where):
+                        decision = Decision(op, False, refusal)
+                except PolicyDenied as e:
+                    decision = Decision(op, False, f"{refusal}. {e}")
         if OPERATIONS[op].level == Access.WRITE:
             target = "/".join(path) if path else resource_id
             logger.info(
@@ -406,6 +434,24 @@ class HerettoCCMSClient:
         if not decision.allowed:
             raise PolicyDenied(decision.reason)
         return decision
+
+    async def _approved(self, op: str, path: Optional[Path], kind: str) -> bool:
+        """Whether the person approves a write that the settings refuse only
+        because ``path`` is outside the places they allow changes in (it's
+        readable, the operation isn't switched off, and the access picker
+        isn't narrowing them)."""
+        if (
+            self.on_refused_write is None
+            or not self.ask_outside
+            or OPERATIONS[op].level != Access.WRITE
+            or op in CREATE_OPERATIONS
+            or path is None
+            or not self.policy.possible(op)
+            or self.policy.level_at(path) < Access.READ
+            or op in self.policy.denied_at(path)
+        ):
+            return False
+        return await self.on_refused_write(kind, op, "/".join(path))
 
     async def _system_get(self, url: str) -> str:
         """GET used only by the policy layer to locate resources.

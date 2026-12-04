@@ -41,6 +41,7 @@ from .policy import (
     PolicyConfig,
     PolicyError,
     config_from_env,
+    creates_beyond,
     normalize_path,
     parse_place,
 )
@@ -61,6 +62,9 @@ POLICY_KEYS = (
     "protect_status",
     "own_statuses",
     "allowed_statuses",
+    "ask",
+    "status_rules",
+    "ask_statuses",
 )
 # Settings a profile may give, without the HERETTO_ prefix.
 SETTINGS_KEYS = (
@@ -304,7 +308,7 @@ def check_narrows(ceiling: Policy, settings, org: str) -> None:
                     most = ceiling.others_level_at(path)
                     if LEVELS.index(others) > LEVELS.index(most):
                         allowed, action = False, f"{others} on other people's content"
-                    elif create and not ceiling.may_create_at(path):
+                    elif creates_beyond(create, ceiling.may_create_at(path)):
                         allowed, action = False, "creating content"
                 if not allowed:
                     raise PolicyError(

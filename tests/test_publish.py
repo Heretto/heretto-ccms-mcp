@@ -18,6 +18,8 @@ from heretto_ccms_mcp.policy import Access, Policy, Scope
 def publishing_turned_on(settings):
     """The publishing tools are beta: off unless turned on."""
     settings.heretto_enable_tools = ",".join(sorted(server_module.PUBLISH_TOOLS))
+    # Asking first (the default) has tests of its own (test_approvals.py).
+    settings.heretto_ask = "publish:allow"
 
 
 V2 = "/ezdnxtgen/api/v2"

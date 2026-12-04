@@ -65,6 +65,18 @@ def with_statuses(**config) -> PolicyConfig:
     the settings page: none is a default."""
     config.setdefault("own_statuses", ["draft"])
     config.setdefault("metadata", {"allowed": {"status": ["draft", "in_review"]}})
+    # Most tests are about what happens once something is allowed; the asks
+    # and their strict defaults have tests of their own (test_approvals.py).
+    config.setdefault(
+        "actions",
+        {
+            "resolve_suggestion": "allow",
+            "archive_comment": "allow",
+            "rewrite_document": "allow",
+            "publish": "allow",
+            "translation": "allow",
+        },
+    )
     return PolicyConfig(version=1, **config)
 
 

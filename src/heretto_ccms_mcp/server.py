@@ -38,6 +38,7 @@ from .access import (
     places,
     save_picks,
 )
+from .approvals import BrowserAsker, DialogAsker, ElicitationAsker, FirstOf
 from .backoff import Paused
 from .client import (
     JOB_STATUSES,
@@ -2412,6 +2413,12 @@ async def handle_call_tool(
     await initialize()
     _remember_client()
     _refresh_access()
+    if manager is not None:
+        # How this call can ask the person (approvals.py), and no asking past
+        # a narrowing made in the access picker.
+        manager.approvals.asker = _asker
+        manager.approvals.new_call()
+        client.ask_outside = access_picks is None
     try:
         if (
             name not in LOCAL_TOOLS
@@ -2524,6 +2531,20 @@ def _clip(value):
     if isinstance(value, str) and len(value) > AUDIT_VALUE_LIMIT:
         return value[:AUDIT_VALUE_LIMIT] + "…"
     return value
+
+
+def _asker():
+    """The way to ask the person during this call: in the app where it
+    supports MCP elicitation, else a native dialog on this computer, else a
+    one-time page in the browser (see approvals.py)."""
+    try:
+        session = server.request_context.session
+        capabilities = session.client_params.capabilities
+    except (LookupError, AttributeError):
+        session = capabilities = None
+    if capabilities is not None and getattr(capabilities, "elicitation", None):
+        return ElicitationAsker(session)
+    return FirstOf(DialogAsker(), BrowserAsker())
 
 
 def _client_shows_apps() -> bool:
@@ -3007,14 +3028,57 @@ def _remember_client() -> None:
         pass
 
 
+async def _read_upload(path: str) -> tuple[str, bytes]:
+    """A file to upload: from the images folders, or, where the settings let
+    the person approve it, from elsewhere on this computer (never a hidden
+    file or folder anywhere in its path)."""
+    try:
+        return await asyncio.to_thread(read_upload, path, settings.upload_dirs)
+    except ContentError as e:
+        if (
+            "outside the upload folders" not in str(e)
+            or manager is None
+            or manager.settings.actions.get("upload_outside", "deny") == "deny"
+        ):
+            raise
+        real = Path(os.path.realpath(Path(path).expanduser()))
+        if any(part.startswith(".") for part in real.parts):
+            raise ContentError(
+                f"Hidden files and folders can't be uploaded: {path}"
+            ) from None
+        await manager.ask(
+            "upload_outside",
+            str(real),
+            f"Claude wants to upload {real}, which is outside the images folder "
+            f"({', '.join(str(d) for d in settings.upload_dirs)}).",
+        )
+        return await asyncio.to_thread(read_upload, str(real), [real.parent])
+
+
 async def _publish(arguments: dict) -> dict:
     if manager:
-        manager.check_suggest_only("publish")
+        await manager.check_suggest_only("publish")
     scenario_id = arguments["scenario_id"]
     if scenario_id not in settings.publish_scenarios:
         raise PolicyDenied(
             f"Scenario {scenario_id} is not allowed; allowed: "
             f"{', '.join(str(s) for s in settings.publish_scenarios)}"
+        )
+    if manager is None:
+        rule = build_workflow_settings(policy_config(settings)).actions["publish"]
+        if rule != "allow":
+            raise PolicyDenied(
+                "Publishing asks the person first (or is denied) in your settings, "
+                "and this setup can't ask: it doesn't allow changes. The user can "
+                'allow publishing under "When Claude asks" in the settings page'
+            )
+    else:
+        description = arguments.get("description")
+        await manager.ask(
+            "publish",
+            f"{arguments['map_id']}:{scenario_id}",
+            f"Claude wants to publish map {arguments['map_id']} with scenario "
+            f"{scenario_id}" + (f": {description}" if description else "."),
         )
     known = {
         p.get("name"): p for p in await client.get_scenario_parameters(scenario_id)
@@ -3699,9 +3763,7 @@ async def _dispatch(
         )
 
     elif name == "upload_file":
-        file_name, data = await asyncio.to_thread(
-            read_upload, arguments["path"], settings.upload_dirs
-        )
+        file_name, data = await _read_upload(arguments["path"])
         target = arguments.get("name", file_name)
         return _json(
             await _require_manager().create_document(

@@ -24,6 +24,7 @@ from .policy import (
     Policy,
     PolicyError,
     Scope,
+    creates_beyond,
     intersect,
     is_within,
     normalize_path,
@@ -116,7 +117,7 @@ def check_within(ceiling: Policy, picks: Picks) -> None:
                     f"Your settings allow at most {most} on other people's "
                     f"content in {where}"
                 )
-            if loc.create and not ceiling.may_create_at(loc.path):
+            if creates_beyond(loc.create, ceiling.may_create_at(loc.path)):
                 raise PolicyError(
                     f"Your settings don't allow creating content in {where}"
                 )

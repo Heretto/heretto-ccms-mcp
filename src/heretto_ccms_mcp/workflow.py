@@ -18,12 +18,19 @@ import re
 import time
 import uuid
 from dataclasses import asdict, dataclass, replace
+from dataclasses import field as dataclass_field
 from datetime import datetime
 from typing import Any, Awaitable, Callable, Optional
 from xml.sax.saxutils import escape
 
 import httpx
 
+from .approvals import (
+    ACTIONS,
+    DEFAULT_ACTIONS,
+    Approvals,
+    stricter_rule,
+)
 from .backoff import NOT_SENT, Paused
 from .client import CredentialsRefused, PartialCreateError, web_upload_name
 from .comments import (
@@ -69,6 +76,9 @@ from .locks import Lock, LockKind, classify
 from .orgconfig import ACTION_NEEDS, EDITING_MODES, Status, fill_template
 from .policy import (
     LEVEL_MODES,
+    STATUS_RULE_MODES,
+    STATUS_RULES,
+    Access,
     PolicyConfig,
     PolicyDenied,
     PolicyError,
@@ -122,6 +132,13 @@ def _serialized(method):
     return wrapper
 
 
+class _NeedsApproval(PolicyDenied):
+    """Raised inside a locked edit when the person must be asked first."""
+
+    def __init__(self):
+        super().__init__("This needs the person's approval")
+
+
 def _heretto_default(value: Optional[str]) -> bool:
     """Whether ``value`` is the status Heretto gives every new document
     (draft), whether or not the organization configures it."""
@@ -158,6 +175,15 @@ class WorkflowSettings:
     # Statuses in which a document the agent's account owns is its own: edited
     # as the agent likes, whatever the place's level for others' content.
     own_statuses: frozenset[str] = frozenset()
+    # allow, ask or deny for each action in approvals.ACTIONS.
+    actions: dict[str, str] = dataclass_field(
+        default_factory=lambda: dict(DEFAULT_ACTIONS)
+    )
+    # Casefolded status name -> what the agent may do in it (policy
+    # STATUS_RULES), stricter than Heretto's rule.
+    status_rules: dict[str, str] = dataclass_field(default_factory=dict)
+    # Casefolded statuses the agent may set only after the person approves.
+    ask_statuses: frozenset[str] = frozenset()
 
     def lock_settings(self, work_type: Optional[str]) -> LockSettings:
         if work_type is None:
@@ -195,6 +221,9 @@ def build_workflow_settings(config: PolicyConfig) -> WorkflowSettings:
         },
         suggest_only=config.suggest_only,
         own_statuses=frozenset(v.strip().casefold() for v in config.own_statuses),
+        actions={**DEFAULT_ACTIONS, **config.actions},
+        status_rules={k.strip().casefold(): v for k, v in config.status_rules.items()},
+        ask_statuses=frozenset(v.strip().casefold() for v in config.ask_statuses),
     )
 
 
@@ -222,6 +251,19 @@ def stricter(a: WorkflowSettings, b: WorkflowSettings) -> WorkflowSettings:
         # Both are effective sets here (see server._narrow_now); nothing in
         # common is "none", never the empty set (Heretto's default).
         own_statuses=(a.own_statuses & b.own_statuses) or NO_OWN_STATUSES,
+        actions={
+            name: stricter_rule(a.actions.get(name, rule), b.actions.get(name, rule))
+            for name, rule in DEFAULT_ACTIONS.items()
+        },
+        status_rules={
+            status: min(
+                a.status_rules.get(status, "edit"),
+                b.status_rules.get(status, "edit"),
+                key=STATUS_RULES.index,
+            )
+            for status in a.status_rules.keys() | b.status_rules.keys()
+        },
+        ask_statuses=a.ask_statuses | b.ask_statuses,
     )
 
 
@@ -487,6 +529,10 @@ class WorkManager:
         # Claude's own statuses when the settings name none: the first status
         # in Heretto's workflow that allows edits (set by _statuses_ready).
         self._own_default: frozenset[str] = frozenset()
+        # The person's approvals for the unit of work (approvals.py). The
+        # server sets ``approvals.asker`` to the way the app can ask.
+        self.approvals = Approvals(record=self._record_approval)
+        self.client.on_refused_write = self._ask_to_write
         self.state = state
         self.agent_id = agent_id
         # The person on whose behalf the agent works (HERETTO_ACCOUNTABLE_USER).
@@ -566,6 +612,7 @@ class WorkManager:
         }
         self._scopes = {}
         self._used_by = {}
+        self.approvals.reset()
         self._save_work()
         self.client.work_branch = branch
         self._audit(
@@ -643,6 +690,8 @@ class WorkManager:
         named = {
             "Claude's own statuses": self.settings.own_statuses - NO_OWN_STATUSES,
             "Statuses Claude may set": self._allowed_statuses() or set(),
+            "Statuses with their own rule": set(self.settings.status_rules),
+            "Statuses Claude asks before setting": self.settings.ask_statuses,
             "Statuses never changed": {
                 v
                 for field, values in self.settings.protected.items()
@@ -701,6 +750,61 @@ class WorkManager:
                 if c.creatable
             ]
         return result
+
+    def _record_approval(self, entry: dict) -> None:
+        """An approval question and its answer: in the audit log and, during
+        work, in the work report."""
+        self._audit("approval", **entry)
+        if self._work is not None:
+            self._work.setdefault("approvals", []).append(entry)
+            self._save_work()
+
+    async def ask(self, action: str, key: str, question: str) -> None:
+        """Apply the settings' rule for ``action`` (approvals.ACTIONS): allow
+        returns, deny refuses, ask asks the person."""
+        rule = self.settings.actions.get(action, "deny")
+        label = ACTIONS[action][0]
+        if rule == "allow":
+            return
+        if rule == "deny":
+            raise PolicyDenied(
+                f"Your settings don't allow this ({label}): {question} The user "
+                f"can allow it, or have Claude ask first, under \"When Claude "
+                "asks\" in the settings page (open_settings)."
+            )
+        await self.approvals.require(
+            f"{action}:{key}", question, f"\"{label}\" under \"When Claude asks\""
+        )
+
+    async def _ask_to_write(self, kind: str, op: str, where: str) -> bool:
+        """The client's gate refused a write that a rule may let the person
+        approve: ``kind`` is cross_branch, outside_places or create."""
+        if self._work is None:
+            return False
+        if kind == "create":
+            await self.approvals.require(
+                f"create:{where}",
+                f"Claude wants to create new content in {where}.",
+                f"\"New content\" for {where} in \"Where Claude works\"",
+            )
+            return True
+        rule = self.settings.actions.get(kind, "deny")
+        if rule == "deny":
+            return False  # the gate's own refusal says why
+        if rule == "allow":
+            return True
+        question = {
+            "cross_branch": (
+                f"Claude wants to change {where}, on another branch than this "
+                f"unit of work's ({self._work.get('branch')})."
+            ),
+            "outside_places": (
+                f"Claude wants to change {where}, outside the places where your "
+                "settings allow changes."
+            ),
+        }[kind]
+        await self.ask(kind, where, question)
+        return True
 
     @property
     def own_statuses_default(self) -> frozenset[str]:
@@ -773,6 +877,7 @@ class WorkManager:
             "documents_changed": work["documents_changed"],
             "skipped": work["skipped"],
             "validation_issues": work["validation_issues"],
+            **({"approvals": work["approvals"]} if work.get("approvals") else {}),
             "locks_held": sorted(self.state.locks),
             **({"mode": SUGGEST_ONLY_NOTE} if self.settings.suggest_only else {}),
         }
@@ -815,6 +920,7 @@ class WorkManager:
             "folders_created": work["folders_created"],
             "skipped": work["skipped"],
             "validation_issues": work["validation_issues"],
+            **({"approvals": work["approvals"]} if work.get("approvals") else {}),
             **(
                 {"documents_commented": work["documents_commented"]}
                 if work.get("documents_commented")
@@ -840,6 +946,7 @@ class WorkManager:
         self._scopes = {}
         self._used_by = {}
         self._work = None
+        self.approvals.reset()
         self.client.work_branch = None
         self.state.set_work(None)
         self._unclaim()
@@ -884,6 +991,7 @@ class WorkManager:
         self._audit("suspend_work", note=entry["note"])
         self.state.suspend(entry)
         self._work = None
+        self.approvals.reset()
         self.client.work_branch = None
         self._scopes = {}
         self._used_by = {}
@@ -1230,7 +1338,7 @@ class WorkManager:
         false, XML documents are refused: agents edit those with
         edit_document."""
         self._require_work()
-        self.check_suggest_only("content")
+        await self.check_suggest_only("content")
 
         def check(info):
             # Judged by name: Heretto stores only XML or binary as the type.
@@ -1392,7 +1500,7 @@ class WorkManager:
         attribute changes as a replacement of the element, which Heretto's
         editor can accept or reject (editing.ATTRIBUTE_MODES)."""
         self._require_work()
-        self.check_suggest_only(_edit_action(operations, track_changes))
+        await self.check_suggest_only(_edit_action(operations, track_changes))
         reason = _require_reason(reason)
         message = reason
         if scope_id is not None:
@@ -1448,6 +1556,9 @@ class WorkManager:
                 and op.get("op") in ("replace_element", "replace_content")
                 for op in operations
             )
+            rule = self.settings.actions.get("rewrite_document", "deny")
+            if rewrites["root"] and rule != "allow" and not rewrites.get("approved"):
+                raise _NeedsApproval()
             edited, results = apply_operations(
                 session,
                 scope,
@@ -1463,14 +1574,32 @@ class WorkManager:
             }
             return edited, {"operations": results, "removable": removable}
 
-        result = await self._edit_tree(
-            document_id,
-            message,
-            if_locked,
-            "edit",
-            make,
-            action=_edit_action(operations, track_changes),
-        )
+        try:
+            result = await self._edit_tree(
+                document_id,
+                message,
+                if_locked,
+                "edit",
+                make,
+                action=_edit_action(operations, track_changes),
+            )
+        except _NeedsApproval:
+            # Asked outside the lock, then done again from the start.
+            await self.ask(
+                "rewrite_document",
+                document_id,
+                f"Claude wants to rewrite the whole of {document_id} (it targets "
+                f"the root element). Its reason: {reason[:300]}",
+            )
+            rewrites["approved"] = True
+            result = await self._edit_tree(
+                document_id,
+                message,
+                if_locked,
+                "edit",
+                make,
+                action=_edit_action(operations, track_changes),
+            )
         if result.get("status") not in ("committed", "staged"):
             return result
         session = self.sessions.current(document_id)
@@ -1948,7 +2077,8 @@ class WorkManager:
         isn't in the content ("Not in content") is closed on its own, as
         Heretto's editor does: there is nothing in the content to change."""
         self._require_work()
-        self.check_suggest_only("resolve")
+        await self.check_suggest_only("resolve")
+        await self._ask_to_resolve(document_id, suggestion_id, accept)
         if await self._card_only(document_id, suggestion_id) is not None:
             return await self._close_card_only(
                 document_id, suggestion_id, accept, reason
@@ -2392,6 +2522,15 @@ class WorkManager:
             )
         if status == "archived":
             self._check_archiving(doc["path"], record)
+            if (record.get("author") or "").strip().casefold() != self.account.casefold():
+                await self.ask(
+                    "archive_comment",
+                    f"{document_id}:{record['id']}",
+                    f"Claude wants to archive {record.get('author') or 'someone'}'s "
+                    f"Review panel comment in {doc['path'] or document_id}: "
+                    f"\"{(record.get('text') or '')[:200]}\". Archiving removes it "
+                    "from the content, and it can't be reopened.",
+                )
         if record["status"] == status:
             return {
                 "status": "done",
@@ -2435,6 +2574,25 @@ class WorkManager:
             "comment_status": record["status"],
             "archived": record["archived"],
         }
+
+    async def _ask_to_resolve(
+        self, document_id: str, suggestion_id: str, accept: bool
+    ) -> None:
+        """Apply the resolve_suggestion rule to someone else's suggestion."""
+        if self.settings.actions.get("resolve_suggestion") == "allow":
+            return
+        content = await self.client.get_document_content(document_id)
+        found = next((r for r in reviews(content) if r["id"] == suggestion_id), None)
+        author = (found or {}).get("author") or ""
+        if author.strip().casefold() == self.account.casefold():
+            return  # Claude's own suggestion
+        await self.ask(
+            "resolve_suggestion",
+            f"{document_id}:{suggestion_id}",
+            f"Claude wants to {'accept' if accept else 'reject'} "
+            f"{author or 'someone'}'s suggestion {suggestion_id} in "
+            f"{document_id}: \"{((found or {}).get('text') or '')[:200]}\".",
+        )
 
     def _check_archiving(self, path: Optional[str], record: dict) -> None:
         """Refuse archiving someone else's comment unless the place's level
@@ -2520,9 +2678,10 @@ class WorkManager:
         if_locked: Optional[str] = None,
     ) -> dict:
         self._require_work()
-        self.check_suggest_only("metadata")
+        await self.check_suggest_only("metadata")
         metadata = await self._configured_status(metadata)
         self._validate_metadata(metadata)
+        await self._ask_to_set(metadata, document_id)
 
         async def write(commit_id, info):
             await self.client.update_metadata(
@@ -2548,7 +2707,7 @@ class WorkManager:
         as Heretto fills them. ``template_values`` gives values for the
         placeholders the server can't fill (such as the author's name)."""
         self._require_work()
-        self.check_suggest_only("create")
+        await self.check_suggest_only("create")
         reason = _require_reason(reason)
         check_name(name)
         if template is not None:
@@ -2571,6 +2730,7 @@ class WorkManager:
             check_doctype(content, name)
         metadata = await self._configured_status(metadata or {}) or None
         self._validate_metadata(metadata or {})
+        await self._ask_to_set(metadata or {}, name)
         metadata = await self._new_status(metadata)
         await self._expire_change()
         await self._check_unique(folder_id, name)
@@ -2695,7 +2855,7 @@ class WorkManager:
         """Create a folder. Folders aren't versioned, so this is recorded only in
         the work log and report."""
         work = self._require_work()
-        self.check_suggest_only("create")
+        await self.check_suggest_only("create")
         reason = _require_reason(reason)
         check_name(name)
         self._validate_metadata(metadata or {})
@@ -2724,8 +2884,14 @@ class WorkManager:
         """Start a localization job on a map. It changes no content, so it is
         recorded only in the work log and report."""
         work = self._require_work()
-        self.check_suggest_only("localize")
+        await self.check_suggest_only("localize")
         reason = _require_reason(reason)
+        await self.ask(
+            "translation",
+            f"{map_id}:{job_type}:{','.join(sorted(locales))}",
+            f"Claude wants to start a {job_type} translation job for map {map_id}, "
+            f"to {', '.join(locales)}. Its reason: {reason[:300]}",
+        )
         job = await self.client.create_localization_job(
             map_id, locales, job_type, notes
         )
@@ -2754,7 +2920,7 @@ class WorkManager:
         action: Optional[str] = None,
     ) -> dict:
         self._require_work()
-        self.check_suggest_only("metadata" if kind == "metadata" else action or "")
+        await self.check_suggest_only("metadata" if kind == "metadata" else action or "")
         reason = _require_reason(reason)
         await self._expire_change()
         place_action = "edit" if kind == "metadata" else None
@@ -2869,6 +3035,22 @@ class WorkManager:
             **({"warning": "; ".join(warnings)} if warnings else {}),
         }
 
+    async def _ask_shared(self, document_id: str, path: Optional[str]) -> None:
+        """Apply the shared_content rule before changing a document that other
+        maps or documents use (as far as the where-used lookup can tell)."""
+        if self.settings.actions.get("shared_content", "allow") == "allow":
+            return
+        used = await self._shared_use(document_id)
+        if not used:
+            return
+        await self.ask(
+            "shared_content",
+            document_id,
+            f"Claude wants to change {path or document_id}, which "
+            f"{used['maps']} map(s) and {used['documents']} other document(s) "
+            "use, so the change reaches them too.",
+        )
+
     async def _shared_use(self, document_id: str) -> Optional[dict]:
         """Which other maps and documents link to this one, from one
         where-used request per document per unit of work. Links from places
@@ -2981,14 +3163,22 @@ class WorkManager:
 
     # Rules
 
-    def check_suggest_only(self, action: str) -> None:
-        """Refuse ``action`` in suggestions-only mode, before anything is sent.
+    async def check_suggest_only(self, action: str) -> None:
+        """Refuse ``action`` in suggestions-only mode, before anything is sent,
+        unless the settings let the person approve it (suggest_only_edits).
         Actions: those of the editing rules ("edit", "resolve"; "comment",
         "suggest" and "lock" are allowed) and "content", "create", "metadata",
         "publish", "localize"."""
         if not self.settings.suggest_only or action not in SUGGEST_ONLY_REFUSED:
             return
         what, hint = SUGGEST_ONLY_REFUSED[action]
+        if self.settings.actions.get("suggest_only_edits") == "ask" and self._work:
+            await self.approvals.require(
+                f"suggest_only_edits:{action}",
+                f"Suggestions-only mode is on, and Claude wants to make {what}.",
+                "\"Suggestions only\"",
+            )
+            return
         raise PolicyDenied(
             f"Suggestions-only mode is on ({SUGGEST_ONLY_SETTING}), so {what} "
             "isn't allowed: every change must be a suggestion (tracked change) or "
@@ -3025,6 +3215,8 @@ class WorkManager:
                     f"{path or document_id} is protected ({field}={value!r}); "
                     "it can't be changed"
                 )
+        if action in ("edit", "suggest", "resolve") and self._work is not None:
+            await self._ask_shared(document_id, path)
         # A metadata change (a status change too) is an edit: it obeys the
         # current status's rule, so a status can't be changed to get round it.
         if action or place_action:
@@ -3101,6 +3293,18 @@ class WorkManager:
             result[field] = found.name
         return result
 
+    async def _ask_to_set(self, metadata: dict, what: str) -> None:
+        """Ask the person before setting a status the settings ask about."""
+        for field, value in metadata.items():
+            if (field or "").casefold() != "status" or not isinstance(value, str):
+                continue
+            if value.strip().casefold() in self.settings.ask_statuses:
+                await self.approvals.require(
+                    f"set-status:{value.casefold()}:{what}",
+                    f"Claude wants to set the status of {what} to {value}.",
+                    f"\"Setting it\" for {value} in the status table",
+                )
+
     async def _new_status(self, metadata: Optional[dict]) -> Optional[dict]:
         """``metadata`` for a new document. Without a status, Heretto gives it
         the status draft (even where the organization has no such status, or
@@ -3153,11 +3357,25 @@ class WorkManager:
             return
         policy = self.client.policy
         where = normalize_path(path, self.client.settings.heretto_org)
+        if (
+            policy.level_at(where) < Access.WRITE
+            and self.client.ask_outside
+            and self.settings.actions.get("outside_places", "deny") != "deny"
+        ):
+            return  # outside the places: the client's gate applies the rule
         level = policy.others_level_at(where)
         if level == "edit" or await self.is_own(owner, metadata):
             return
         needs = ACTION_NEEDS.get(action, "full")
         if EDITING_MODES.index(LEVEL_MODES[level]) >= EDITING_MODES.index(needs):
+            return
+        if level == "ask":
+            await self.approvals.require(
+                f"place-edit:{path}",
+                f"Claude wants to change {path} directly ({action}), not as a "
+                "suggestion. Where it is, your settings say to ask first.",
+                f"the level for {path} in \"Where Claude works\"",
+            )
             return
         whose = (
             "Claude's own, but it's no longer in one of Claude's own statuses "
@@ -3204,6 +3422,7 @@ class WorkManager:
                 return
             status = Status(value.strip(), value.strip(), "suggesting")
         if status.allows(action):
+            await self._status_rule(where, status, action)
             return
         shown = f"status {status.label!r} ({status.name})"
         if status.editing == "suggesting":
@@ -3227,6 +3446,41 @@ class WorkManager:
         raise PolicyDenied(
             f"{where} has {shown}, which in Heretto allows {allowed}, so this "
             f"isn't allowed." + (f" {hint}." if hint else "")
+        )
+
+    async def _status_rule(self, where: str, status, action: str) -> None:
+        """The settings' own rule for ``status``, stricter than Heretto's:
+        refuse ``action`` beyond it, or ask the person first."""
+        rule = self.settings.status_rules.get(status.name.casefold()) or (
+            self.settings.status_rules.get(status.label.casefold())
+        )
+        if rule is None or rule == "edit":
+            return
+        if rule == "ask":
+            await self.approvals.require(
+                f"status:{status.name}:{where}",
+                f"Claude wants to change {where} ({action}), which has status "
+                f"{status.label}. Your settings say to ask before any change in "
+                "that status.",
+                f"the rule for {status.label} in the status table",
+            )
+            return
+        ours = Status(status.name, status.label, STATUS_RULE_MODES[rule])
+        if ours.allows(action):
+            return
+        allowed = {
+            "read": "no changes at all",
+            "comment": "only comments",
+            "suggest": "only suggestions (tracked changes) and comments",
+        }[rule]
+        raise PolicyDenied(
+            f"{where} has status {status.label!r} ({status.name}). Your settings "
+            f"allow Claude {allowed} in that status, so this isn't allowed."
+            + (
+                " Propose it as tracked changes instead."
+                if rule == "suggest" and action == "edit"
+                else ""
+            )
         )
 
     # Locks
@@ -3305,7 +3559,16 @@ class WorkManager:
             )
             if action == "ask":
                 if if_locked not in ("wait", "skip"):
-                    return self._needs_decision(document_id, lock)
+                    # The person answers, where the app or browser can ask
+                    # them; otherwise Claude relays the question.
+                    chosen = await self.approvals.choose(
+                        f"{document_id} is locked ({self._lock_reason(lock)}). "
+                        "Should Claude wait for the lock, or skip this document?",
+                        {"wait": "Wait for the lock", "skip": "Skip this document"},
+                    )
+                    if chosen not in ("wait", "skip"):
+                        return self._needs_decision(document_id, lock)
+                    if_locked = chosen
                 action = if_locked
             if action == "skip":
                 return self._blocked(document_id, lock, "skipped")
@@ -3589,6 +3852,13 @@ class WorkManager:
             return changeable[0]
         if not changeable:
             return None
+        chosen = await self.approvals.choose(
+            "Claude is starting a unit of work and can change content in more "
+            "than one branch. Which branch does this work change?",
+            {name: name for name in changeable[:MAX_BRANCHES_SHOWN]},
+        )
+        if chosen in changeable:
+            return chosen
         raise WorkError(
             "Choose the branch this work changes: call begin_work again with "
             f"branch set to one of: {shown}. If the user hasn't said which, ask "

@@ -62,6 +62,13 @@ class Settings(BaseSettings):
     heretto_own_statuses: Optional[str] = None
     # The statuses the agent may set. Default: any of the organization's.
     heretto_allowed_statuses: Optional[str] = None
+    # allow, ask or deny per action (approvals.ACTIONS): action:rule,...
+    heretto_ask: Optional[str] = None
+    # What the agent may do in each status, stricter than Heretto's rule:
+    # status:edit|ask|suggest|comment|read,...
+    heretto_status_rules: Optional[str] = None
+    # Statuses the agent may set only after the person approves.
+    heretto_ask_statuses: Optional[str] = None
     # Suggestions only: every change is a tracked change or a comment for a
     # person to accept. Combines with a policy file (either turns it on).
     heretto_suggest_only: Optional[bool] = None
@@ -457,6 +464,9 @@ _SIMPLE_POLICY = (
     "protect_status",
     "own_statuses",
     "allowed_statuses",
+    "ask",
+    "status_rules",
+    "ask_statuses",
 )
 
 
@@ -466,6 +476,47 @@ _SIMPLE_POLICY = (
 # the file's policy (if it names one) or its simple variables allow, with
 # HERETTO_ACCESS taken as write.
 desktop_access: Optional[str] = None
+
+
+def _narrow_asks(config: PolicyConfig, simple: dict, profile: str) -> PolicyConfig:
+    """The user's allow/ask/deny rules and status rules over a profile's: each
+    may only be as strict or stricter (deny, then ask, then allow; read, then
+    comment, suggest, ask, edit). Statuses to ask about add up."""
+    from .approvals import ACTIONS, DEFAULT_ACTIONS, RULES, parse_rules
+    from .policy import STATUS_RULES, _status_rules
+
+    def refuse(what: str):
+        raise PolicyError(
+            f"Profile {profile!r}: {what}; your settings can only narrow a "
+            "profile, never widen it"
+        )
+
+    update: dict = {}
+    try:
+        mine = parse_rules(simple["ask"], ACTIONS, "HERETTO_ASK")
+        status_mine = _status_rules(simple["status_rules"])
+    except ValueError as e:
+        raise PolicyError(str(e)) from None
+    if mine:
+        ceiling = {**DEFAULT_ACTIONS, **config.actions}
+        for name, rule in mine.items():
+            if RULES.index(rule) > RULES.index(ceiling[name]):
+                refuse(f"HERETTO_ASK sets {name} to {rule}, beyond {ceiling[name]}")
+        update["actions"] = {**config.actions, **mine}
+    if status_mine:
+        ceiling = {k.casefold(): v for k, v in config.status_rules.items()}
+        for status, rule in status_mine.items():
+            limit = ceiling.get(status.casefold(), "edit")
+            if STATUS_RULES.index(rule) > STATUS_RULES.index(limit):
+                refuse(
+                    f"HERETTO_STATUS_RULES sets {status} to {rule}, beyond {limit}"
+                )
+        update["status_rules"] = {**config.status_rules, **status_mine}
+    if simple["ask_statuses"]:
+        update["ask_statuses"] = sorted(
+            set(config.ask_statuses) | _names(simple["ask_statuses"])
+        )
+    return config.model_copy(update=update) if update else config
 
 
 def policy_config(settings: Settings) -> PolicyConfig:
@@ -518,6 +569,7 @@ def policy_config(settings: Settings) -> PolicyConfig:
             allowed[field] = sorted(wanted)
             metadata = config.metadata.model_copy(update={"allowed": allowed})
             config = config.model_copy(update={"metadata": metadata})
+        config = _narrow_asks(config, simple, settings.profile.name)
         if simple["when_locked"]:
             locking = config.locking.model_copy(
                 update={"when_locked": simple["when_locked"].strip()}

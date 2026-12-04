@@ -29,7 +29,7 @@ import logging
 import tomllib
 from dataclasses import dataclass
 from enum import IntEnum
-from typing import Awaitable, Callable, Literal, Optional
+from typing import Awaitable, Callable, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -165,13 +165,27 @@ def is_within(path: Path, prefix: Path) -> bool:
 
 # What the agent may do to other people's content at a place, least first:
 # Heretto's editing modes (orgconfig.EDITING_MODES) by the names people use.
-LEVELS = ("view", "comment", "suggest", "edit")
+# "ask" is "Edit, ask first": suggestions and comments freely, a direct edit
+# once the person approves it (approvals.py).
+LEVELS = ("view", "comment", "suggest", "ask", "edit")
 LEVEL_MODES = {
     "view": "viewing",
     "comment": "commenting",
     "suggest": "suggesting",
+    "ask": "suggesting",  # direct edits: after the person approves
     "edit": "full",
 }
+# Creating new content at a place: no, ask (the person approves), yes.
+CREATE_RULES = (False, "ask", True)
+
+
+def stricter_create(a, b):
+    return min(a, b, key=CREATE_RULES.index)
+
+
+def creates_beyond(wanted, limit) -> bool:
+    """Whether ``wanted`` allows more creating than ``limit``."""
+    return CREATE_RULES.index(wanted) > CREATE_RULES.index(limit)
 # The level names a setting may use. "read" is the name people see (Read
 # only); "view" is Heretto's own name, accepted too.
 LEVEL_NAMES = {"read": "view", "view": "view", **{n: n for n in LEVELS[1:]}}
@@ -194,28 +208,28 @@ def parse_place(entry: str) -> tuple[str, str, bool]:
         place, rest = raw, ""
     place = place.strip()
     rest = rest.strip().lower()
-    create: Optional[bool] = None
-    for suffix, value in (("+create", True), ("-create", False)):
+    create = None
+    for suffix, value in (("+create", True), ("-create", False), ("?create", "ask")):
         if rest.endswith(suffix):
             rest, create = rest[: -len(suffix)].strip(), value
     level = LEVEL_NAMES.get(rest or "edit")
     if not place or level is None:
         raise PolicyError(
             f"Invalid place {entry!r}: write it as place:level, where level is "
-            "read, comment, suggest or edit (for example staging:suggest, or "
-            "master/docs/drafts:read+create)"
+            "read, comment, suggest, ask or edit (for example staging:suggest, "
+            "or master/docs/drafts:read+create; ?create asks before creating)"
         )
-    return place, level, (level == "edit") if create is None else create
+    return place, level, (level in ("edit", "ask")) if create is None else create
 
 
 def format_place(place: str, level: str, create: bool) -> str:
     """The setting parse_place reads back as the same place, level and
     create permission, as short as possible."""
-    default = level == "edit"
+    default = level in ("edit", "ask")
     shown = "read" if level == "view" else level
-    text = place if default and create else f"{place}:{shown}"
+    text = place if level == "edit" and create is True else f"{place}:{shown}"
     if create != default:
-        text += "+create" if create else "-create"
+        text += {True: "+create", False: "-create", "ask": "?create"}[create]
     return text
 
 
@@ -227,7 +241,7 @@ class Scope:
     # Where changes are allowed: the level for other people's content, and
     # whether new content may be created. Unused where only reading is.
     level: str = "edit"
-    create: bool = True
+    create: object = True  # True, False or "ask" (CREATE_RULES)
 
 
 @dataclass(frozen=True)
@@ -288,6 +302,10 @@ class Policy:
     def level_at(self, path: Optional[Path]) -> Access:
         """The access level at ``path`` (None: anywhere no scope covers)."""
         return self._level_at(path)
+
+    def denied_at(self, path: Optional[Path]) -> frozenset[str]:
+        """The operations switched off at ``path``."""
+        return self._denies_at(path)
 
     def _denies_at(self, path: Optional[Path]) -> frozenset[str]:
         if path is None:
@@ -424,19 +442,19 @@ def intersect(a: Policy, b: Policy) -> Policy:
                 min(a.level_at(path), b.level_at(path)),
                 denies[path],
                 lower_level(a.others_level_at(path), b.others_level_at(path)),
-                a.may_create_at(path) and b.may_create_at(path),
+                stricter_create(a.may_create_at(path), b.may_create_at(path)),
             )
             for path in paths
         ),
         default_level=lower_level(a.others_level_at(None), b.others_level_at(None)),
-        default_create=a.may_create_at(None) and b.may_create_at(None),
+        default_create=stricter_create(a.may_create_at(None), b.may_create_at(None)),
     )
 
 
 # Configuration
 
 Level = Literal["none", "read", "write"]
-EditLevel = Literal["view", "comment", "suggest", "edit"]
+EditLevel = Literal["view", "comment", "suggest", "ask", "edit"]
 
 
 class _Strict(BaseModel):
@@ -461,7 +479,7 @@ class _ScopeConfig(_Strict):
     # Where access is write: the level for other people's content (default
     # edit) and whether new content may be created (default: only at edit).
     level: Optional[EditLevel] = None
-    create: Optional[bool] = None
+    create: Optional[Union[bool, Literal["ask"]]] = None
 
     @model_validator(mode="after")
     def _one_target(self):
@@ -530,12 +548,58 @@ class PolicyConfig(_Strict):
     # Where default_access is write: the level for other people's content and
     # whether new content may be created there.
     default_level: EditLevel = "edit"
-    default_create: Optional[bool] = None
+    default_create: Optional[Union[bool, Literal["ask"]]] = None
     # The statuses in which a document the agent's account owns counts as the
     # agent's own (edited directly, whatever the place's level). A document
     # with no status counts too. None named by default: then the first status
     # in Heretto's workflow that allows edits (see WorkManager.own_statuses).
     own_statuses: list[str] = []
+    # allow, ask or deny for each action in approvals.ACTIONS (the rest keep
+    # their defaults). Ask means the person approves it (approvals.py).
+    actions: dict[str, Literal["allow", "ask", "deny"]] = {}
+    # What the agent may do in documents with a status, stricter than
+    # Heretto's own rule for it: edit (as Heretto), ask (ask before any
+    # change), suggest, comment or read. Keys are stored status names.
+    status_rules: dict[str, Literal["edit", "ask", "suggest", "comment", "read"]] = {}
+    # Statuses the agent may set only after the person approves.
+    ask_statuses: list[str] = []
+
+    @model_validator(mode="after")
+    def _known_actions(self):
+        from .approvals import ACTIONS
+
+        unknown = sorted(set(self.actions) - set(ACTIONS))
+        if unknown:
+            raise ValueError(
+                f"unknown actions {unknown}; known: {sorted(ACTIONS)}"
+            )
+        return self
+
+
+STATUS_RULES = ("read", "comment", "suggest", "ask", "edit")  # strictest first
+# The editing mode each status rule allows without asking.
+STATUS_RULE_MODES = {
+    "read": "viewing",
+    "comment": "commenting",
+    "suggest": "suggesting",
+    "ask": "full",
+    "edit": "full",
+}
+
+
+def _status_rules(value: Optional[str]) -> dict[str, str]:
+    """``status:rule,...`` with rule one of STATUS_RULES."""
+    rules = {}
+    for item in _split(value):
+        status, sep, rule = item.rpartition(":")
+        rule = rule.strip().lower()
+        if not sep or not status.strip() or rule not in STATUS_RULES:
+            raise ValueError(
+                f"Invalid HERETTO_STATUS_RULES entry {item!r}: write status:rule, "
+                "where rule is edit, ask, suggest, comment or read"
+            )
+        rules[status.strip()] = rule
+    return rules
 
 
 def _split(value: Optional[str]) -> list[str]:
@@ -592,6 +656,9 @@ def config_from_env(
     protect_status: Optional[str] = None,
     own_statuses: Optional[str] = None,
     allowed_statuses: Optional[str] = None,
+    ask: Optional[str] = None,
+    status_rules: Optional[str] = None,
+    ask_statuses: Optional[str] = None,
 ) -> PolicyConfig:
     """Build a policy from the simple ``HERETTO_*`` environment variables.
 
@@ -609,7 +676,18 @@ def config_from_env(
       own.
     * ``HERETTO_ALLOWED_STATUSES``: statuses the agent may set (any of the
       organization's if unset).
+    * ``HERETTO_ASK``: ``action:allow|ask|deny`` for actions in
+      approvals.ACTIONS.
+    * ``HERETTO_STATUS_RULES``: ``status:edit|ask|suggest|comment|read``.
+    * ``HERETTO_ASK_STATUSES``: statuses the agent may set after asking.
     """
+    from .approvals import ACTIONS, parse_rules
+
+    try:
+        actions = parse_rules(ask, ACTIONS, "HERETTO_ASK")
+        rules = _status_rules(status_rules)
+    except ValueError as e:
+        raise PolicyError(str(e)) from None
     level = (access or "read").strip().lower()
     reads = [{"path": p} for p in _split(read_paths)] + [
         {"branch": b} for b in _split(read_branches)
@@ -645,6 +723,9 @@ def config_from_env(
                 if allowed_statuses
                 else {}
             ),
+            actions=actions,
+            status_rules=rules,
+            ask_statuses=_split(ask_statuses),
         )
     except ValidationError as e:
         raise PolicyError(f"Invalid HERETTO_* policy settings: {e}") from None
@@ -705,7 +786,7 @@ async def build_policy(
                 f"{config.access}; capping"
             )
         others = sc.level or "edit"
-        create = (others == "edit") if sc.create is None else sc.create
+        create = (others in ("edit", "ask")) if sc.create is None else sc.create
         scopes.append(Scope(path, level, ops(sc.operations.deny), others, create))
 
     paths = [s.path for s in scopes]
@@ -721,7 +802,7 @@ async def build_policy(
         scopes=tuple(scopes),
         default_level=config.default_level,
         default_create=(
-            config.default_level == "edit"
+            config.default_level in ("edit", "ask")
             if config.default_create is None
             else config.default_create
         ),
