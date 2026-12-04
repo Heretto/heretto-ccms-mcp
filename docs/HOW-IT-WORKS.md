@@ -287,7 +287,7 @@ The MCP server also asks you to choose a branch when the agent starts work and c
 - **Claude Desktop:** in a dialog on your computer. **Deny** is the default button, so pressing Return never allows anything.
 - **Other apps:** in the app, if the app can ask you. Otherwise in a dialog on your computer, or else on a one-time page in your browser.
 
-The question says what the agent wants to do, and where. It ends with "This question comes from the Heretto CCMS MCP server, not from Claude." The administrator can limit the ways the MCP server asks (`HERETTO_ASK_WITH`, see [All settings](REFERENCE.md#access-and-changes)).
+The question starts with "The Heretto CCMS MCP server asks you (Claude can't see or answer this)", then says what the agent wants to do, and where. Text from documents or from the agent shows as one plain paragraph, so it can't imitate the MCP server's own lines. The administrator can limit the ways the MCP server asks (`HERETTO_ASK_WITH`, see [All settings](REFERENCE.md#access-and-changes)).
 
 **Only you answer.** The MCP server asks you itself. Claude never sees the question and cannot answer it. It sees only what happened: the action was done, or it was refused.
 

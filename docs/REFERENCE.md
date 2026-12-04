@@ -458,7 +458,7 @@ Most rules for the agent are **allow**, **ask** or **deny**. With **ask**, the M
 3. **On a one-time page in the browser** (`browser`), on 127.0.0.1. See [Approvals](SECURITY.md#approvals) in SECURITY.md.
 4. **Not at all** (also with `HERETTO_ASK_WITH=none`). Then the action is refused, and the message names the setting that allows it without asking. A lock or branch question goes back to the agent instead (`needs_decision`, or `begin_work` asks for `branch`).
 
-The question ends with "This question comes from the Heretto CCMS MCP server, not from Claude."
+The question starts with "The Heretto CCMS MCP server asks you (Claude can't see or answer this)". The rest is one paragraph of plain text, at most 900 characters: line breaks and control characters from document text or the agent's words are removed. In the app, **Deny** is listed first and is the default. Without a unit of work, **Allow for this unit of work** is not offered.
 
 **The answers.**
 
