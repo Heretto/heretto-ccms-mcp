@@ -3,12 +3,10 @@
 # ~/.heretto-ccms-mcp/profiles/<name>.toml and use the name). The built-in copy
 # is selected by name alone.
 # Built-in profile "branch": direct editing in one branch the user names in
-# HERETTO_WRITE_BRANCHES (the server won't start without it); published
-# documents are never changed.
+# HERETTO_WRITE_BRANCHES (the server won't start without it).
 name = "Branch"
-description = "Claude edits directly in the branch you name (HERETTO_WRITE_BRANCHES), never in documents with status published; it reads everything the account can read."
+description = "Claude edits directly in the branch you name (HERETTO_WRITE_BRANCHES); it reads everything the account can read."
 needs = ["write_branches"]
 
 [settings]
 access = "write"
-protect_status = "published"

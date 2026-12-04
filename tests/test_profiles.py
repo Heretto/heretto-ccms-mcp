@@ -212,16 +212,16 @@ async def test_sandbox_needs_folders(start):
     assert policy_config(settings).suggest_only is False
 
 
-async def test_branch_needs_a_branch_and_protects_published(start):
+async def test_branch_needs_a_branch_and_guesses_no_status(start):
     with pytest.raises(PolicyError, match="needs HERETTO_WRITE_BRANCHES"):
         start(profile="branch")
     settings = start(profile="branch", write_branches="dev")
     policy = await effective(settings)
     assert policy.level_at(("dev", "docs")) == Access.WRITE
     assert policy.level_at(("master", "docs")) == Access.READ
-    assert build_workflow_settings(policy_config(settings)).protected == {
-        "status": frozenset({"published"})
-    }
+    # No status name is guessed: Heretto's own per-status rules apply, and
+    # protection is the user's choice.
+    assert build_workflow_settings(policy_config(settings)).protected == {}
 
 
 async def test_branch_profile_narrowed_to_a_folder(start):
@@ -248,7 +248,7 @@ async def test_maintainer(start):
     settings = start(profile="maintainer")
     policy = await effective(settings)
     assert policy.level_at(None) == Access.WRITE
-    assert policy_config(settings).protect == {"status": ["published"]}
+    assert policy_config(settings).protect == {}
     assert set(settings.heretto_enable_tools.split(",")) == server_module.BETA_TOOLS
     assert settings.publish_scenarios == []  # publishing needs scenarios too
     with_scenarios = start(profile="maintainer", publish_scenarios="500009")
@@ -405,7 +405,7 @@ def test_protection_and_disabled_tools_add(start):
     settings = start(
         profile="maintainer", protect_status="approved", disable_tools="publish"
     )
-    assert policy_config(settings).protect == {"status": ["approved", "published"]}
+    assert policy_config(settings).protect == {"status": ["approved"]}
     assert settings.heretto_disable_tools == "publish"
     enabled, disabled = server_module.check_tool_switches(settings)
     assert "publish" in disabled
@@ -685,3 +685,20 @@ async def test_a_place_cant_raise_a_profiles_level(start, tmp_path):
         await effective(start(profile=str(path), write_branches="dev:comment+create"))
     policy = await effective(start(profile=str(path), write_branches="dev:view"))
     assert policy.others_level_at(("dev", "x")) == "view"
+
+
+def test_own_statuses_are_free_unless_the_profile_names_them(start, tmp_path):
+    """The built-in profiles don't choose Claude's own statuses (draft is only
+    a default, and many organizations have no such status), so settings may
+    name any; a profile that names them limits them."""
+    settings = start(
+        profile="sandbox", write_paths="dev/docs", own_statuses="in_progress,in_review"
+    )
+    assert sorted(policy_config(settings).own_statuses) == ["in_progress", "in_review"]
+    path = write_profile(
+        tmp_path, "name = 'Team'\n[settings]\naccess = 'write'\nown_statuses = 'wip'"
+    )
+    with pytest.raises(PolicyError, match="HERETTO_OWN_STATUSES adds in_progress"):
+        policy_config(start(profile=str(path), own_statuses="in_progress"))
+    narrowed = policy_config(start(profile=str(path), own_statuses="WIP"))
+    assert narrowed.own_statuses == ["WIP"]

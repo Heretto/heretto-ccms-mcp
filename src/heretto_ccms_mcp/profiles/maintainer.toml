@@ -1,11 +1,10 @@
 # Built-in profile "maintainer": direct editing anywhere the account can, all
 # beta tools. Publishing also needs HERETTO_PUBLISH_SCENARIOS.
 name = "Maintainer"
-description = "Claude edits directly anywhere the account can, except documents with status published, and can start translation jobs and publish (publishing needs HERETTO_PUBLISH_SCENARIOS)."
+description = "Claude edits directly anywhere the account can, and can start translation jobs and publish (publishing needs HERETTO_PUBLISH_SCENARIOS)."
 
 [settings]
 access = "write"
-protect_status = "published"
 enable_tools = [
   "add_topic_comment",
   "create_localization_job",

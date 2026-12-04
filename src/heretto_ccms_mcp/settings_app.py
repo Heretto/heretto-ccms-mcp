@@ -31,6 +31,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -77,8 +78,6 @@ REFUSED_MESSAGE = (
     "Check the account, and enter a new token."
 )
 IDLE_SECONDS = 15 * 60
-DEFAULT_OWN_STATUSES = ["draft"]
-
 # The settings this page writes. Everything else in the file is kept as is.
 CONNECTION_KEYS = (
     "HERETTO_ORG",
@@ -97,6 +96,7 @@ OPTION_KEYS = (
     "HERETTO_AGENT_ID",
     "HERETTO_SUGGEST_ONLY",
     "HERETTO_OWN_STATUSES",
+    "HERETTO_ALLOWED_STATUSES",
     "HERETTO_PROTECT_STATUS",
     "HERETTO_STYLE_GUIDE",
     "HERETTO_UPLOAD_DIRS",
@@ -329,11 +329,8 @@ def option_changes(
             value = _names(value)
         return [str(v).strip() for v in value if str(v).strip()]
 
-    own = listed("own_statuses")
-    if not own:
-        raise PolicyError(
-            "Choose at least one status in which Claude's own documents stay its own"
-        )
+    # No status is guessed: none chosen is none (and changes don't start
+    # until Claude's own statuses are chosen; see WorkManager.begin_work).
     # Tools the page doesn't show stay as they are; a feature's tools change
     # only when its box changes: ticked turns them all on; unticked turns them
     # off if they were all on (shown ticked), and leaves a partial set alone.
@@ -351,11 +348,8 @@ def option_changes(
     return {
         "HERETTO_AGENT_ID": text("agent_id"),
         "HERETTO_SUGGEST_ONLY": "true" if options.get("suggest_only") else None,
-        "HERETTO_OWN_STATUSES": (
-            None
-            if [s.casefold() for s in own] == DEFAULT_OWN_STATUSES
-            else ",".join(own)
-        ),
+        "HERETTO_OWN_STATUSES": ",".join(listed("own_statuses")) or None,
+        "HERETTO_ALLOWED_STATUSES": ",".join(listed("allowed_statuses")) or None,
         "HERETTO_PROTECT_STATUS": ",".join(listed("protect_status")) or None,
         "HERETTO_STYLE_GUIDE": text("style_guide"),
         "HERETTO_UPLOAD_DIRS": text("upload_dirs"),
@@ -408,6 +402,131 @@ class Problem:
 
     def as_json(self) -> dict:
         return {"message": self.message, "field": self.field}
+
+
+# What each setting is called on this page, for messages written for people.
+PAGE_LABELS = {
+    "HERETTO_ORG": "Organization",
+    "HERETTO_BASE_URL": "Heretto address",
+    "HERETTO_ACCOUNT": "The agent's account email",
+    "HERETTO_API_TOKEN": "API token",
+    "HERETTO_ACCOUNTABLE_USER": "Your Heretto username",
+    "HERETTO_PROFILE": "Setup",
+    "HERETTO_ACCESS": "Where Claude works",
+    "HERETTO_WRITE_BRANCHES": "Where Claude works",
+    "HERETTO_WRITE_PATHS": "Where Claude works",
+    "HERETTO_READ_BRANCHES": "Everything else",
+    "HERETTO_READ_PATHS": "Everything else",
+    "HERETTO_AGENT_ID": "Name recorded on changes",
+    "HERETTO_SUGGEST_ONLY": "Suggestions only",
+    "HERETTO_OWN_STATUSES": "Claude's own documents stay its own while their status is",
+    "HERETTO_ALLOWED_STATUSES": "Claude may set status to",
+    "HERETTO_PROTECT_STATUS": "Never change documents with status",
+    "HERETTO_STYLE_GUIDE": "Style guide",
+    "HERETTO_UPLOAD_DIRS": "Images folder",
+    "HERETTO_ENABLE_TOOLS": "Beta features",
+    "HERETTO_PUBLISH_SCENARIOS": "Publishing scenarios that Claude may run",
+}
+_NARROW_ONLY = "; your settings can only narrow a profile, never widen it"
+# A setting that goes beyond the setup: what it asks for, in the page's words.
+_BEYOND = [
+    (
+        re.compile(r"HERETTO_ACCESS=\S+ would go beyond the profile's access \(read\)"),
+        lambda m: "it is read only, so no place can allow changes",
+    ),
+    (
+        re.compile(r"HERETTO_SUGGEST_ONLY=false would turn off suggestions-only mode"),
+        lambda m: "it needs “Suggestions only” on",
+    ),
+    (
+        re.compile(r"HERETTO_(?:ENABLE_TOOLS (?:adds|turns on)) ([^,;]+(?:, [^,;]+)*?)(?:, which the profile doesn't)?$"),
+        lambda m: "it doesn't include the beta feature "
+        + ", ".join(_feature_names(m[1].split(", "))),
+    ),
+    (
+        re.compile(r"HERETTO_PUBLISH_SCENARIOS adds (.+)"),
+        lambda m: f"it doesn't allow the publishing scenarios {m[1]}",
+    ),
+    (
+        re.compile(r"HERETTO_UPLOAD_DIRS adds (.+)"),
+        lambda m: f"it doesn't allow the images folder {m[1]}",
+    ),
+    (
+        re.compile(r"HERETTO_OWN_STATUSES adds (.+)"),
+        lambda m: f"it doesn't count status {m[1]} as Claude's own",
+    ),
+    (
+        re.compile(r"HERETTO_ALLOWED_STATUSES adds (.+)"),
+        lambda m: f"it doesn't let Claude set status {m[1]}",
+    ),
+    (
+        re.compile(r"HERETTO_(?:WRITE|READ)_(?:PATHS|BRANCHES) allows (.+) in (.+)"),
+        lambda m: f"it doesn't allow {_level_words(m[1])} in {m[2]}",
+    ),
+]
+
+
+def _feature_names(tools: list[str]) -> list[str]:
+    names = []
+    for tool in tools:
+        feature = next((f for f in BETA_FEATURES if tool.strip() in f["tools"]), None)
+        name = feature["label"] if feature else tool.strip()
+        if name not in names:
+            names.append(name)
+    return names
+
+
+def _level_words(action: str) -> str:
+    level = re.fullmatch(r"(\w+) on other people's content", action)
+    if level:
+        return f"the level {level[1].capitalize()} for other people's content"
+    return {"changes": "changes", "reading": "reading", "creating content": "creating content"}.get(
+        action, action
+    )
+
+
+def friendly(message: str) -> str:
+    """A settings problem in the page's words: setups, not profiles, and the
+    page's labels, not HERETTO_* names."""
+    setup = re.match(r"Profile '([^']+)': (.+)" + re.escape(_NARROW_ONLY) + "$", message)
+    place = re.match(
+        r"(.+), but profile '([^']+)' doesn't" + re.escape(":" + _NARROW_ONLY[1:]) + "$",
+        message,
+    )
+    if setup or place:
+        name, what = (setup[1], setup[2]) if setup else (place[2], place[1])
+        for pattern, words in _BEYOND:
+            found = pattern.fullmatch(what)
+            if found:
+                what = words(found)
+                break
+        else:
+            what = _labelled(what)
+        return (
+            f"The “{name}” setup doesn't allow this: {what}. The setup sets the "
+            "most Claude can do, and the choices on this page can only narrow "
+            "it. Undo this choice, or choose a setup that allows it."
+        )
+    needs = re.fullmatch(r"Profile '([^']+)' needs HERETTO_(WRITE_PATHS|WRITE_BRANCHES).*", message)
+    if needs:
+        thing = "a folder" if needs[2] == "WRITE_PATHS" else "a branch"
+        return (
+            f"The “{needs[1]}” setup needs {thing} to work in: add one under "
+            "“Where Claude works”."
+        )
+    message = re.sub(r"\bProfile '([^']+)'", r"The “\1” setup", message)
+    message = re.sub(r"\bprofile '([^']+)'", r"the “\1” setup", message)
+    return _labelled(message)
+
+
+def _labelled(text: str) -> str:
+    for name in sorted(PAGE_LABELS, key=len, reverse=True):
+        text = re.sub(rf"{name}(=\S+)?", f"“{PAGE_LABELS[name]}”", text)
+    return text
+
+
+def _problem(message: str) -> Problem:
+    return Problem(friendly(message), _field_of(message))
 
 
 def _field_of(message: str) -> Optional[str]:
@@ -481,13 +600,13 @@ async def check_settings(
     except ValidationError as e:
         return [
             Problem(
-                err["msg"].removeprefix("Value error, "),
+                friendly(err["msg"].removeprefix("Value error, ")),
                 str(err["loc"][0]).upper() if err["loc"] else None,
             )
             for err in e.errors()
         ]
     except (ConfigError, PolicyError, ValueError) as e:
-        return [Problem(str(e), _field_of(str(e)))]
+        return [_problem(str(e))]
     return []
 
 
@@ -777,11 +896,39 @@ SETUP_BLURBS = {
     "reviewer": "Proposes every change as a suggestion or comment for a person "
     "to accept.",
     "sandbox": "Edits directly, but only in the folders you choose below.",
-    "branch": "Edits directly in the branch you choose below. Never changes "
-    "published documents.",
-    "maintainer": "Edits anywhere the account can, except published documents. "
-    "Can also publish and start translation jobs.",
+    "branch": "Edits directly in the branch you choose below.",
+    "maintainer": "Edits anywhere the account can. Can also publish and start "
+    "translation jobs.",
 }
+
+
+def _setup_limits(profile) -> list[str]:
+    """What a setup limits, in the page's words: the choices on the page can
+    only narrow these."""
+    config = profile.policy_config()
+    limits = []
+    if config.access != "write":
+        limits.append("Claude only reads: no place can allow changes.")
+    else:
+        if config.suggest_only:
+            limits.append(
+                "Every change is a suggestion or a comment, also in Claude's own "
+                "documents, and Claude creates no new content."
+            )
+        if "write_paths" in profile.needs:
+            limits.append("Claude changes content only in the folders you add.")
+        if "write_branches" in profile.needs:
+            limits.append("Claude changes content only on the branch you add.")
+    protected = [
+        v for k, values in config.protect.items() if k.casefold() == "status" for v in values
+    ]
+    if protected:
+        limits.append(
+            f"Claude never changes documents with status {', '.join(protected)}."
+        )
+    if not profile.tools("enable_tools"):
+        limits.append("No beta features.")
+    return limits
 
 
 def _profiles() -> list[dict]:
@@ -800,6 +947,7 @@ def _profiles() -> list[dict]:
                 "description": SETUP_BLURBS.get(name, profile.description),
                 "needs": list(profile.needs),
                 "beta": sorted(profile.tools("enable_tools")),
+                "limits": _setup_limits(profile),
             }
         )
     # The person's or the team's own profiles, as find_profile finds them by
@@ -811,6 +959,7 @@ def _profiles() -> list[dict]:
             continue
         try:
             profile = read_profile(path, source=path.name)
+            limits = _setup_limits(profile)
         except Exception:  # an invalid file: the server would refuse it too
             continue
         result.append(
@@ -820,6 +969,7 @@ def _profiles() -> list[dict]:
                 "description": profile.description or "Your own setup.",
                 "needs": list(profile.needs),
                 "beta": sorted(profile.tools("enable_tools")),
+                "limits": limits,
                 "own": True,
             }
         )
@@ -838,7 +988,6 @@ def page_state(env_file: Path) -> dict:
     environment = _environment()
     values = {**file_values, **environment}
     rows, elsewhere = places_from(values)
-    own = _names(values.get("HERETTO_OWN_STATUSES")) or list(DEFAULT_OWN_STATUSES)
     enabled = set(_names(values.get("HERETTO_ENABLE_TOOLS")))
     features = [
         f["id"] for f in BETA_FEATURES if set(f["tools"]) <= enabled
@@ -876,7 +1025,8 @@ def page_state(env_file: Path) -> dict:
         "options": {
             "agent_id": values.get("HERETTO_AGENT_ID", ""),
             "suggest_only": _truthy(values.get("HERETTO_SUGGEST_ONLY")),
-            "own_statuses": own,
+            "own_statuses": _names(values.get("HERETTO_OWN_STATUSES")),
+            "allowed_statuses": _names(values.get("HERETTO_ALLOWED_STATUSES")),
             "protect_status": _names(values.get("HERETTO_PROTECT_STATUS")),
             "style_guide": values.get("HERETTO_STYLE_GUIDE", ""),
             "upload_dirs": values.get("HERETTO_UPLOAD_DIRS", ""),
@@ -1096,11 +1246,18 @@ def build_app(
         conn = connection_of(body)
 
         async def use(client):
-            config = await client.org_config()
+            # Asked afresh each time (no cache): the configuration can change
+            # in Heretto at any time, and "Reload from Heretto" relies on it.
+            config = await client.org_config(refresh=True)
             return {
                 "statuses": [
                     {"name": s.name, "label": s.label, "editing": s.editing}
                     for s in config.statuses
+                ],
+                "content_types": sorted(c.name for c in config.content_types if c.creatable),
+                "templates": [
+                    {"label": t.label, "content_type": t.content_type}
+                    for t in config.templates
                 ],
                 "note": config.unavailable,
             }
@@ -1120,14 +1277,14 @@ def build_app(
         try:
             _, _, problems = await planned(body)
         except PolicyError as e:
-            problems = [Problem(str(e), _field_of(str(e)))]
+            problems = [_problem(str(e))]
         return {"ok": not problems, "problems": [p.as_json() for p in problems]}
 
     async def save(request, body):
         try:
             changes, after, problems = await planned(body)
         except PolicyError as e:
-            problems = [Problem(str(e), _field_of(str(e)))]
+            problems = [_problem(str(e))]
             changes, after = {}, {}
         if problems:
             return {"ok": False, "problems": [p.as_json() for p in problems]}

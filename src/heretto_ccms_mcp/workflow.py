@@ -122,12 +122,10 @@ def _serialized(method):
     return wrapper
 
 
-# Stored status values agents may set by default. Customers can rename or add
-# statuses, so these are overridable in the policy file.
-DEFAULT_ALLOWED_METADATA: dict[str, list[str]] = {
-    # Agents can't approve or publish their own work unless an admin allows it.
-    "status": ["draft", "in_review"],
-}
+# Metadata values agents may set, beyond what Heretto checks: none limited by
+# default. A status must still be one of the organization's (see
+# _configured_status); the settings can limit which (HERETTO_ALLOWED_STATUSES).
+DEFAULT_ALLOWED_METADATA: dict[str, list[str]] = {}
 
 
 @dataclass(frozen=True)
@@ -148,7 +146,7 @@ class WorkflowSettings:
     suggest_only: bool = False
     # Statuses in which a document the agent's account owns is its own: edited
     # as the agent likes, whatever the place's level for others' content.
-    own_statuses: frozenset[str] = frozenset({"draft"})
+    own_statuses: frozenset[str] = frozenset()
 
     def lock_settings(self, work_type: Optional[str]) -> LockSettings:
         if work_type is None:
@@ -473,6 +471,9 @@ class WorkManager:
     ):
         self.client = client
         self.settings = settings
+        # Claude's own statuses when the settings name none: the first status
+        # in Heretto's workflow that allows edits (set by _statuses_ready).
+        self._own_default: frozenset[str] = frozenset()
         self.state = state
         self.agent_id = agent_id
         # The person on whose behalf the agent works (HERETTO_ACCOUNTABLE_USER).
@@ -526,6 +527,7 @@ class WorkManager:
         if intent is not None and (not isinstance(intent, str) or len(intent) > 4000):
             raise ContentError("intent must be text of at most 4000 characters")
         locking = self.settings.lock_settings(kind)
+        config = await self._statuses_ready()
         branch = await self._choose_branch(branch)
         await self._claim()
         try:
@@ -576,35 +578,83 @@ class WorkManager:
                 k: sorted(v) for k, v in self.settings.allowed_metadata.items()
             },
             **({"mode": SUGGEST_ONLY_NOTE} if self.settings.suggest_only else {}),
-            **await self._configuration(),
+            "own_statuses": sorted(self.own_statuses),
+            **self._configuration(config),
         }
 
-    async def _configuration(self) -> dict:
-        """The organization's statuses and creatable content types for
-        begin_work, loaded afresh so a unit of work follows the current
-        configuration."""
+    async def _statuses_ready(self):
+        """Heretto's configuration, loaded afresh, once it's checked that the
+        settings' statuses are all Heretto's. Writing doesn't start without
+        it: no status is guessed, and Heretto's per-status editing rules are
+        never skipped."""
         try:
             config = await self.client.org_config(refresh=True)
         except CredentialsRefused:
             raise
         except Exception as e:
-            logger.warning(f"Couldn't load the organization's configuration: {e}")
-            return {
-                "configuration": (
-                    "Heretto's statuses and templates couldn't be loaded just now; "
-                    "they'll be tried again when needed"
-                )
-            }
-        result: dict = {}
-        if config.unavailable:
-            result["configuration"] = (
-                f"Heretto's statuses and templates aren't available ("
-                f"{config.unavailable}), so its per-status editing rules and status "
-                "names aren't checked"
+            raise PolicyDenied(
+                "Heretto's statuses couldn't be loaded just now, and changes "
+                "don't start without them (Claude follows each status's editing "
+                f"rule). Try again in a moment. ({e})"
+            ) from None
+        if config.unavailable or not config.statuses:
+            raise PolicyDenied(
+                "Heretto didn't give its statuses ("
+                + (config.unavailable or "it lists none")
+                + "), and changes don't start without them: Claude follows each "
+                "status's editing rule, and the settings name statuses that must "
+                "be Heretto's. Reading still works. Ask the user to check that "
+                "the agent's account can read the organization's configuration "
+                "in Heretto"
             )
+        problems = []
+        settings_page = (
+            " Ask the user to correct them in the settings page (open_settings, "
+            "or `heretto-ccms-mcp configure`), which lists Heretto's statuses: "
+            + ", ".join(f"{s.label} ({s.name})" for s in config.statuses)
+            + "."
+        )
+        first_editable = next((s for s in config.statuses if s.editing == "full"), None)
+        self._own_default = (
+            frozenset({first_editable.name.casefold()}) if first_editable else frozenset()
+        )
+
+        def unknown(values) -> list[str]:
+            return sorted(
+                v
+                for v in values
+                if config.status(v) is None
+                and not any(s.label.casefold() == v.casefold() for s in config.statuses)
+            )
+
+        named = {
+            "Claude's own statuses": self.settings.own_statuses,
+            "Statuses Claude may set": self._allowed_statuses() or set(),
+            "Statuses never changed": {
+                v
+                for field, values in self.settings.protected.items()
+                if field.casefold() == "status"
+                for v in values
+            },
+        }
+        for what, values in named.items():
+            missing = unknown(values)
+            if missing:
+                problems.append(
+                    f"{what} include {', '.join(missing)}, which Heretto doesn't have"
+                )
+        if problems:
+            raise PolicyDenied(
+                "Changes can't start: " + "; ".join(problems) + "." + settings_page
+            )
+        return config
+
+    def _configuration(self, config) -> dict:
+        """The organization's statuses and creatable content types for
+        begin_work."""
         allowed = self._allowed_statuses()
-        if config.statuses:
-            result["statuses"] = [
+        result: dict = {
+            "statuses": [
                 {
                     "name": s.name,
                     "label": s.label,
@@ -613,27 +663,7 @@ class WorkManager:
                 }
                 for s in config.statuses
             ]
-            unknown = sorted(v for v in allowed or () if config.status(v) is None)
-            warnings = [
-                f"The policy allows status {v!r}, but Heretto has no such "
-                "status; setting it is refused"
-                for v in unknown
-            ]
-            protected = {
-                v
-                for field, values in self.settings.protected.items()
-                if field.casefold() == "status"
-                for v in values
-            }
-            warnings += [
-                f"Documents with status {v!r} are protected, but Heretto has no "
-                "such status, so this protects nothing; check the protected "
-                "status names"
-                for v in sorted(protected)
-                if config.status(v) is None
-            ]
-            if warnings:
-                result["warnings"] = warnings
+        }
         if config.content_types:
             labels: dict[str, list[str]] = {}
             for t in config.templates:
@@ -647,6 +677,22 @@ class WorkManager:
                 if c.creatable
             ]
         return result
+
+    @property
+    def own_statuses(self) -> frozenset[str]:
+        """Claude's own statuses: the settings', or else Heretto's first status
+        that allows edits."""
+        return self.settings.own_statuses or self._own_default
+
+    def _own_configured(self, config) -> list:
+        """Heretto's statuses that are Claude's own statuses, in Heretto's
+        order (by name or label, as is_own matches them)."""
+        own = self.own_statuses
+        return [
+            s
+            for s in config.statuses
+            if s.name.casefold() in own or s.label.casefold() in own
+        ]
 
     def _allowed_statuses(self) -> Optional[set[str]]:
         """The statuses the policy lets agents set, case-folded; None if any."""
@@ -858,6 +904,7 @@ class WorkManager:
         """Make suspended work active again and say what changed meanwhile."""
         if self._work:
             self._refuse_if_active("finish or suspend it first")
+        await self._statuses_ready()
         await self._claim()
         try:
             self._refuse_if_active("finish or suspend it first")
@@ -2495,6 +2542,7 @@ class WorkManager:
             check_doctype(content, name)
         metadata = await self._configured_status(metadata or {}) or None
         self._validate_metadata(metadata or {})
+        metadata = await self._new_status(metadata)
         await self._expire_change()
         await self._check_unique(folder_id, name)
         change = self._change
@@ -2976,6 +3024,12 @@ class WorkManager:
                 # Heretto compares statuses ignoring case.
                 if value.casefold() in {v.casefold() for v in allowed}:
                     continue
+            if allowed is not None and not allowed:
+                raise ContentError(
+                    f"Claude may set no {field}: the settings choose none. If the "
+                    f"user wants Claude to set {field}, they choose the values in "
+                    "the settings page (\"Claude may set status to\")"
+                )
             if allowed is not None and value not in allowed:
                 raise ContentError(
                     f"Invalid {field} {value!r}; allowed values: "
@@ -3014,11 +3068,27 @@ class WorkManager:
             result[field] = found.name
         return result
 
+    async def _new_status(self, metadata: Optional[dict]) -> Optional[dict]:
+        """``metadata`` for a new document. Without a status, Heretto gives it
+        the status draft (even where the organization has no such status, or
+        it isn't one of Claude's own), so it gets the first of Claude's own
+        statuses, in Heretto's order: Claude's new work is its own."""
+        if any(isinstance(k, str) and k.casefold() == "status" for k in metadata or {}):
+            return metadata
+        config = await self.client.org_config()
+        if config.unavailable or not config.statuses:
+            return metadata
+        own = self._own_configured(config)
+        if not own:
+            return metadata
+        return {**(metadata or {}), "status": own[0].name}
+
     async def is_own(self, owner: Optional[str], metadata: dict) -> bool:
         """Whether a document is the agent's own: its account owns it, and its
-        status is one of the own statuses (or it has none). Others' content,
-        and the agent's once handed on (for example set to In Review), gets
-        the place's level."""
+        status is one of the own statuses (or it has none, or one Heretto
+        doesn't configure: Heretto gives new documents the status draft even
+        where it has no such status). Others' content, and the agent's once
+        handed on (for example set to In Review), gets the place's level."""
         if (owner or "").strip().casefold() != self.account.casefold():
             return False
         value = next(
@@ -3027,14 +3097,16 @@ class WorkManager:
         value = (value or "").strip().casefold()
         if not value:
             return True
-        own = self.settings.own_statuses
+        own = self.own_statuses
         if value in own:
             return True
         config = await self.client.org_config()
-        status = None if config.unavailable else config.status(value)
-        return status is not None and (
-            status.name.casefold() in own or status.label.casefold() in own
-        )
+        if config.unavailable:
+            return False
+        status = config.status(value)
+        if status is None:
+            return bool(config.statuses)
+        return status.name.casefold() in own or status.label.casefold() in own
 
     async def _place_rule(
         self, path: Optional[str], owner: Optional[str], metadata: dict, action: str
@@ -3052,8 +3124,8 @@ class WorkManager:
         if EDITING_MODES.index(LEVEL_MODES[level]) >= EDITING_MODES.index(needs):
             return
         whose = (
-            "Claude's own, but it's no longer a draft (its status counts as "
-            "handed on)"
+            "Claude's own, but it's no longer in one of Claude's own statuses "
+            "(it was handed on)"
             if (owner or "").casefold() == self.account.casefold()
             else f"owned by {owner}" if owner else "someone else's"
         )

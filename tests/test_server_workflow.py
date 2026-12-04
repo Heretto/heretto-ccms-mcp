@@ -11,12 +11,12 @@ import pytest
 
 from heretto_ccms_mcp import server as server_module
 from heretto_ccms_mcp.client import HerettoCCMSClient
-from heretto_ccms_mcp.policy import Access, Policy, PolicyConfig
+from heretto_ccms_mcp.policy import Access, Policy
 from heretto_ccms_mcp.state import AgentState
 from heretto_ccms_mcp.workflow import WorkManager, build_workflow_settings
 
 from .fake_heretto import ORG, ORG_ROOT, FakeHeretto
-from .test_workflow import NEW_TOPIC
+from .test_workflow import NEW_TOPIC, with_statuses
 
 
 @pytest.fixture
@@ -33,7 +33,7 @@ async def tools(monkeypatch, settings, fake, tmp_path):
     state = AgentState(tmp_path, "acct")
     work = WorkManager(
         ccms,
-        build_workflow_settings(PolicyConfig(version=1)),
+        build_workflow_settings(with_statuses()),
         state,
         agent_id="docs-bot",
         client_info=lambda: "claude-code/2.1",

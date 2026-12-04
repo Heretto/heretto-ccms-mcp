@@ -6,6 +6,7 @@ import pytest
 
 from heretto_ccms_mcp.policy import Access, Policy, Scope
 from tests.test_server import call_tool
+from tests.test_workflow import with_statuses
 
 SANDBOX = ("dev", "docs", "documents", "sandbox")
 BRANCHES_XML = """<branches>
@@ -184,7 +185,6 @@ async def test_reset_restores_what_the_settings_allow(picker, client):
 
 def _session(client, settings):
     """A work manager over this test's state folder, as a server process has."""
-    from heretto_ccms_mcp.policy import PolicyConfig
     from heretto_ccms_mcp.state import AgentState, account_key
     from heretto_ccms_mcp.workflow import WorkManager, build_workflow_settings
 
@@ -193,14 +193,32 @@ def _session(client, settings):
         account_key(settings.base_url, settings.heretto_account),
     )
     return WorkManager(
-        client, build_workflow_settings(PolicyConfig(version=1)), state, "bot"
+        client, build_workflow_settings(with_statuses()), state, "bot"
     )
 
 
 @pytest.mark.parametrize("who", ["this", "other"])
 async def test_access_cannot_change_while_work_is_open(
-    picker, monkeypatch, client, settings, who
+    picker, monkeypatch, client, settings, api, who
 ):
+    from tests.fake_heretto import STATUSES
+
+    # begin_work reads the organization's statuses.
+    api.add(
+        "GET",
+        "/ezdnxtgen/api/config/editor-config",
+        json={
+            "statuses": STATUSES,
+            "statusByName": {s["name"]: s for s in STATUSES},
+            "contentTypes": [],
+            "contentTypesByName": {},
+        },
+    )
+    api.add(
+        "GET",
+        "/ezdnxtgen/api/config/create-files-config",
+        json={"templates": [], "customReplaceableTags": {"tags": []}},
+    )
     here, there = _session(client, settings), _session(client, settings)
     monkeypatch.setattr(picker, "manager", here)
     await (here if who == "this" else there).begin_work(title="Edit", intent="x")

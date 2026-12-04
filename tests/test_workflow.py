@@ -60,6 +60,14 @@ def clock():
     return Clock()
 
 
+def with_statuses(**config) -> PolicyConfig:
+    """A policy with the test tenant's statuses chosen, as a user would in
+    the settings page: none is a default."""
+    config.setdefault("own_statuses", ["draft"])
+    config.setdefault("metadata", {"allowed": {"status": ["draft", "in_review"]}})
+    return PolicyConfig(version=1, **config)
+
+
 @pytest.fixture
 def make_manager(ccms, state, clock):
     def make(sleep=None, **config):
@@ -68,7 +76,7 @@ def make_manager(ccms, state, clock):
 
         return WorkManager(
             ccms,
-            build_workflow_settings(PolicyConfig(version=1, **config)),
+            build_workflow_settings(with_statuses(**config)),
             state,
             agent_id="docs-bot",
             accountable_user="jane.smith@acme.com",

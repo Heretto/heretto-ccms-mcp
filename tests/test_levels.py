@@ -107,7 +107,7 @@ async def test_own_document_handed_on_gets_the_level(ccms, manager, fake, folder
     await at_level(ccms, "suggest")
     doc = fake.add_doc(folder, "mine.dita", TOPIC, owner=ME, status="in_progress")
     await begin(manager)
-    with pytest.raises(PolicyDenied, match="no longer a draft") as refused:
+    with pytest.raises(PolicyDenied, match="no longer in one of Claude's own") as refused:
         await attempt("edit_untracked", manager, fake, doc, folder)
     assert "track_changes" in str(refused.value)
     assert await outcome("edit_tracked", manager, fake, doc, folder) == "allowed"
@@ -171,3 +171,79 @@ async def test_status_rules_still_apply_to_own_documents(ccms, manager, fake, fo
     await begin(manager)
     with pytest.raises(PolicyDenied, match="In Review"):
         await attempt("edit_untracked", manager, fake, doc, folder)
+
+
+# An organization without a "draft" status (a beta tester's: In Progress, In
+# Review, Approved...). Heretto still gives new documents the status draft.
+
+
+def without_draft(fake):
+    fake.statuses = [s for s in fake.statuses if s["name"] != "draft"]
+
+
+def own_in(manager, statuses):
+    from heretto_ccms_mcp.workflow import build_workflow_settings
+
+    manager.settings = build_workflow_settings(
+        config_from_env(access="write", write_branches="dev", own_statuses=statuses)
+    )
+
+
+DITA = b'<!DOCTYPE topic PUBLIC "-//OASIS//DTD DITA Topic//EN" "topic.dtd"><topic/>'
+
+
+async def test_new_documents_get_the_first_own_status_heretto_has(
+    ccms, manager, fake, folder
+):
+    without_draft(fake)
+    await at_level(ccms, "suggest+create", own_statuses="needs_reevaluation,in_progress")
+    own_in(manager, "needs_reevaluation,in_progress")
+    await begin(manager)
+    created = await manager.create_document(folder, "n.dita", DITA, reason="r")
+    # Heretto's order: In Progress comes before Needs Reevaluation.
+    assert fake.docs[created["document_id"]].meta["status"] == "in_progress"
+    # A status the agent gives is kept.
+    given = await manager.create_document(
+        folder, "g.dita", DITA, reason="r", metadata={"status": "in_review"}
+    )
+    assert fake.docs[given["document_id"]].meta["status"] == "in_review"
+
+
+async def test_new_documents_get_claudes_first_own_status(
+    ccms, manager, fake, folder
+):
+    await at_level(ccms, "edit+create")
+    await begin(manager)
+    created = await manager.create_document(folder, "n.dita", DITA, reason="r")
+    assert fake.docs[created["document_id"]].meta["status"] == "draft"
+
+
+async def test_a_status_heretto_doesnt_have_counts_as_none(
+    ccms, manager, fake, folder
+):
+    """Documents that got Heretto's built-in draft stay the agent's own."""
+    without_draft(fake)
+    await at_level(ccms, "suggest", own_statuses="in_progress")
+    own_in(manager, "in_progress")
+    doc = fake.add_doc(folder, "mine.dita", TOPIC, owner=ME, status="draft")
+    await begin(manager)
+    assert await outcome("edit_untracked", manager, fake, doc, folder) == "allowed"
+    # Someone else's is still someone else's.
+    theirs = fake.add_doc(folder, "theirs.dita", TOPIC, status="draft")
+    assert await outcome("edit_untracked", manager, fake, theirs, folder) == "refused"
+
+
+async def test_own_statuses_default_to_herettos_first_editable_status(
+    ccms, make_manager, fake, folder
+):
+    """With none chosen, Claude's own status is the first in Heretto's
+    workflow that allows edits: In Progress here, where there's no Draft."""
+    without_draft(fake)
+    await at_level(ccms, "suggest+create")
+    manager = make_manager(own_statuses=[], metadata={})
+    work = await begin(manager)
+    assert work["own_statuses"] == ["in_progress"]
+    created = await manager.create_document(folder, "n.dita", DITA, reason="r")
+    assert fake.docs[created["document_id"]].meta["status"] == "in_progress"
+    mine = fake.add_doc(folder, "mine.dita", TOPIC, owner=ME, status="in_progress")
+    assert await outcome("edit_untracked", manager, fake, mine, folder) == "allowed"

@@ -124,6 +124,27 @@ and recorded.
   file at each call, so a change saved in one Claude Desktop session (chat,
   Cowork or Code) reaches the others. While work is open, what the new
   settings take away applies at once; what they add waits until the work ends.
+- **Statuses come from Heretto; none is guessed** (from a beta tester).
+  Changes don't start without the organization's configured statuses, and a
+  status that the settings name but Heretto doesn't have stops them, with the
+  list of real ones. Claude's own statuses default to the first status in
+  Heretto's workflow that allows edits, and new documents get it (not
+  Heretto's built-in `draft`, which many organizations don't offer). Claude
+  may set any of the organization's statuses unless you limit them
+  (`HERETTO_ALLOWED_STATUSES`, "Claude may set status to"). The built-in
+  setups no longer protect `published`: Heretto's own per-status rules apply,
+  and you choose what to protect. A document with a status Heretto doesn't
+  have counts as having none.
+- **The settings page speaks its own language** (from a beta tester).
+  Problems name the page's setups and fields, not profiles and `HERETTO_*`
+  settings, and say what to do. When a setup is chosen, "Where Claude works"
+  lists what it limits. A chosen status that Heretto doesn't have is marked
+  "not in Heretto", with what to choose instead.
+- **Your organization in Heretto**, on the settings page: the statuses, with
+  what Heretto's editor allows in each and which are Claude's own, settable
+  or never changed, and the content types Claude can create, with their
+  templates. Read from Heretto each time the page opens; **Reload from
+  Heretto** reads them again.
 - Settings with an empty value (including `HERETTO_API_TOKEN`) are refused,
   so an empty token is never sent.
 - See [docs/SECURITY.md](docs/SECURITY.md) for the threat model and the known

@@ -533,8 +533,9 @@ class PolicyConfig(_Strict):
     default_create: Optional[bool] = None
     # The statuses in which a document the agent's account owns counts as the
     # agent's own (edited directly, whatever the place's level). A document
-    # with no status counts too.
-    own_statuses: list[str] = ["draft"]
+    # with no status counts too. None named by default: then the first status
+    # in Heretto's workflow that allows edits (see WorkManager.own_statuses).
+    own_statuses: list[str] = []
 
 
 def _split(value: Optional[str]) -> list[str]:
@@ -590,6 +591,7 @@ def config_from_env(
     when_locked: Optional[str] = None,
     protect_status: Optional[str] = None,
     own_statuses: Optional[str] = None,
+    allowed_statuses: Optional[str] = None,
 ) -> PolicyConfig:
     """Build a policy from the simple ``HERETTO_*`` environment variables.
 
@@ -603,6 +605,10 @@ def config_from_env(
     * ``HERETTO_WHEN_LOCKED``: ``skip`` (default), ``ask`` or ``wait`` when a
       document is locked by someone else.
     * ``HERETTO_PROTECT_STATUS``: statuses whose documents are never written.
+    * ``HERETTO_OWN_STATUSES``: statuses in which the agent's documents are its
+      own.
+    * ``HERETTO_ALLOWED_STATUSES``: statuses the agent may set (any of the
+      organization's if unset).
     """
     level = (access or "read").strip().lower()
     reads = [{"path": p} for p in _split(read_paths)] + [
@@ -634,6 +640,11 @@ def config_from_env(
             locking={"when_locked": when_locked.strip()} if when_locked else {},
             protect={"status": _split(protect_status)} if protect_status else {},
             **({"own_statuses": _split(own_statuses)} if own_statuses else {}),
+            **(
+                {"metadata": {"allowed": {"status": _split(allowed_statuses)}}}
+                if allowed_statuses
+                else {}
+            ),
         )
     except ValidationError as e:
         raise PolicyError(f"Invalid HERETTO_* policy settings: {e}") from None

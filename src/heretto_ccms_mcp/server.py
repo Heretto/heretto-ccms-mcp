@@ -2488,7 +2488,7 @@ def connection() -> dict:
         # limited by these.
         result["levels"] = levels
         if manager:
-            result["own_statuses"] = sorted(manager.settings.own_statuses)
+            result["own_statuses"] = sorted(manager.own_statuses)
     return result
 
 
@@ -4019,7 +4019,7 @@ MAKING CHANGES (when writes are allowed):
 
 YOUR CONTENT AND OTHER PEOPLE'S:
 A document is yours when your account owns it (you created it) and its status
-is one of the own_statuses begin_work lists (usually draft). Change your own
+is one of the own_statuses begin_work lists. Change your own
 documents directly: don't put tracked changes or comments on your own drafts.
 Use a comment on your own document only to bring a person in, with one
 specific question. Other people's content gets the level begin_work's

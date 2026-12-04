@@ -4,11 +4,12 @@ import httpx
 import pytest
 
 from heretto_ccms_mcp.client import HerettoCCMSClient
-from heretto_ccms_mcp.policy import Access, Policy, PolicyConfig, Scope
+from heretto_ccms_mcp.policy import Access, Policy, Scope
 from heretto_ccms_mcp.state import AgentState
 from heretto_ccms_mcp.workflow import WorkManager, build_workflow_settings
 
 from .fake_heretto import FakeHeretto
+from .test_workflow import with_statuses
 
 TOPIC = (
     b'<topic id="t"><title>Calibrate</title><body><p>Press CAL for three '
@@ -33,7 +34,7 @@ def make_manager(settings, fake, tmp_path, policy=None):
     )
     return WorkManager(
         client,
-        build_workflow_settings(PolicyConfig(version=1)),
+        build_workflow_settings(with_statuses()),
         AgentState(tmp_path, "acct"),
         agent_id="docs-bot",
     )

@@ -63,15 +63,16 @@ In the settings file, each line is `NAME=value`, with no spaces around `=` and n
 | `HERETTO_ACCESS` | `access` | Set from the places (a place above Read only allows changes) | `read` | The most the agent may do anywhere: `none`, `read` or `write` |
 | `HERETTO_WRITE_PATHS` | `[[scope]]` with `path`, `access = "write"`, and optionally `level` and `create` | Where Claude works (folders) | None | Folders where the agent may change content, each as `place:level` (see [Places and levels](#places-and-levels)). **If you set `HERETTO_ACCESS=write` and no write paths or write branches, the agent can change content anywhere the account can** |
 | `HERETTO_WRITE_BRANCHES` | `[[scope]]` with `branch`, `access = "write"`, and optionally `level` and `create` | Where Claude works (branches) | None | Branches where the agent may change content, each as `place:level` |
-| `HERETTO_OWN_STATUSES` | `own_statuses` (top level) | Claude's own documents stay its own while their status is | `draft` | The statuses in which a document that the agent's account owns is its own content: the agent edits it directly, whatever the place's level. A document with no status also counts. See [Your content and other people's](HOW-IT-WORKS.md#your-content-and-other-peoples) |
+| `HERETTO_OWN_STATUSES` | `own_statuses` (top level) | Claude's own documents stay its own while their status is | The first status in Heretto's workflow that allows edits | The statuses in which a document that the agent's account owns is its own content: the agent edits it directly, whatever the place's level. A document with no status also counts, and so does one with a status that Heretto doesn't have (Heretto gives new documents the status `draft` even where it has no such status). New documents that the agent creates get the first of these statuses, in Heretto's order. A status that Heretto doesn't have stops `begin_work`. See [Your content and other people's](HOW-IT-WORKS.md#your-content-and-other-peoples) |
+| `HERETTO_ALLOWED_STATUSES` | `[metadata.allowed] status` | Claude may set status to | Any of the organization's statuses | The statuses that the agent may give a document. Heretto's own rules still apply, and a status that Heretto doesn't have is always refused. A status named here that Heretto doesn't have stops `begin_work`. |
 | — | `default_level`, `default_create` (top level) | Everything else | `edit`, and create only at `edit` | With `default_access = "write"`: the level and create permission where no scope applies |
 | `HERETTO_READ_PATHS`, `HERETTO_READ_BRANCHES` | `[[scope]]` with `access = "read"`, and `default_access = "none"` | Everything else: No access | None: the agent can read everything the account can read | If set, the agent can read only these places (and the write paths and branches). With `HERETTO_ACCESS=write`, you must then also set a write path or write branch |
 | `HERETTO_SUGGEST_ONLY` | `suggest_only` (top level) | Suggestions only | `false` | Suggestions-only mode: the agent can propose changes and comment, but cannot change content directly. See [Suggestions-only mode](HOW-IT-WORKS.md#suggestions-only-mode). You can use this variable together with a policy file or a profile: if either one turns the mode on, it is on |
-| `HERETTO_PROTECT_STATUS` | `[protect]` `status = [...]` | Never change documents with status | None | The agent cannot change documents that have one of these status values, for example `approved,published`. Use the stored values |
+| `HERETTO_PROTECT_STATUS` | `[protect]` `status = [...]` | Never change documents with status | None | The agent cannot change documents that have one of these status values, for example `approved,published`. Use the stored values; one that Heretto doesn't have stops `begin_work`. Heretto's own editing rule for each status applies anyway |
 | `HERETTO_DENY_OPERATIONS` | `[operations]` `deny = [...]` | — | None | [Operations](#operations) that are not allowed anywhere |
 | `HERETTO_WHEN_LOCKED` | `[locking]` `when_locked` | — | `skip` | What a write does when another person holds an exclusive lock: `skip`, `ask` or `wait` |
 | — | `[locking]` `hold`, `when_collaborative`, `wait_timeout` | — | `change`, `skip`, `600` | See [Locking](#locking-work-types-metadata-and-protection) |
-| — | `[metadata.allowed]` | — | `status` can be only `draft` or `in_review` | The metadata values the agent may set |
+| — | `[metadata.allowed]` | — | No limit (a status must be one of the organization's) | The metadata values the agent may set, for each field |
 | — | `[work_types.<name>]` | — | None | Work types that the agent can choose when it starts work |
 | `HERETTO_POLICY_FILE` | — | — | None | A [policy file](#policy-file), by absolute path. You cannot use it together with the simple policy settings in this table (`HERETTO_ACCESS`, `HERETTO_WRITE_PATHS`, `HERETTO_READ_PATHS`, `HERETTO_DENY_OPERATIONS`, `HERETTO_WHEN_LOCKED`, `HERETTO_PROTECT_STATUS` and the branch settings). If you set both, the MCP server starts in repair mode. `HERETTO_SUGGEST_ONLY` is the exception |
 
@@ -230,7 +231,8 @@ The profile is a limit. Your other settings (environment variables, the settings
 |---|---|
 | `HERETTO_ACCESS` | Can lower the profile's access (for example `read`), not raise it |
 | `HERETTO_WRITE_PATHS`, `HERETTO_WRITE_BRANCHES`, `HERETTO_READ_PATHS`, `HERETTO_READ_BRANCHES`, `HERETTO_DENY_OPERATIONS` | Narrow where the agent may read or change content. A place's level and creating can only be lower than the profile's there. A place outside the profile's access puts the MCP server in repair mode |
-| `HERETTO_OWN_STATUSES` | Can name only statuses that the profile counts as own (fewer is stricter) |
+| `HERETTO_OWN_STATUSES` | If the profile names its own statuses: can name only those (fewer is stricter). If it doesn't (the built-in profiles don't), can name any |
+| `HERETTO_ALLOWED_STATUSES` | If the profile names the statuses the agent may set: can name only those. If it doesn't, can name any |
 | `HERETTO_SUGGEST_ONLY` | `true` turns the mode on. `false` puts the MCP server in repair mode if the profile turns the mode on |
 | `HERETTO_PROTECT_STATUS` | Adds protected statuses to the profile's |
 | `HERETTO_ENABLE_TOOLS` | Can name only beta tools that the profile turns on. If the profile turns on no beta tools, any value puts the MCP server in repair mode |
@@ -384,7 +386,7 @@ These sections go in a policy file (or a profile's `[policy]` table). The simple
 |---|---|---|
 | `[locking]` | `hold = "change"`, `when_locked = "skip"`, `when_collaborative = "skip"`, `wait_timeout = 600` | `hold`: release each lock after its change (`"change"`), or at `finish_work` (`"work"`). `when_locked` (another person's exclusive lock) and `when_collaborative` (the document is open in Heretto's editor): `"skip"` (record it and continue), `"ask"` (the agent asks its user) or `"wait"` (up to `wait_timeout` seconds) |
 | `[work_types.<name>]` | None | Work types that the agent can choose in `begin_work` (`kind`). Each has a `description` and can change the `locking` values. Only the listed types exist. The agent sees each type and its description, so say when to use it |
-| `[metadata.allowed]` | `status = ["draft", "in_review"]` | The **stored** values the agent may set, for each field. The MCP server refuses other values and lists the allowed ones. A field that you list replaces the default for that field. `["*"]` allows all values. Fields that are not listed have no limit |
+| `[metadata.allowed]` | None | The **stored** values the agent may set, for each field, for example `status = ["in_review"]`. The MCP server refuses other values and lists the allowed ones. `["*"]` allows all values. Fields that are not listed have no limit, but a status must always be one of the organization's |
 | `[protect]` | None | The agent cannot change documents whose metadata has one of these values, for example `status = ["approved", "published"]` |
 
 About these rules:
@@ -393,7 +395,7 @@ About these rules:
 - **Matching.** Field names do not need the same capital letters. Status values are matched as Heretto matches them. `[protect]` values are matched without capital letters and without spaces at the start or end.
 - **Protection is strict.** When protection is set and Heretto gives no metadata for a document, the agent does not change the document. The MCP server checks protection before it takes the lock and again after.
 - **No lock breaking.** The agent cannot break another person's lock through the MCP server.
-- **The default keeps approval with people.** By default the agent can set `status` only to `draft` or `in_review`. Thus it cannot approve or publish its own work.
+- **Keep approval with people.** By default the agent can set any of the organization's statuses. To stop it approving its own work, allow only the statuses it may hand work on to, for example `status = ["in_review"]` (or **Claude may set status to** in the settings page).
 
 ## Tools
 

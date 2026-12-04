@@ -393,6 +393,7 @@ def test_stricter_workflow_rules():
         allowed_metadata={"status": frozenset({"draft"}), "audience": frozenset({"x"})},
         protected={"status": frozenset({"published"})},
         suggest_only=True,
+        own_statuses=frozenset({"draft"}),
     )
     both = stricter(a, b)
     assert both.allowed_metadata == {

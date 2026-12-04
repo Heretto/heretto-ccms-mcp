@@ -10,7 +10,7 @@ from starlette.testclient import TestClient
 
 from heretto_ccms_mcp import envfile, settings_app
 from heretto_ccms_mcp.client import CredentialsRefused
-from heretto_ccms_mcp.orgconfig import Status
+from heretto_ccms_mcp.orgconfig import ContentType, Status, Template
 from heretto_ccms_mcp.policy import PolicyError
 
 PORT = 48123
@@ -57,6 +57,8 @@ class StubClient:
                 Status("draft", "Draft", "full"),
                 Status("in_review", "In Review", "suggesting"),
             )
+            content_types = (ContentType("Task", True), ContentType("Glossary", False))
+            templates = (Template("Task", "", "Task", "t1", None),)
             unavailable = None
 
         return Config()
@@ -254,7 +256,7 @@ def test_options_become_settings():
     )
     assert changes["HERETTO_AGENT_ID"] == "claude-docs"
     assert changes["HERETTO_SUGGEST_ONLY"] == "true"
-    assert changes["HERETTO_OWN_STATUSES"] is None  # the default
+    assert changes["HERETTO_OWN_STATUSES"] == "Draft"  # as chosen: no default
     assert changes["HERETTO_PROTECT_STATUS"] == "published"
     assert changes["HERETTO_STYLE_GUIDE"] is None
     assert changes["HERETTO_ENABLE_TOOLS"] == (
@@ -262,8 +264,8 @@ def test_options_become_settings():
         "list_publishing_scenarios,publish"
     )
     assert changes["HERETTO_PUBLISH_SCENARIOS"] == "500009"
-    with pytest.raises(PolicyError, match="at least one status"):
-        settings_app.option_changes({"own_statuses": []})
+    # None chosen: Heretto's first status that allows edits, at begin_work.
+    assert settings_app.option_changes({"own_statuses": []})["HERETTO_OWN_STATUSES"] is None
 
 
 FORM = {
@@ -318,7 +320,13 @@ def test_save_refuses_what_the_server_would_refuse(tmp_path):
     form = {**FORM, "profile": "sandbox", "places": []}
     result = client.post("/api/save", json={"form": form}, headers=HEADERS).json()
     assert not result["ok"]
-    assert any("HERETTO_WRITE_PATHS" in p["message"] for p in result["problems"])
+    # In the page's words, on the field it's about.
+    [problem] = result["problems"]
+    assert problem == {
+        "message": "The “Sandbox” setup needs a folder to work in: add one under "
+        "“Where Claude works”.",
+        "field": "HERETTO_WRITE_PATHS",
+    }
     assert not env_file.exists()
     bad = {**FORM, "connection": {**FORM["connection"], "base_url": "http://x"}}
     problems = client.post("/api/validate", json={"form": bad}, headers=HEADERS).json()[
@@ -363,6 +371,8 @@ def test_branches_folders_and_statuses(tmp_path, keychain):
     assert folders == {"folders": ["master/docs/docs/documents/install-guide"]}
     statuses = client.post("/api/statuses", json=body, headers=HEADERS).json()
     assert [s["name"] for s in statuses["statuses"]] == ["draft", "in_review"]
+    assert statuses["content_types"] == ["Task"]  # creatable ones only
+    assert statuses["templates"] == [{"label": "Task", "content_type": "Task"}]
     tested = client.post("/api/test-connection", json=body, headers=HEADERS).json()
     assert tested["ok"] and "2026.10.23" in tested["message"]
     assert stub.closed
@@ -742,3 +752,43 @@ def test_configure_refuses_unknown_arguments(monkeypatch):
     monkeypatch.setattr(settings_app, "start", start)
     with pytest.raises(SystemExit):
         settings_app.main(["--bogus"], out=lambda *_: None)
+
+
+@pytest.mark.parametrize(
+    "message, expected",
+    [
+        (
+            "Profile 'Reviewer': HERETTO_SUGGEST_ONLY=false would turn off "
+            "suggestions-only mode; your settings can only narrow a profile, never "
+            "widen it",
+            "The “Reviewer” setup doesn't allow this: it needs “Suggestions only” "
+            "on.",
+        ),
+        (
+            "Profile 'Researcher': HERETTO_ENABLE_TOOLS turns on add_topic_comment, "
+            "which the profile doesn't; your settings can only narrow a profile, "
+            "never widen it",
+            "The “Researcher” setup doesn't allow this: it doesn't include the "
+            "beta feature Whole-topic comments (experimental).",
+        ),
+        (
+            "HERETTO_WRITE_BRANCHES allows edit on other people's content in dev, "
+            "but profile 'Reviewer' doesn't: your settings can only narrow a "
+            "profile, never widen it",
+            "The “Reviewer” setup doesn't allow this: it doesn't allow the level "
+            "Edit for other people's content in dev.",
+        ),
+        (
+            "HERETTO_ACCOUNTABLE_USER is required for writing",
+            "“Your Heretto username” is required for writing",
+        ),
+    ],
+)
+def test_problems_are_in_the_pages_words(message, expected):
+    """A beta tester found the page's problems in the server's jargon
+    (profiles, HERETTO_* names); they name the page's setups and labels."""
+    text = settings_app.friendly(message)
+    assert text.startswith(expected)
+    assert "HERETTO_" not in text and "profile" not in text
+    if "setup doesn't allow" in text:
+        assert "can only narrow it" in text

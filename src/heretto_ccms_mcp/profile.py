@@ -60,6 +60,7 @@ POLICY_KEYS = (
     "when_locked",
     "protect_status",
     "own_statuses",
+    "allowed_statuses",
 )
 # Settings a profile may give, without the HERETTO_ prefix.
 SETTINGS_KEYS = (
@@ -114,6 +115,17 @@ class Profile:
         if self.settings.get("suggest_only"):
             config = config.model_copy(update={"suggest_only": True})
         return config
+
+    def sets_own_statuses(self) -> bool:
+        """Whether the profile names Claude's own statuses itself."""
+        return "own_statuses" in self.settings or "own_statuses" in (self.policy or {})
+
+    def sets_allowed_statuses(self) -> bool:
+        """Whether the profile names the statuses Claude may set."""
+        allowed = ((self.policy or {}).get("metadata") or {}).get("allowed") or {}
+        return "allowed_statuses" in self.settings or any(
+            k.casefold() == "status" for k in allowed
+        )
 
     def tools(self, key: str) -> set[str]:
         return _names(self.settings.get(key))

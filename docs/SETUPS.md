@@ -29,8 +29,8 @@ If you did not install the MCP server yet, start with the [quick start](../READM
 | Researcher | Everything the account can read | Nothing | — |
 | Reviewer | Everything the account can read | Suggestions and comments only | Tracked changes with Review panel cards, and comments |
 | Sandbox author | Everything the account can read | One folder | Direct edits. Tracked changes when you ask, when a place is at Suggest, or when a status requires them |
-| Branch author | Everything the account can read | One branch; published documents protected | Direct edits. Tracked changes when you ask, when a place is at Suggest, or when a status requires them |
-| Trusted maintainer | Everything the account can read | Anywhere the account can; published documents protected | Direct edits. Tracked changes when you ask, when a place is at Suggest, or when a status requires them |
+| Branch author | Everything the account can read | One branch | Direct edits. Tracked changes when you ask, when a place is at Suggest, or when a status requires them |
+| Trusted maintainer | Everything the account can read | Anywhere the account can | Direct edits. Tracked changes when you ask, when a place is at Suggest, or when a status requires them |
 
 In all setups, Heretto's permissions for the agent's account are the outer limit. The agent cannot do more than the account can do.
 
@@ -50,7 +50,7 @@ If you set only the organization, the account and the API token, you get these d
 - **The review tools come with writing.** Once writing is on, the agent can also suggest changes, comment, reply, accept or reject suggestions, and pause work. Impact analysis is always on: it only reads.
 - **The beta tools are off.** These are publishing, translation jobs and whole-topic comments. See [Beta tools](REFERENCE.md#beta-tools).
 - **Branch choice.** Each unit of work changes one branch. If the agent can change more than one branch, it asks you which one.
-- **Nothing is protected.** No status stops changes, unless you set protected statuses. The agent can set `status` only to `draft` or `in_review`, so it cannot approve its own work.
+- **Heretto's status rules apply; nothing else is protected.** Each status's editing rule in Heretto applies to the agent as to anyone: where Published is read only, the agent can't change published documents. To keep the agent out of a status completely, choose it under **Never change documents with status**. The agent can set any of your organization's statuses. To stop it approving its own work, limit them under **Claude may set status to**, for example to In Review.
 - **Locked documents are skipped.** If a person has a document open in Heretto's editor, the agent skips it and reports it.
 - **Every change is recorded.** Each change is a commit with the agent's reason. The agent gives a report at the end of each unit of work.
 
@@ -344,8 +344,8 @@ Teams that use working branches, and want the agent to do a ticket from start to
 ### What the agent can't do
 
 - Change anything on other branches, including production.
-- Change documents with a protected status (in the built-in profile, `published`).
-- Approve its own work: it can set `status` only to `draft` or `in_review`.
+- Do more in a status than Heretto's editing rule for that status allows.
+- Change documents with a status you chose under **Never change documents with status**, or set a status outside **Claude may set status to**, if you limit them.
 
 ### What writers see in Heretto
 
@@ -380,7 +380,6 @@ Or, without a profile:
 ```env
 HERETTO_ACCESS=write
 HERETTO_WRITE_BRANCHES=export-2026
-HERETTO_PROTECT_STATUS=published
 HERETTO_AGENT_ID=claude-doc-1432
 HERETTO_ACCOUNTABLE_USER=you@example.com
 ```
@@ -391,15 +390,14 @@ The built-in profile ([`examples/profiles/branch.toml`](../examples/profiles/bra
 
 ```toml
 name = "Branch"
-description = "Claude edits directly in the branch you name (HERETTO_WRITE_BRANCHES), never in documents with status published; it reads everything the account can read."
+description = "Claude edits directly in the branch you name (HERETTO_WRITE_BRANCHES); it reads everything the account can read."
 needs = ["write_branches"]
 
 [settings]
 access = "write"
-protect_status = "published"
 ```
 
-**Protected statuses use stored values.** Your organization's stored value for "Published" can be different, for example `final`. `begin_work` lists the stored names of your statuses. Ask the agent: "Start a unit of work and show me the statuses."
+**Statuses come from Heretto.** The built-in setups name no status: Heretto's own editing rule for each status applies. To protect a status completely (for example your Published or Approved), choose it in the settings page, which lists your organization's statuses. A status that Heretto doesn't have stops changes from starting, with the list of real ones.
 
 When the agent starts the work, `begin_work` chooses the branch, because it is the only one that the agent can change.
 
@@ -425,8 +423,8 @@ Documentation managers and experienced teams with large, repeated maintenance wo
 ### What the agent can do
 
 - Change content anywhere that the account can, with guardrails:
-  - documents with a protected status cannot change;
-  - only allowed metadata values can be set;
+  - each status's editing rule in Heretto applies, and statuses you protect can't change;
+  - only the statuses you allow can be set (any of yours, unless you limit them);
   - locked documents are skipped (or waited for, if you choose);
   - each unit of work changes one branch, and every change is recorded.
 - Use all the beta tools as well: whole-topic comments, translation jobs and publishing.
@@ -434,7 +432,7 @@ Documentation managers and experienced teams with large, repeated maintenance wo
 
 ### What the agent can't do
 
-- Change protected documents (in the built-in profile, `published`).
+- Do more in a status than Heretto's editing rule allows, or change documents with a status you protect.
 - Run publishing scenarios that you did not allow.
 - Start XTM translation jobs, delete anything, or break locks.
 
@@ -467,7 +465,6 @@ Or, without a profile:
 
 ```env
 HERETTO_ACCESS=write
-HERETTO_PROTECT_STATUS=published
 HERETTO_AGENT_ID=claude-maintenance
 HERETTO_ACCOUNTABLE_USER=you@example.com
 HERETTO_PUBLISH_SCENARIOS=500009
@@ -478,11 +475,10 @@ The built-in profile ([`examples/profiles/maintainer.toml`](../examples/profiles
 
 ```toml
 name = "Maintainer"
-description = "Claude edits directly anywhere the account can, except documents with status published, and can start translation jobs and publish (publishing needs HERETTO_PUBLISH_SCENARIOS)."
+description = "Claude edits directly anywhere the account can, and can start translation jobs and publish (publishing needs HERETTO_PUBLISH_SCENARIOS)."
 
 [settings]
 access = "write"
-protect_status = "published"
 enable_tools = [
   "add_topic_comment",
   "create_localization_job",
@@ -513,7 +509,8 @@ You can add these features to any setup that allows changes:
 | Switch | Setting | Settings page |
 |---|---|---|
 | A level for other people's content, per place | `HERETTO_WRITE_BRANCHES=agent-work,staging:suggest` (see [Places and levels](REFERENCE.md#places-and-levels)) | Where Claude works |
-| Which statuses count as the agent's own | `HERETTO_OWN_STATUSES=draft` | Claude's own documents stay its own while their status is |
+| Which statuses count as the agent's own (default: Heretto's first status that allows edits) | `HERETTO_OWN_STATUSES=draft` | Claude's own documents stay its own while their status is |
+| Which statuses the agent may set (default: any of yours) | `HERETTO_ALLOWED_STATUSES=in_review` | Claude may set status to |
 | Suggestions-only mode | `HERETTO_SUGGEST_ONLY=true` | Suggestions only |
 | A house style guide | `HERETTO_STYLE_GUIDE=/path/to/style-guide.md` | Style guide |
 | Image and file uploads | `HERETTO_UPLOAD_DIRS=/path/to/assets` | Images folder |

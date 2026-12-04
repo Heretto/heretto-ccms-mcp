@@ -7,12 +7,11 @@ starts work next finishes what an earlier session left behind.
 
 import pytest
 
-from heretto_ccms_mcp.policy import PolicyConfig
 from heretto_ccms_mcp.state import AgentState
 from heretto_ccms_mcp.workflow import WorkError, WorkManager, build_workflow_settings
 
 from . import test_workflow
-from .test_workflow import begin
+from .test_workflow import begin, with_statuses
 
 ccms = test_workflow.ccms
 clock = test_workflow.clock
@@ -30,7 +29,7 @@ def session(ccms, tmp_path, clock):
 
         return WorkManager(
             ccms,
-            build_workflow_settings(PolicyConfig(version=1)),
+            build_workflow_settings(with_statuses()),
             AgentState(tmp_path, "acct"),
             agent_id="docs-bot",
             sleep=no_sleep,

@@ -363,44 +363,37 @@ async def test_metadata_on_a_viewing_only_document_is_not_governed(
 # When the configuration can't be read
 
 
-@pytest.mark.parametrize("status", [403, 404])
-async def test_degrades_when_configuration_is_unavailable(
-    manager, fake, doc_with, status
-):
-    fake.config_status = status
-    doc = doc_with("obsoleted")
+async def recovers(manager, fake, doc):
+    """Once Heretto answers properly, work starts and its rules apply."""
     work = await begin(manager)
-    assert f"HTTP {status}" in work["configuration"]
-    assert "statuses" not in work and "content_types" not in work
-    result = await run("edit_untracked", manager, fake, doc)
-    assert result["status"] == "committed"
-    # Status names aren't checked; the policy's allowed values still are.
-    await manager.update_metadata(doc, {"status": "In_Review"}, reason="r")
-    with pytest.raises(ContentError, match="allowed values"):
-        await manager.update_metadata(doc, {"status": "approved"}, reason="r")
-
-
-async def test_unavailable_configuration_is_cached(manager, fake, doc_with):
-    fake.config_status = 404
-    a, b = doc_with("in_review", name="a.dita"), doc_with("in_review", name="b.dita")
-    await begin(manager)
-    await run("edit_untracked", manager, fake, a)
-    await run("edit_untracked", manager, fake, b)
-    config_requests = [r for r in fake.requests if "/config/" in r.url.path]
-    assert len(config_requests) == 1  # begin_work's; 404 ends the load
-
-
-async def test_server_error_refuses_the_write_and_is_retried(manager, fake, doc_with):
-    doc = doc_with("in_review")
-    fake.config_status = 503
-    work = await begin(manager)
-    assert "couldn't be loaded just now" in work["configuration"]
-    with pytest.raises(httpx.HTTPStatusError):
-        await run("edit_untracked", manager, fake, doc)
-    assert fake.writes() == []
-    fake.config_status = 200
+    assert "statuses" in work
     with pytest.raises(PolicyDenied, match="In Review"):
         await run("edit_untracked", manager, fake, doc)
+
+
+@pytest.mark.parametrize("status", [403, 404])
+async def test_writing_doesnt_start_without_the_configuration(
+    manager, fake, doc_with, status
+):
+    """No status name is guessed and no per-status rule is skipped: without
+    Heretto's configuration, changes don't start (reading still works)."""
+    fake.config_status = status
+    doc = doc_with("in_review")
+    with pytest.raises(PolicyDenied, match=f"didn't give its statuses .*HTTP {status}"):
+        await begin(manager)
+    assert fake.writes() == []
+    fake.config_status = 200
+    await recovers(manager, fake, doc)
+
+
+async def test_a_server_error_stops_begin_work_and_is_retried(manager, fake, doc_with):
+    doc = doc_with("in_review")
+    fake.config_status = 503
+    with pytest.raises(PolicyDenied, match="couldn't be loaded just now"):
+        await begin(manager)
+    assert fake.writes() == []
+    fake.config_status = 200
+    await recovers(manager, fake, doc)
 
 
 @pytest.mark.parametrize("answer", [408, 429, 400, "html"])
@@ -408,9 +401,8 @@ async def test_transient_failures_are_not_cached_as_unavailable(
     manager, fake, doc_with, monkeypatch, answer
 ):
     """Security scan 2026-11-30 B4: a 429, 408 or a 200 that isn't JSON (a
-    proxy or maintenance page) skipped the per-status rules for the whole unit
-    of work. Only 403 and 404 mean the account can't have the configuration;
-    anything else refuses the write and is tried again next time."""
+    proxy or maintenance page) must never skip the per-status rules. It stops
+    begin_work, and the next try loads the configuration again."""
     doc = doc_with("in_review")
     real = fake._config
     if answer == "html":
@@ -419,17 +411,12 @@ async def test_transient_failures_are_not_cached_as_unavailable(
         )
     else:
         fake.config_status = answer
-    work = await begin(manager)
-    assert "couldn't be loaded just now" in work["configuration"]
-    with pytest.raises((httpx.HTTPStatusError, ContentError)):
-        await run("edit_untracked", manager, fake, doc)
-    with pytest.raises((httpx.HTTPStatusError, ContentError)):
-        await manager.update_metadata(doc, {"status": "draft"}, reason="r")
+    with pytest.raises(PolicyDenied, match="couldn't be loaded just now"):
+        await begin(manager)
     assert fake.writes() == []
     monkeypatch.setattr(fake, "_config", real)
     fake.config_status = 200
-    with pytest.raises(PolicyDenied, match="In Review"):
-        await run("edit_untracked", manager, fake, doc)
+    await recovers(manager, fake, doc)
 
 
 @pytest.mark.parametrize(
@@ -439,11 +426,9 @@ async def test_configuration_in_an_unexpected_form_fails_closed(
     manager, fake, doc_with, monkeypatch, editor_config
 ):
     """Audit 2026-12-01 #6: an answer that is JSON but not in the expected
-    form was cached as "unavailable", skipping the per-status rules for the
-    whole unit of work. It now refuses writes to documents with a status, like
-    a failed request, and is tried again next time."""
+    form must not skip the per-status rules. It stops begin_work, and is
+    tried again next time."""
     doc = doc_with("in_review")
-    plain = doc_with(name="plain.dita")  # no status: no rule to check
     real = fake._config
 
     def odd(rest):
@@ -452,29 +437,20 @@ async def test_configuration_in_an_unexpected_form_fails_closed(
         return real(rest)
 
     monkeypatch.setattr(fake, "_config", odd)
-    work = await begin(manager)
-    assert "couldn't be loaded just now" in work["configuration"]
-    with pytest.raises(ContentError, match="form this server doesn't expect"):
-        await run("edit_untracked", manager, fake, doc)
-    with pytest.raises(ContentError, match="form this server doesn't expect"):
-        await manager.update_metadata(doc, {"status": "draft"}, reason="r")
+    with pytest.raises(PolicyDenied, match="form this server doesn't expect"):
+        await begin(manager)
     assert fake.writes() == []
-    result = await run("edit_untracked", manager, fake, plain)
-    assert result["status"] == "committed"
     monkeypatch.setattr(fake, "_config", real)
-    with pytest.raises(PolicyDenied, match="In Review"):
-        await run("edit_untracked", manager, fake, doc)
+    await recovers(manager, fake, doc)
 
 
-async def test_configuration_listing_no_statuses_skips_the_rules(
+async def test_a_configuration_listing_no_statuses_stops_begin_work(
     manager, fake, doc_with
 ):
-    doc = doc_with("in_review")
     fake.statuses = []
-    work = await begin(manager)
-    assert "listed no statuses" in work["configuration"]
-    result = await run("edit_untracked", manager, fake, doc)
-    assert result["status"] == "committed"
+    with pytest.raises(PolicyDenied, match="listed no statuses"):
+        await begin(manager)
+    assert fake.writes() == []
 
 
 async def test_refused_sign_in_stops_everything(manager, fake, doc_with):
@@ -505,7 +481,7 @@ async def test_config_loads_only_when_needed(manager, fake, doc_with):
 
 
 async def test_begin_work_lists_statuses_and_content_types(make_manager):
-    manager = make_manager(metadata={"allowed": {"status": ["draft", "Review"]}})
+    manager = make_manager(metadata={"allowed": {"status": ["draft"]}})
     work = await begin(manager)
     statuses = {s["name"]: s for s in work["statuses"]}
     assert list(statuses) == [
@@ -528,10 +504,7 @@ async def test_begin_work_lists_statuses_and_content_types(make_manager):
     assert statuses["draft"]["editing"] == "full"
     assert statuses["archived"]["editing"] == "commenting"
     assert statuses["obsoleted"]["editing"] == "viewing"
-    assert work["warnings"] == [
-        "The policy allows status 'review', but Heretto has no such status; "
-        "setting it is refused"
-    ]
+    assert "warnings" not in work
     types = {c["name"]: c for c in work["content_types"]}
     assert "Glossary Group" not in types  # not creatable
     assert types["Task"] == {"name": "Task", "templates": ["Task"]}
@@ -823,15 +796,28 @@ def test_java_date(pattern, expected):
     assert java_date(pattern, datetime(2026, 3, 4, 15, 7, 9)) == expected
 
 
-async def test_begin_work_warns_of_a_protected_status_heretto_doesnt_have(
-    make_manager,
+@pytest.mark.parametrize(
+    "config, what",
+    [
+        (
+            {"protect": {"status": ["published", "Released"]}},
+            "Statuses never changed include Released",
+        ),
+        (
+            {"metadata": {"allowed": {"status": ["draft", "Review"]}}},
+            "Statuses Claude may set include review",
+        ),
+        ({"own_statuses": ["drafting"]}, "Claude's own statuses include drafting"),
+    ],
+)
+async def test_a_status_heretto_doesnt_have_stops_begin_work(
+    make_manager, fake, config, what
 ):
-    """The built-in setups protect "published"; an organization whose
-    statuses are named differently would otherwise get no protection and no
-    sign of it."""
-    manager = make_manager(protect={"status": ["published", "Released"]})
-    work = await begin(manager)
-    assert work["warnings"] == [
-        "Documents with status 'Released' are protected, but Heretto has no "
-        "such status, so this protects nothing; check the protected status names"
-    ]
+    """No status name is guessed: one the settings name that Heretto doesn't
+    have (a protection that protects nothing, a status that can't be set or
+    recognized) stops changes, and the refusal lists Heretto's statuses."""
+    manager = make_manager(**config)
+    with pytest.raises(PolicyDenied, match=what) as refused:
+        await begin(manager)
+    assert "In Review (in_review)" in str(refused.value)
+    assert fake.writes() == []

@@ -171,7 +171,7 @@ For example:
 
 Here the agent writes new topics cleanly on `agent-work`. On `staging`, every change to a writer's topic is a suggestion for the writer to accept.
 
-**When the agent's content becomes shared.** A document stops being the agent's own when it leaves a draft status, for example when the agent sets it to In Review, or when a person takes ownership of it in Heretto. Then the place's level applies to it, as to anyone else's content. Your administrator can choose which statuses count as the agent's own (`HERETTO_OWN_STATUSES`, by default `draft`; a document with no status also counts).
+**When the agent's content becomes shared.** A document stops being the agent's own when it leaves a draft status, for example when the agent sets it to In Review, or when a person takes ownership of it in Heretto. Then the place's level applies to it, as to anyone else's content. By default, the agent's own status is the first status in your Heretto workflow that allows edits, for example Draft or In Progress, and new documents that the agent creates get it. Your administrator can choose others (`HERETTO_OWN_STATUSES`, or "Claude's own documents stay its own while their status is" in the settings page). A document with no status, or with a status that Heretto doesn't have, also counts.
 
 **Other rules still apply.** Heretto's [status rules](#herettos-statuses-and-editing-rules) apply to all content, also the agent's own. [Suggestions-only mode](#suggestions-only-mode) applies to all content. Protected statuses, locks and the reason on every change apply as before.
 
@@ -447,6 +447,12 @@ To open it:
 The page can also connect Claude Code, Claude Desktop or Codex to the MCP server for you, after you confirm. Then they all read the same settings file.
 
 <img src="images/settings-apps.png" alt="The Connect apps section: Claude Desktop, Claude Code and Codex, each with its status and a Connect button" width="560">
+
+**Your organization in Heretto.** The page also shows how your organization is set up in Heretto: each status, with what Heretto's editor allows in it (edits, suggestions and comments only, comments only, or read only), and which statuses are Claude's own or never changed. It also lists the content types that Claude can create, with their templates. The page reads this from Heretto each time it opens, and **Reload from Heretto** reads it again, for example after an administrator adds a status. The MCP server reads it again at the start of each unit of work, so a change in Heretto applies to Claude's next unit of work.
+
+If you don't choose Claude's own statuses, Claude uses the first status in your Heretto workflow that allows edits, for example Draft or In Progress, and the page says which. A chosen status that Heretto doesn't have is marked "not in Heretto": changes don't start until you remove it.
+
+<img src="images/settings-organization.png" alt="Your organization in Heretto: a Reload from Heretto button, a table of statuses with what Heretto's editor allows in each and which are Claude's own or never changed, and the content types Claude can create" width="560">
 
 **It is private to you.** The page runs only on your computer (127.0.0.1), with a one-time key in its address, and closes after 15 minutes without use. The model never sees its address. It never shows your API token: a new token goes to the system keychain. A [profile](SETUPS.md#your-own-setup-profiles) from your administrator is still the limit: the page can only narrow it. See [SECURITY.md](SECURITY.md).
 

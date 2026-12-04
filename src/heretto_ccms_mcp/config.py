@@ -57,8 +57,11 @@ class Settings(BaseSettings):
     heretto_when_locked: Optional[str] = None
     heretto_protect_status: Optional[str] = None
     # Statuses in which a document the agent's account owns is the agent's own
-    # (edited directly whatever the place's level). Default: draft.
+    # (edited directly whatever the place's level). Default: the first status
+    # in Heretto's workflow that allows edits.
     heretto_own_statuses: Optional[str] = None
+    # The statuses the agent may set. Default: any of the organization's.
+    heretto_allowed_statuses: Optional[str] = None
     # Suggestions only: every change is a tracked change or a comment for a
     # person to accept. Combines with a policy file (either turns it on).
     heretto_suggest_only: Optional[bool] = None
@@ -453,6 +456,7 @@ _SIMPLE_POLICY = (
     "when_locked",
     "protect_status",
     "own_statuses",
+    "allowed_statuses",
 )
 
 
@@ -485,7 +489,9 @@ def policy_config(settings: Settings) -> PolicyConfig:
         if simple["own_statuses"]:
             mine = {v.casefold() for v in _names(simple["own_statuses"])}
             extra = sorted(mine - {v.casefold() for v in config.own_statuses})
-            if extra:
+            # Only a profile that names its own statuses limits them: there's
+            # no default to narrow.
+            if extra and settings.profile.sets_own_statuses():
                 raise PolicyError(
                     f"Profile {settings.profile.name!r}: HERETTO_OWN_STATUSES adds "
                     f"{', '.join(extra)}; your settings can only narrow a profile, "
@@ -494,6 +500,24 @@ def policy_config(settings: Settings) -> PolicyConfig:
             config = config.model_copy(
                 update={"own_statuses": sorted(_names(simple["own_statuses"]))}
             )
+        if simple["allowed_statuses"]:
+            wanted = _names(simple["allowed_statuses"])
+            allowed = dict(config.metadata.allowed)
+            field = next((k for k in allowed if k.casefold() == "status"), "status")
+            if settings.profile.sets_allowed_statuses() and "*" not in allowed.get(
+                field, []
+            ):
+                limit = {v.casefold() for v in allowed.get(field, [])}
+                extra = sorted(v for v in wanted if v.casefold() not in limit)
+                if extra:
+                    raise PolicyError(
+                        f"Profile {settings.profile.name!r}: HERETTO_ALLOWED_STATUSES "
+                        f"adds {', '.join(extra)}; your settings can only narrow a "
+                        "profile, never widen it"
+                    )
+            allowed[field] = sorted(wanted)
+            metadata = config.metadata.model_copy(update={"allowed": allowed})
+            config = config.model_copy(update={"metadata": metadata})
         if simple["when_locked"]:
             locking = config.locking.model_copy(
                 update={"when_locked": simple["when_locked"].strip()}
