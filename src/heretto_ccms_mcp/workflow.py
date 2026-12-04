@@ -587,7 +587,9 @@ class WorkManager:
             raise ContentError("intent must be text of at most 4000 characters")
         locking = self.settings.lock_settings(kind)
         config = await self._statuses_ready()
+        self.approvals.reset()
         branch = await self._choose_branch(branch)
+        asked = list(self.approvals.log)  # the person's choice of branch
         await self._claim()
         try:
             self._refuse_if_active("call finish_work, or suspend_work to pause it")
@@ -613,6 +615,8 @@ class WorkManager:
         self._scopes = {}
         self._used_by = {}
         self.approvals.reset()
+        for entry in asked:
+            self._record_approval(entry)
         self._save_work()
         self.client.work_branch = branch
         self._audit(
@@ -755,6 +759,8 @@ class WorkManager:
         """An approval question and its answer: in the audit log and, during
         work, in the work report."""
         self._audit("approval", **entry)
+        if self._work is None:
+            logger.info(f"Approval outside a unit of work: {entry}")
         if self._work is not None:
             self._work.setdefault("approvals", []).append(entry)
             self._save_work()
@@ -1499,6 +1505,13 @@ class WorkManager:
         ``track_attributes_as`` "element_replacement" records tracked
         attribute changes as a replacement of the element, which Heretto's
         editor can accept or reject (editing.ATTRIBUTE_MODES)."""
+        for op in operations if isinstance(operations, list) else []:
+            if isinstance(op, dict) and op.get("op") == "resolve_suggestion":
+                await self._ask_to_resolve(
+                    document_id,
+                    str(op.get("suggestion_id")),
+                    op.get("action") == "accept",
+                )
         self._require_work()
         await self.check_suggest_only(_edit_action(operations, track_changes))
         reason = _require_reason(reason)
@@ -3302,7 +3315,7 @@ class WorkManager:
                 await self.approvals.require(
                     f"set-status:{value.casefold()}:{what}",
                     f"Claude wants to set the status of {what} to {value}.",
-                    f"\"Setting it\" for {value} in the status table",
+                    f"\"Claude may set it\" for {value} under \"Statuses\"",
                 )
 
     async def _new_status(self, metadata: Optional[dict]) -> Optional[dict]:
@@ -3462,7 +3475,7 @@ class WorkManager:
                 f"Claude wants to change {where} ({action}), which has status "
                 f"{status.label}. Your settings say to ask before any change in "
                 "that status.",
-                f"the rule for {status.label} in the status table",
+                f"\"Claude may do\" for {status.label} under \"Statuses\"",
             )
             return
         ours = Status(status.name, status.label, STATUS_RULE_MODES[rule])

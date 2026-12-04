@@ -34,14 +34,14 @@ from .state import _open_private
 MAX_LOCATIONS = 50
 # A location's level: "read", or what the agent may do to other people's
 # content there (comment, suggest, edit). "change" is edit (earlier saves).
-PICK_LEVELS = ("read", "comment", "suggest", "edit")
+PICK_LEVELS = ("read", "comment", "suggest", "ask", "edit")
 
 
 @dataclass(frozen=True)
 class Location:
     path: tuple[str, ...]
     level: str  # one of PICK_LEVELS
-    create: bool = False  # new content may be created here
+    create: object = False  # new content may be created here: True, False or "ask"
 
     @property
     def access(self) -> Access:
@@ -81,11 +81,11 @@ def parse_picks(data, org: str) -> Picks:
     for item in raw:
         level = item.get("level") if isinstance(item, dict) else None
         level = "edit" if level == "change" else level
-        create = item.get("create", level == "edit") if level else None
-        if level not in PICK_LEVELS or not isinstance(create, bool):
+        create = item.get("create", level in ("edit", "ask")) if level else None
+        if level not in PICK_LEVELS or not (isinstance(create, bool) or create == "ask"):
             raise PolicyError(
-                "Each location needs a path, a level (read, comment, suggest or "
-                "edit) and, optionally, create: true or false"
+                "Each location needs a path, a level (read, comment, suggest, ask "
+                "or edit) and, optionally, create: true, false or \"ask\""
             )
         if level == "read":
             create = False

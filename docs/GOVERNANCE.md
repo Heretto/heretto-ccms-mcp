@@ -10,6 +10,7 @@ This page tells how the MCP server applies the principle today, what you decide,
 
 - [Verify, control, decide](#verify-control-decide)
 - [Who enforces what](#who-enforces-what)
+- [Allow, ask or deny](#allow-ask-or-deny)
 - [The seven foundations](#the-seven-foundations)
 - [Quality gates](#quality-gates)
 - [Not yet possible](#not-yet-possible)
@@ -24,7 +25,8 @@ Some things can be checked automatically. Some can be controlled. The rest needs
 | Heretto CCMS validates the document and its links after each change | Where the agent may read and change content, and at which [level](HOW-IT-WORKS.md#your-content-and-other-peoples) | Where new content belongs in a map |
 | Each edit stays inside the elements it declared ([granular edits](HOW-IT-WORKS.md#granular-edits)) | One branch per unit of work; locks; protected statuses | Merging a branch, and conflicts with other people's work |
 | Other people's comments and suggestions are not changed | Tracked changes where a place or a status requires them | Accepting suggestions, approving and publishing |
-| What reuses a changed document is reported | Statuses that the agent may set (never approval) | Questions that the agent asks in comments |
+| What reuses a changed document is reported | Statuses that the agent may set, and which of them it sets only when a person allows it | Questions that the agent asks in comments |
+| — | Which actions go ahead, wait for a person's answer, or are refused | The answers to the MCP server's questions ([When Claude asks you](HOW-IT-WORKS.md#when-claude-asks-you)) |
 
 The agent works on its own where its work can be checked, works inside limits where risk can be controlled, and brings in a person for the rest.
 
@@ -34,6 +36,21 @@ The agent works on its own where its work can be checked, works inside limits wh
 - **The MCP server enforces**, on your computer, the rules for agents: where the agent may work and at which level, units of work, declared targets, protected statuses, suggestions-only mode, and keeping other people's reviews. These are guardrails against mistakes. They hold for every request that goes through the MCP server, but an agent that can use other tools on your computer could go around them. See [Trust boundary](SECURITY.md#trust-boundary).
 
 Our goal is for Heretto CCMS to enforce all of these rules itself. Until then, the agent account's permissions are the real limit: give it only what its job needs.
+
+## Allow, ask or deny
+
+Most governance rules for the agent have three answers, not two: **Allow**, **Ask first** or **Deny**.
+
+**Why.** With only allow and deny, a careful setting stops the agent, and the task stops with it. In practice, people do not want an agent that cannot act. They want an agent that stops and asks before the risky step: before it accepts a colleague's suggestion, rewrites a whole document, publishes or changes another branch. A person can then decide with the facts in front of them, in the moment, and the agent goes on.
+
+**How it works.**
+
+- **Ask first** stops the agent before the action. The MCP server asks the person, in the app or in a dialog on their computer. The model never sees the question and cannot answer it.
+- The person can allow it once, allow it for the rest of the unit of work, or deny it. A denial is final for the unit of work.
+- Each question and answer is recorded in the work report and the audit log.
+- **Ask first** is between **Allow** and **Deny**. A profile's **Ask first** can become **Deny** in a person's settings, never **Allow**.
+
+The defaults are strict: the risky actions ask first, and changes outside your places are denied. See [When Claude asks you](HOW-IT-WORKS.md#when-claude-asks-you) for the list.
 
 ## The seven foundations
 
@@ -50,7 +67,7 @@ A unit of work is governable when seven questions can be answered. Each is a fou
 - The audit log on your computer records each read, each write and each refusal.
 
 **3. Change control: what may the agent change, and how is it contained?**
-- Places and levels: for each branch or folder, how much the agent may do to other people's content (Read only, Comment, Suggest or Edit), and whether it may create content there.
+- Places and levels: for each branch or folder, how much the agent may do to other people's content (Read only, Comment, Suggest, Edit, ask first or Edit), and whether it may create content there (yes, ask first or no).
 - The agent's own drafts are its own: it edits them directly, without suggestions or comments on its own work.
 - One branch per unit of work, a lock on each document while it writes, and [granular edits](HOW-IT-WORKS.md#granular-edits) that change only the elements that the agent names.
 - For changes to existing content, a branch for the agent is the strongest isolation. See the [Branch author](SETUPS.md#4-branch-author) setup.
@@ -61,12 +78,13 @@ A unit of work is governable when seven questions can be answered. Each is a fou
 - With the [DITA plugin](../dita-plugin/README.md) for Claude Code, a reviewer agent checks the work against the task before the work can finish.
 
 **5. Collaboration: where is a person's judgement needed?**
-- The agent asks you which branch to change, and whether to wait for a locked document or skip it.
+- The MCP server asks you before risky actions, if your settings say **Ask first**: for example before the agent accepts a colleague's suggestion, rewrites a whole document or publishes. See [Allow, ask or deny](#allow-ask-or-deny).
+- You choose which branch to change, and whether to wait for a locked document or skip it.
 - It asks questions in Review panel comments on the exact text, one question per comment, and answers your replies.
 - It proposes tracked changes where a place's level, a status or you ask for them, so that a person decides.
 
 **6. Incorporation: may this work become trusted content?**
-- The agent can set a status only to Draft or In Review, so it cannot approve its own work. Documents with protected statuses cannot change.
+- You choose which statuses the agent may set, and which it sets only after you allow it (**Claude may set it** in the settings page). Deny approval statuses, or set them to **Ask first**, so that the agent cannot approve its own work. Documents in a status that you set to **Read only** cannot change.
 - People accept or reject suggestions, approve, merge branches and publish. Publishing by the agent is a beta tool, off unless you turn it on.
 
 **7. Audit and recovery: what happened, and how do we fix it?**
@@ -81,9 +99,10 @@ A quality gate is a point where the work can go on only if its evidence is there
 |---|---|---|
 | Start of work (`begin_work`) | A title, an intent, and a branch that the agent may change | Nothing can change |
 | Every change | A reason, a place and level that allow it, a lock, declared targets, and other people's reviews intact | The change is refused, and the agent tells you why |
+| Risky actions | A person's answer, where the settings say **Ask first** | The action is refused, and the agent tells you what it did not do |
 | After every change | Heretto CCMS's validity and link flags | The problem is in the change's result and in the work report |
 | Review gate (DITA plugin) | A reviewer agent's approval of the work against the task | The work cannot finish until the agent fixes the problems |
-| Status | The agent sets only Draft or In Review | Approval stays with people |
+| Status | The agent sets only the statuses that you allow, and asks first where you say so | Approval stays with people |
 | End of work (`finish_work`) | The work report | A person reviews it |
 | Merge and publish | A person's decision in Heretto CCMS | The work stays on its branch |
 

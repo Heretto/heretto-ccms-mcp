@@ -402,7 +402,11 @@ class HerettoCCMSClient:
                     f"Creating new content in {where} needs the person's approval, "
                     "and only a unit of work can ask: call begin_work first"
                 )
-            await self.on_refused_write("create", op, where)
+            if not await self.on_refused_write("create", op, where):
+                raise PolicyDenied(
+                    f"Creating new content in {where} needs the person's approval, "
+                    "and only a unit of work can ask: call begin_work first"
+                )
         if decision.allowed and on_branch and (not path or path[0] != self.work_branch):
             where = "/".join(path) if path else "that location"
             copy = (

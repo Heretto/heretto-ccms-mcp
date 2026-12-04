@@ -80,6 +80,7 @@ SETTINGS_KEYS = (
     "publish_scenarios",
     "enable_tools",
     "disable_tools",
+    "ask_with",
 )
 # Never in a profile: credentials belong to each person, and a profile carries
 # its own policy and is itself the selection.

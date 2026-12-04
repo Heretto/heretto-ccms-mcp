@@ -28,7 +28,7 @@ Anyone can now use AI to write documentation. The hard problem is trusting it. O
 - **The agent works inside rules, not on trust.** It has its own Heretto account, works in units of work on one branch, and changes only the places and elements that it is allowed to change. Heretto CCMS and the MCP server enforce this.
 - **Every change carries its evidence.** Each change is a commit with the agent's reason, the unit of work and the person accountable for it. At the end, the agent gives a report of everything it did.
 - **Edits are granular.** The agent never rewrites a topic to change part of it, so it cannot silently drop content that it did not mean to change.
-- **People decide where judgement is needed.** The agent proposes tracked changes, asks questions in comments, and cannot approve its own work.
+- **People decide where judgement is needed.** The agent proposes tracked changes and asks questions in comments. For risky actions, such as accepting a colleague's suggestion, rewriting a whole document or publishing, your settings say **Allow**, **Ask first** or **Deny**. With **Ask first**, the MCP server asks you, not the model, before the agent acts. See [When Claude asks you](docs/HOW-IT-WORKS.md#when-claude-asks-you).
 
 It starts read-only, and you choose how much it may do. See [Governance](docs/GOVERNANCE.md) for how each part works, what you decide, and what is not possible yet.
 
@@ -116,7 +116,7 @@ By default, **the agent can only read.** It reads everything that its account ca
 
 Then choose a setup, add the branches and folders where Claude works, with a level for each, and save. Saved from a chat, the new settings apply at once. See [How to configure a setup](docs/SETUPS.md#how-to-configure-a-setup).
 
-<img src="docs/images/settings-places.png" alt="The settings page's Where Claude works section: places with a level for other people's content and a Can create switch" width="720">
+<img src="docs/images/settings-places.png" alt="The settings page's Where Claude works section: places with a level for other people's content and a New content choice" width="720">
 
 The five setups, from the least access to the most:
 
@@ -233,7 +233,7 @@ The settings panel and the access picker also use `settings_open`, `access_find_
 | [docs/TESTING.md](docs/TESTING.md) | Try it: a short guide for writers, with first tasks |
 | [docs/GOVERNANCE.md](docs/GOVERNANCE.md) | How the agent's work is governed, what you decide, and what is not possible yet |
 | [docs/SETUPS.md](docs/SETUPS.md) | The defaults and the five setups |
-| [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) | Units of work, branches, commits, locks, granular edits, tracked changes, comments and the work report |
+| [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) | Units of work, branches, commits, locks, granular edits, tracked changes, comments, when Claude asks you, and the work report |
 | [docs/DEPLOYING.md](docs/DEPLOYING.md) | Rolling out a setup to a team, with your own profiles and Claude Desktop extension |
 | [docs/GLOSSARY.md](docs/GLOSSARY.md) | Short definitions of the terms in these pages |
 | [docs/REFERENCE.md](docs/REFERENCE.md) | Every setting, the profile and policy file formats, every tool, and installing by hand |

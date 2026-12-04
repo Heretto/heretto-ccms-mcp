@@ -640,7 +640,7 @@ def write_targets(paths, branches) -> list:
         for t in folders:
             branch = by_branch[_branch_of(t["path"])]
             t["level"] = lower_level(t["level"], branch["level"])
-            t["create"] = t["create"] and branch["create"]
+            t["create"] = stricter_create(t["create"], branch["create"])
         return folders
     return folders + trunks
 

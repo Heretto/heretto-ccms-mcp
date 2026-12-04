@@ -14,7 +14,8 @@ The Claude Desktop form now has only the connection (Organization, Heretto addre
 - **Removed:** `claude-desktop-allow-changes.png`, `claude-desktop-setup-field.png`, `claude-desktop-setup-file.png`, `claude-desktop-branches-field.png`, `claude-desktop-more-settings.png` (those fields are gone).
 - **M1** (`claude-desktop-settings-form.png`) is dropped. The form has only four fields, which README step 3 names, and it can't be captured headless.
 - **New, done:** `settings-how.png` (How Claude works, in SETUPS) and `settings-apps.png` (Connect apps, in HOW-IT-WORKS).
-- **New, done (2026-12-04):** `settings-organization.png` (Your organization in Heretto, in HOW-IT-WORKS), rendered with sample statuses for an organization without a Draft status.
+- **Removed (2026-12-04):** `settings-organization.png`. The page's "Your organization in Heretto" panel became the **Statuses** section.
+- **New, done (2026-12-04):** `settings-statuses.png` (the Statuses table, in HOW-IT-WORKS "The settings page") and `settings-asks.png` (the When Claude asks list, in HOW-IT-WORKS "When Claude asks you"). `settings-how.png`, `settings-page.png` and `settings-places.png` re-rendered for the new sections, the **Edit, ask first** level and **New content**.
 - **M5** (`whole-topic-comment.png`): the account name is replaced with `docs-agent@acme.com`.
 - **M2** (access picker) now shows a level and **Can create** for each location, and a **More settings…** link.
 - **New, must-have: M8. `claude-desktop-settings-panel.png`. Done (generated, not captured).** The panel that "open Heretto settings" shows in a chat, with **Open settings**, rendered on its own from the real panel (light theme). In [HOW-IT-WORKS.md](../HOW-IT-WORKS.md), "The settings page", with `settings-page.png`. A capture in a real chat is welcome: crop to the panel.

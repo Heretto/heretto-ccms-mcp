@@ -3,11 +3,12 @@
 Find the symptom, then read what to do.
 
 - [Heretto is not connected: repair mode](#heretto-is-not-connected-repair-mode)
-- [The agent has no Heretto tools, or the MCP server shows as failed](#the-agent-has-no-heretto-tools-or-the-server-shows-as-failed)
+- [The agent has no Heretto tools, or the MCP server shows as failed](#the-agent-has-no-heretto-tools-or-the-mcp-server-shows-as-failed)
 - [The agent can read but can't make changes](#the-agent-can-read-but-cant-make-changes)
 - [A change was refused](#a-change-was-refused)
 - [A document was skipped: blocked](#a-document-was-skipped-blocked)
 - [The agent asks if it must wait or skip: needs_decision](#the-agent-asks-if-it-must-wait-or-skip-needs_decision)
+- [A question from the MCP server appears](#a-question-from-the-mcp-server-appears)
 - [The client closed during a task](#the-client-closed-during-a-task)
 - [The DITA plugin on Windows](#the-dita-plugin-on-windows)
 - [Reporting a problem](#reporting-a-problem)
@@ -101,7 +102,12 @@ A refusal is a normal result. Nothing in Heretto changed. Do not ask the agent t
 | `is a beta tool and isn't turned on` | Turn the tool on (see [Beta tools](REFERENCE.md#beta-tools)), if you want it |
 | `is turned off by the administrator` | `HERETTO_DISABLE_TOOLS` turns the tool off |
 | `edit_document's comment operation is off` (or `resolve_comment`, `resolve_suggestion`) | Adding or resolving draft comments, or accepting suggestions, needs the matching review tool |
-| `is protected` | The document has a protected status |
+| `is protected` | The document has a protected status (**Read only** under **Claude may do** in the settings page) |
+| `Your settings allow Claude` ... `in that status` | A status rule in your settings (**Claude may do** in the **Statuses** table) is stricter than Heretto's rule. Ask for tracked changes or comments, or change the rule |
+| `Your settings don't allow this` | The action is set to **Deny** under **When Claude asks**. Set it to **Ask first** or **Allow**, if you want it |
+| `The person denied this` | You answered **Deny** to the MCP server's question. The agent does not ask again in this unit of work. To try again, start a new unit of work |
+| `This needs the person's approval, and they couldn't be asked` | The MCP server could not ask you (no app question, dialog or browser), or you did not answer in 5 minutes. The message names the setting that allows the action without asking. See [A question from the MCP server appears](#a-question-from-the-mcp-server-appears) |
+| `Hidden files and folders can't be uploaded` | The file, or a folder in its path, starts with `.`. Move the file to the images folder |
 | `which in Heretto allows only suggestions` (or `only comments`, `no changes at all`) | Your organization's settings for the document's status limit editing in Heretto (for example, if In Review allows only suggestions), and the agent follows the same rule. Ask for tracked changes or comments, or change the status first |
 | `Heretto has no such status` | The agent tried to set a status that your organization does not have. The message lists the statuses it has |
 | `Choose the branch this work changes` | The agent can change more than one branch. Tell it which branch |
@@ -120,7 +126,15 @@ The agent reports `blocked` with a reason when it cannot lock a document:
 
 ## The agent asks if it must wait or skip: needs_decision
 
-The settings say to ask you when a document is locked. Answer "wait" or "skip". The agent then tries again with your answer.
+The settings say to ask you when a document is locked, and the MCP server could not ask you itself. Answer "wait" or "skip". The agent then tries again with your answer.
+
+## A question from the MCP server appears
+
+Your settings say **Ask first** for something that the agent wants to do. The question comes from the MCP server, not from Claude, and only you can answer it. See [When Claude asks you](HOW-IT-WORKS.md#when-claude-asks-you).
+
+- **In Claude Code,** the question is in the app. **In Claude Desktop,** it is a dialog on your computer. Look behind other windows if the agent seems to wait.
+- **If you get no question,** and the agent says that you couldn't be asked: on Linux, install `zenity` or `kdialog`. Check that `HERETTO_ASK_WITH` is not `none`. Or allow the action without asking under **When Claude asks**.
+- **If you get too many questions,** answer **Allow for this unit of work**, or set the action to **Allow** under **When Claude asks**.
 
 ## The client closed during a task
 

@@ -37,7 +37,7 @@ This is the [Sandbox author](SETUPS.md#3-sandbox-author) setup.
 
 1. Open the settings page. In Claude Desktop, ask Claude to "open Heretto settings" and click **Open settings**. In Claude Code, ask Claude to "open Heretto settings" and run the command that it gives you (or run `~/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp configure`).
 2. Under **Setup**, choose **Sandbox**.
-3. Under **Where Claude works**, click **Folder**, search for `agent-sandbox`, and add it. Leave it at **Edit**, with **Can create** on.
+3. Under **Where Claude works**, click **Folder**, search for `agent-sandbox`, and add it. Leave it at **Edit**, with **New content** at **Can create**.
 4. Under **How Claude works**, set **Name recorded on changes**, for example `claude-yourname`.
 5. Check **What Claude can do**, and click **Save settings**.
 
@@ -82,6 +82,12 @@ Then open the topic's history in Heretto. The commit message is Claude's reason,
 
 Also ask Claude to change a topic **outside** the sandbox. Claude must refuse, with a message such as `Policy does not allow '<operation>' on <path>`. Nothing changes.
 
+Then ask for a change that needs your approval:
+
+> In the sandbox, rewrite the whole of *t-installing.dita* as a shorter topic.
+
+**What to expect:** before the rewrite, the MCP server asks you. In Claude Code, the question appears in the app. In Claude Desktop, a dialog opens on your computer. Click **Deny**. Claude tells you that it did not rewrite the topic, and does not ask again in this unit of work. The work report lists the question and your answer under `approvals`. See [When Claude asks you](HOW-IT-WORKS.md#when-claude-asks-you).
+
 ### Task 3: a review with tracked changes
 
 > Review the sandbox topic *t-calibrating.dita* for clarity and DITA structure. Propose wording fixes as tracked changes, not direct edits, and comment on anything that needs my judgment. Finish the work and show me the report.
@@ -107,7 +113,7 @@ In the Review panel, reply to one of Claude's suggestion cards with a question. 
 
 This task shows how Claude treats its own drafts and other people's content. See [Your content and other people's](HOW-IT-WORKS.md#your-content-and-other-peoples). Before you change a level, ask Claude to finish any open work.
 
-1. In the settings page, under **Where Claude works**, set the sandbox's level to **Suggest**. Keep **Can create** on. Click **Save settings**.
+1. In the settings page, under **Where Claude works**, set the sandbox's level to **Suggest**. Keep **New content** at **Can create**. Click **Save settings**.
 2. Ask:
 
    > In the sandbox, create a concept topic *t-agent-draft.dita* about *calibration intervals*. Then fix *one sentence* in it. Then, in *t-installing.dita*, *shorten the first paragraph*. Finish the work and show me the report.

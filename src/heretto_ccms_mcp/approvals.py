@@ -242,6 +242,8 @@ foreach ($c in $env:HCCMS_C -split "`n") {
   $b.Text = $c; $b.AutoSize = $true; $b.Tag = $c
   $b.Add_Click({ $script:answer = $this.Tag; $f.Close() })
   $p.Controls.Add($b)
+  # The last choice (Deny) is what Enter and Esc do: never an allow.
+  $f.AcceptButton = $b; $f.CancelButton = $b
 }
 $f.Controls.Add($p)
 $t = New-Object Windows.Forms.Timer; $t.Interval = 300000

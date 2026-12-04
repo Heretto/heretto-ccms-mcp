@@ -36,9 +36,9 @@ and recorded.
 
 ### Your content and other people's
 - **Levels per place.** Each branch or folder where Claude may change content
-  has a level for other people's content (read only, comment, suggest or edit,
-  Heretto's own editing modes) and says whether Claude may create content
-  there. In settings files and profiles: `place:level`, for example
+  has a level for other people's content (read only, comment, suggest, edit
+  after asking, or edit) and says whether Claude may create content there
+  (yes, after asking, or no). In settings files and profiles: `place:level`, for example
   `HERETTO_WRITE_BRANCHES=agent-work,staging:suggest`.
 - **Claude's own drafts stay clean.** A document that Claude's account owns
   and that is still a draft (`HERETTO_OWN_STATUSES`) is edited directly,
@@ -61,7 +61,8 @@ and recorded.
   policy file or profile, or in the settings page): every change is a
   tracked change or a comment for a person to accept. Direct edits, new
   documents, uploads, metadata changes, resolving suggestions, publishing and
-  localization jobs are refused.
+  localization jobs are refused, unless the settings let Claude ask the
+  person for a direct change.
 
 ### Reading and research
 
@@ -135,7 +136,7 @@ and recorded.
   Heretto's workflow that allows edits, and new documents get it (not
   Heretto's built-in `draft`, which many organizations don't offer). Claude
   may set any of the organization's statuses unless you limit them
-  (`HERETTO_ALLOWED_STATUSES`, "Claude may set status to"). The built-in
+  (`HERETTO_ALLOWED_STATUSES`, "Claude may set it" in the Statuses table). The built-in
   setups no longer protect `published`: Heretto's own per-status rules apply,
   and you choose what to protect. A status change is an edit, so it obeys
   the document's current status's rule. A status Heretto doesn't configure
@@ -145,9 +146,31 @@ and recorded.
   settings, and say what to do. When a setup is chosen, "Where Claude works"
   lists what it limits. A chosen status that Heretto doesn't have is marked
   "not in Heretto", with what to choose instead.
-- **Your organization in Heretto**, on the settings page: the statuses, with
-  what Heretto's editor allows in each and which are Claude's own, settable
-  or never changed, and the content types Claude can create, with their
+- **Allow, ask or deny.** Risky actions have a rule each, and "ask" makes
+  the MCP server ask the person, never the model, and wait up to 5 minutes:
+  in the app with MCP elicitation (Claude Code), else in a native dialog
+  (macOS, Windows, Linux), else on a one-time local browser page, else the
+  action is refused, naming the setting (`HERETTO_ASK_WITH` limits the
+  ways). Answers: allow once, allow for this unit of work, or deny (final
+  for the work). Every question and answer is in the audit log and the work
+  report (`approvals`). Defaults (`HERETTO_ASK`, "When Claude asks" on the
+  settings page): ask before resolving others' suggestions, archiving
+  others' comments, rewriting a whole document, changing another branch
+  during work, publishing and translation jobs; deny changes outside the
+  places and uploads from outside the images folder (hidden files never).
+  Places can be "Edit, ask first" (`place:ask`) and ask before creating
+  (`?create`); suggestions-only mode can ask before a direct change; locked
+  documents and the branch choice ask the person where possible. Settings
+  only narrow a profile (deny, then ask, then allow), and asks never reach
+  past a profile or the access picker. See
+  [Asking the person](docs/REFERENCE.md#asking-the-person-approvals).
+- **Statuses**, on the settings page: one table of the organization's
+  statuses, read from Heretto. For each, what Heretto's editor allows, what
+  Claude may do (only stricter: ask first, suggest only, comment only or read
+  only; `HERETTO_STATUS_RULES`, with read only as `HERETTO_PROTECT_STATUS`),
+  whether Claude may set it (allow, ask first or deny;
+  `HERETTO_ALLOWED_STATUSES`, `HERETTO_ASK_STATUSES`), and whether it is
+  Claude's own. Below it, the content types Claude can create, with their
   templates. Read from Heretto each time the page opens; **Reload from
   Heretto** reads them again.
 - Settings with an empty value (including `HERETTO_API_TOKEN`) are refused,

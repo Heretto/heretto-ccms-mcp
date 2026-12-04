@@ -17,6 +17,7 @@ This page lists every setting, the policy file format, the profile format, and e
   - [Policy file](#policy-file)
   - [Operations](#operations)
   - [Locking, work types, metadata and protection](#locking-work-types-metadata-and-protection)
+  - [Asking the person (approvals)](#asking-the-person-approvals)
 - [Tools](#tools)
 - [Installing by hand](#installing-by-hand)
 
@@ -35,7 +36,7 @@ Rules for every setting. A setting that breaks one of them puts the MCP server i
 - **Unknown names put the MCP server in [repair mode](TROUBLESHOOTING.md#heretto-is-not-connected-repair-mode).** A `HERETTO_*` environment variable or settings-file key that the MCP server does not know is refused. Thus a spelling mistake cannot leave a limit off. This includes a `HERETTO_*` variable that your shell profile exports for a different program. (`HERETTO_TEST_*` variables are for the integration tests. The MCP server ignores them.) Names are not case-sensitive.
 - **Empty values put the MCP server in repair mode.** A setting with nothing after `=` is refused, so that an unset value in a launcher cannot remove a limit. This includes `HERETTO_API_TOKEN`: if the token is in the system keychain, **delete the `HERETTO_API_TOKEN` line**. Do not leave it empty.
 - **Paths are checked.** Files and folders must exist and must be absolute paths. A path that starts with `~` is accepted.
-- **When changes take effect.** Every session of the MCP server checks the settings file at each tool call. A change saved in the settings page, by `heretto-ccms-mcp configure` or by hand applies at that session's next call. If the session has a unit of work open, what the new settings take away applies at once: places, levels, tools that are turned off, suggestions-only mode, protected statuses and allowed metadata values. What they add waits until the work finishes or pauses. Environment variables, the Claude Desktop extension's form and profile files apply when the client starts the MCP server again.
+- **When changes take effect.** Every session of the MCP server checks the settings file at each tool call. A change saved in the settings page, by `heretto-ccms-mcp configure` or by hand applies at that session's next call. If the session has a unit of work open, what the new settings take away applies at once: places, levels, tools that are turned off, suggestions-only mode, protected statuses, allowed metadata values, and stricter [asks](#asking-the-person-approvals) and status rules. What they add waits until the work finishes or pauses. Environment variables, the Claude Desktop extension's form and profile files apply when the client starts the MCP server again.
 
 In the settings file, each line is `NAME=value`, with no spaces around `=` and no quotes. Lines that start with `#` are comments. [`.env.example`](../.env.example) is a commented example.
 
@@ -63,18 +64,22 @@ In the settings file, each line is `NAME=value`, with no spaces around `=` and n
 | `HERETTO_ACCESS` | `access` | Set from the places (a place above Read only allows changes) | `read` | The most the agent may do anywhere: `none`, `read` or `write` |
 | `HERETTO_WRITE_PATHS` | `[[scope]]` with `path`, `access = "write"`, and optionally `level` and `create` | Where Claude works (folders) | None | Folders where the agent may change content, each as `place:level` (see [Places and levels](#places-and-levels)). **If you set `HERETTO_ACCESS=write` and no write paths or write branches, the agent can change content anywhere the account can** |
 | `HERETTO_WRITE_BRANCHES` | `[[scope]]` with `branch`, `access = "write"`, and optionally `level` and `create` | Where Claude works (branches) | None | Branches where the agent may change content, each as `place:level` |
-| `HERETTO_OWN_STATUSES` | `own_statuses` (top level) | Claude's own documents stay its own while their status is | The first status in Heretto's workflow that allows edits | The statuses in which a document that the agent's account owns is its own content: the agent edits it directly, whatever the place's level. A document with no status also counts, and so does one with a status that Heretto doesn't have (Heretto gives new documents the status `draft` even where it has no such status). They must be statuses that Heretto allows edits in. New documents that the agent creates get the first of these statuses, in Heretto's order, even where **Claude may set status to** doesn't list it. A status that Heretto doesn't have, or doesn't allow edits in, stops `begin_work`. See [Your content and other people's](HOW-IT-WORKS.md#your-content-and-other-peoples) |
-| `HERETTO_ALLOWED_STATUSES` | `[metadata.allowed] status` | Claude may set status to | Any of the organization's statuses | The statuses that the agent may give a document. Heretto's own rules still apply: a status change is an edit, so the document's current status must allow edits. A status that Heretto doesn't have is always refused. A status named here that Heretto doesn't have stops `begin_work`. |
+| `HERETTO_OWN_STATUSES` | `own_statuses` (top level) | Statuses: **Claude's own** | The first status in Heretto's workflow that allows edits | The statuses in which a document that the agent's account owns is its own content: the agent edits it directly, whatever the place's level. A document with no status also counts, and so does one with a status that Heretto doesn't have (Heretto gives new documents the status `draft` even where it has no such status). They must be statuses that Heretto allows edits in. New documents that the agent creates get the first of these statuses, in Heretto's order, even where **Claude may set it** is **Deny** for it. A status that Heretto doesn't have, or doesn't allow edits in, stops `begin_work`. See [Your content and other people's](HOW-IT-WORKS.md#your-content-and-other-peoples) |
+| `HERETTO_ALLOWED_STATUSES` | `[metadata.allowed] status` | Statuses: **Claude may set it** (each status that is not **Deny**) | Any of the organization's statuses | The statuses that the agent may give a document. Heretto's own rules still apply: a status change is an edit, so the document's current status must allow edits. A status that Heretto doesn't have is always refused. A status named here that Heretto doesn't have stops `begin_work`. |
+| `HERETTO_ASK_STATUSES` | `ask_statuses` (top level) | Statuses: **Claude may set it** = **Ask first** | None | Statuses that the agent may set only after the person approves (see [Asking the person](#asking-the-person-approvals)), for example `approved`. If `HERETTO_ALLOWED_STATUSES` is set, a status here must also be in it. A status here that Heretto doesn't have stops `begin_work` |
+| `HERETTO_STATUS_RULES` | `[status_rules]` (top level) | Statuses: **Claude may do** | None: Heretto's rule for each status | What the agent may do in documents with a status, as `status:rule`, for example `in_review:suggest,approved:ask`. Rules, strictest first: `read` (no changes), `comment` (comments only), `suggest` (suggestions and comments), `ask` (any change, after the person approves it), `edit` (as in Heretto). A rule can only make Heretto's own rule for the status stricter, never wider. A status here that Heretto doesn't have stops `begin_work` |
+| `HERETTO_ASK` | `[actions]` (top level) | When Claude asks | See [the actions](#asking-the-person-approvals) | `allow`, `ask` or `deny` for actions that need a person's judgement, as `action:rule`, for example `publish:deny,shared_content:ask`. Actions that you do not name keep their defaults. An unknown action or rule puts the MCP server in repair mode |
+| `HERETTO_ASK_WITH` | — | — | `app,dialog,browser` | The ways that the MCP server may ask the person, in the order to try: `app` (in the app, with MCP elicitation), `dialog` (a dialog on the computer), `browser` (a one-time page on 127.0.0.1). `none`: no way, so each ask is refused (for example in runs with no person present). An unknown value puts the MCP server in repair mode. A profile can set it (`ask_with`), for example to turn off the browser page for a team; the user's own value replaces the profile's. See [Asking the person](#asking-the-person-approvals) |
 | — | `default_level`, `default_create` (top level) | Everything else | `edit`, and create only at `edit` | With `default_access = "write"`: the level and create permission where no scope applies |
 | `HERETTO_READ_PATHS`, `HERETTO_READ_BRANCHES` | `[[scope]]` with `access = "read"`, and `default_access = "none"` | Everything else: No access | None: the agent can read everything the account can read | If set, the agent can read only these places (and the write paths and branches). With `HERETTO_ACCESS=write`, you must then also set a write path or write branch |
-| `HERETTO_SUGGEST_ONLY` | `suggest_only` (top level) | Suggestions only | `false` | Suggestions-only mode: the agent can propose changes and comment, but cannot change content directly. See [Suggestions-only mode](HOW-IT-WORKS.md#suggestions-only-mode). You can use this variable together with a policy file or a profile: if either one turns the mode on, it is on |
-| `HERETTO_PROTECT_STATUS` | `[protect]` `status = [...]` | Never change documents with status | None | The agent cannot change documents that have one of these status values, for example `approved,published`. Use the stored values; one that Heretto doesn't have stops `begin_work`. Heretto's own editing rule for each status applies anyway |
+| `HERETTO_SUGGEST_ONLY` | `suggest_only` (top level) | Suggestions only | `false` | Suggestions-only mode: the agent can propose changes and comment, but cannot change content directly. See [Suggestions-only mode](HOW-IT-WORKS.md#suggestions-only-mode). You can use this variable together with a policy file or a profile: if either one turns the mode on, it is on. The page's **On, but Claude may ask you for a direct change** also writes `HERETTO_ASK=suggest_only_edits:ask` |
+| `HERETTO_PROTECT_STATUS` | `[protect]` `status = [...]` | Statuses: **Claude may do** = **Read only** | None | The agent cannot change documents that have one of these status values, for example `approved,published`. Use the stored values; one that Heretto doesn't have stops `begin_work`. Heretto's own editing rule for each status applies anyway |
 | `HERETTO_DENY_OPERATIONS` | `[operations]` `deny = [...]` | — | None | [Operations](#operations) that are not allowed anywhere |
-| `HERETTO_WHEN_LOCKED` | `[locking]` `when_locked` | — | `skip` | What a write does when another person holds an exclusive lock: `skip`, `ask` or `wait` |
+| `HERETTO_WHEN_LOCKED` | `[locking]` `when_locked` | — | `skip` | What a write does when another person holds an exclusive lock: `skip`, `ask` or `wait`. With `ask`, the MCP server asks the person to wait or skip (see [Locking](#locking-work-types-metadata-and-protection)) |
 | — | `[locking]` `hold`, `when_collaborative`, `wait_timeout` | — | `change`, `skip`, `600` | See [Locking](#locking-work-types-metadata-and-protection) |
 | — | `[metadata.allowed]` | — | No limit (a status must be one of the organization's) | The metadata values the agent may set, for each field |
 | — | `[work_types.<name>]` | — | None | Work types that the agent can choose when it starts work |
-| `HERETTO_POLICY_FILE` | — | — | None | A [policy file](#policy-file), by absolute path. You cannot use it together with the simple policy settings in this table (`HERETTO_ACCESS`, `HERETTO_WRITE_PATHS`, `HERETTO_READ_PATHS`, `HERETTO_DENY_OPERATIONS`, `HERETTO_WHEN_LOCKED`, `HERETTO_PROTECT_STATUS` and the branch settings). If you set both, the MCP server starts in repair mode. `HERETTO_SUGGEST_ONLY` is the exception |
+| `HERETTO_POLICY_FILE` | — | — | None | A [policy file](#policy-file), by absolute path. You cannot use it together with the simple policy settings in this table (`HERETTO_ACCESS`, `HERETTO_WRITE_PATHS`, `HERETTO_READ_PATHS`, `HERETTO_DENY_OPERATIONS`, `HERETTO_WHEN_LOCKED`, `HERETTO_PROTECT_STATUS`, `HERETTO_OWN_STATUSES`, `HERETTO_ALLOWED_STATUSES`, `HERETTO_ASK`, `HERETTO_STATUS_RULES`, `HERETTO_ASK_STATUSES` and the branch settings). If you set both, the MCP server starts in repair mode. `HERETTO_SUGGEST_ONLY` is the exception |
 
 #### Agent, files and tools
 
@@ -102,15 +107,17 @@ In a settings file or a profile, write each place in `HERETTO_WRITE_BRANCHES` or
 | `staging:edit-create` | Edit | No |
 | `staging:suggest` | Suggest | No |
 | `staging:suggest+create` | Suggest | Yes |
+| `staging:ask` | Edit, ask first: suggestions and comments freely, a direct change after the person approves it | Yes |
+| `staging:suggest?create` | Suggest | Ask first |
 | `master/docs/admin-guide:comment` | Comment | No |
 | `master/docs/drafts:read+create` | Read only: the agent only adds new content | Yes |
 
-- Levels: `read`, `comment`, `suggest`, `edit` (`view`, Heretto's name for **Read only**, also works). Case does not matter. Without a level, a place is `edit`.
-- Creating is on for `edit` and off for the other levels, unless you add `+create` or `-create`.
+- Levels: `read`, `comment`, `suggest`, `ask`, `edit` (`view`, Heretto's name for **Read only**, also works). Case does not matter. Without a level, a place is `edit`. `ask` is **Edit, ask first** on the settings page.
+- Creating is on for `edit` and `ask`, and off for the other levels, unless you add `+create` (yes), `-create` (no) or `?create` (ask the person before the agent creates content there). On the settings page, **New content** is **Can create**, **Ask first** or **Can't create**.
 - Separate places with commas: `HERETTO_WRITE_BRANCHES=agent-work,staging:suggest`.
 - When you set both folders and branches, a folder's level and creating cannot go beyond its branch's.
-- In a policy file, give a write scope `level = "suggest"` and `create = true`.
-- With a profile, a place that you add can only narrow the profile: a lower level, or no creating.
+- In a policy file, give a write scope `level = "suggest"` and `create = true`. `level = "ask"` and `create = "ask"` also work.
+- With a profile, a place that you add can only narrow the profile: a lower level, or less creating (`ask` is less than yes, and no is less than `ask`). **Edit, ask first** is lower than **Edit** and higher than **Suggest**.
 
 The access picker can lower the level and turn off creating during a chat, at any place.
 
@@ -217,7 +224,7 @@ status = ["approved", "published"]
 | `[settings]` | No | Server settings, in lowercase and without `HERETTO_` (see below) |
 | `[policy]` | No | A policy in the [policy file](#policy-file) format (without `version`), for rules that the simple settings cannot express. You cannot use it together with the policy settings in `[settings]` (`access`, `write_paths` and the others) |
 
-`[settings]` can have: `org`, `base_url`, `timeout`, `access`, `read_paths`, `read_branches`, `write_paths`, `write_branches`, `deny_operations`, `when_locked`, `protect_status`, `suggest_only`, `agent_id`, `state_dir`, `upload_dirs`, `style_guide`, `publish_scenarios`, `enable_tools` and `disable_tools`. A list can be a TOML list (`["a", "b"]`) or text with commas (`"a,b"`). `suggest_only` is `true` or `false`.
+`[settings]` can have: `org`, `base_url`, `timeout`, `access`, `read_paths`, `read_branches`, `write_paths`, `write_branches`, `deny_operations`, `when_locked`, `protect_status`, `own_statuses`, `allowed_statuses`, `ask`, `status_rules`, `ask_statuses`, `suggest_only`, `agent_id`, `state_dir`, `upload_dirs`, `style_guide`, `publish_scenarios`, `enable_tools` and `disable_tools`. A list can be a TOML list (`["a", "b"]`) or text with commas (`"a,b"`). `suggest_only` is `true` or `false`.
 
 A profile cannot have `account`, `api_token` (these belong to each person), `policy_file` (use `[policy]`), `profile` or `env_file`. Unknown keys put the MCP server in repair mode.
 
@@ -235,6 +242,9 @@ The profile is a limit. Your other settings (environment variables, the settings
 | `HERETTO_ALLOWED_STATUSES` | If the profile names the statuses the agent may set: can name only those. If it doesn't, can name any |
 | `HERETTO_SUGGEST_ONLY` | `true` turns the mode on. `false` puts the MCP server in repair mode if the profile turns the mode on |
 | `HERETTO_PROTECT_STATUS` | Adds protected statuses to the profile's |
+| `HERETTO_ASK` | Each action can only be as strict as the profile's rule for it, or stricter: `deny` is stricter than `ask`, and `ask` is stricter than `allow`. Where the profile does not name an action, the action's default is the limit. For example, if the profile leaves `publish` at `ask`, you can set `publish:deny` but not `publish:allow` |
+| `HERETTO_STATUS_RULES` | Each status's rule can only be as strict as the profile's rule for it, or stricter (strictest first: `read`, `comment`, `suggest`, `ask`, `edit`). Where the profile names no rule for a status, you can set any rule |
+| `HERETTO_ASK_STATUSES` | Adds statuses to ask about to the profile's |
 | `HERETTO_ENABLE_TOOLS` | Can name only beta tools that the profile turns on. If the profile turns on no beta tools, any value puts the MCP server in repair mode |
 | `HERETTO_DISABLE_TOOLS` | Adds to the profile's list |
 | `HERETTO_PUBLISH_SCENARIOS` | If the profile lists scenarios, you can only name some of them. If it does not, you give the list |
@@ -286,6 +296,9 @@ Heretto does not show a folder's repository path or UUID in an obvious place. As
 | `HERETTO_DENY_OPERATIONS` | [Operations](#operations) that are not allowed anywhere |
 | `HERETTO_WHEN_LOCKED` | What a write does when another person holds an **exclusive** lock: `skip` (default), `ask` or `wait`. The agent always skips documents that are open in Heretto's editor (collaborative locks), unless a policy file sets `[locking] when_collaborative` |
 | `HERETTO_PROTECT_STATUS` | The agent cannot change documents with these `status` values, for example `approved,published` |
+| `HERETTO_STATUS_RULES` | A stricter rule than Heretto's for some statuses, for example `in_review:suggest` |
+| `HERETTO_ASK_STATUSES` | Statuses that the agent may set only after the person approves, for example `approved` |
+| `HERETTO_ASK` | `allow`, `ask` or `deny` for each [action](#asking-the-person-approvals), for example `publish:deny` |
 
 Example: the agent may change content in two sandbox folders, and may not create folders:
 
@@ -305,9 +318,17 @@ access = "write"          # the ceiling: none | read | write
 default_access = "read"   # the level for places that no scope matches
 suggest_only = false      # true: suggestions-only mode
 own_statuses = ["draft"]  # where the agent's own documents are its own
+ask_statuses = ["approved"]  # statuses set only after the person approves
 
 [operations]
 deny = ["create_folder"]  # or allow = [...], as an allowlist
+
+[actions]                 # allow | ask | deny; the others keep their defaults
+publish = "deny"
+shared_content = "ask"
+
+[status_rules]            # stricter than Heretto: read | comment | suggest | ask | edit
+in_review = "suggest"
 
 [[scope]]
 path = "dev/docs/documents/sandbox"   # or folder = "<uuid>", or branch = "dev"
@@ -316,8 +337,8 @@ access = "write"
 [[scope]]
 branch = "staging"
 access = "write"
-level = "suggest"   # other people's content: read | comment | suggest | edit
-create = false      # default: true only at edit
+level = "suggest"   # other people's content: read | comment | suggest | ask | edit
+create = false      # true | false | "ask"; default: true only at edit and ask
 
 [[scope]]
 path = "dev/docs/documents/sandbox/published"
@@ -384,10 +405,12 @@ These sections go in a policy file (or a profile's `[policy]` table). The simple
 
 | Section | Default | Purpose |
 |---|---|---|
-| `[locking]` | `hold = "change"`, `when_locked = "skip"`, `when_collaborative = "skip"`, `wait_timeout = 600` | `hold`: release each lock after its change (`"change"`), or at `finish_work` (`"work"`). `when_locked` (another person's exclusive lock) and `when_collaborative` (the document is open in Heretto's editor): `"skip"` (record it and continue), `"ask"` (the agent asks its user) or `"wait"` (up to `wait_timeout` seconds) |
+| `[locking]` | `hold = "change"`, `when_locked = "skip"`, `when_collaborative = "skip"`, `wait_timeout = 600` | `hold`: release each lock after its change (`"change"`), or at `finish_work` (`"work"`). `when_locked` (another person's exclusive lock) and `when_collaborative` (the document is open in Heretto's editor): `"skip"` (record it and continue), `"ask"` (the MCP server asks the person: **Wait for the lock** or **Skip this document**; if it cannot ask them, or gets no answer, the result is `needs_decision` and the agent asks its user) or `"wait"` (up to `wait_timeout` seconds) |
 | `[work_types.<name>]` | None | Work types that the agent can choose in `begin_work` (`kind`). Each has a `description` and can change the `locking` values. Only the listed types exist. The agent sees each type and its description, so say when to use it |
 | `[metadata.allowed]` | None | The **stored** values the agent may set, for each field, for example `status = ["in_review"]`. The MCP server refuses other values and lists the allowed ones. `["*"]` allows all values. Fields that are not listed have no limit, but a status must always be one of the organization's |
-| `[protect]` | None | The agent cannot change documents whose metadata has one of these values, for example `status = ["approved", "published"]` |
+| `[protect]` | None | The agent cannot change documents whose metadata has one of these values, for example `status = ["approved", "published"]`. On the settings page, **Read only** in the **Claude may do** column of the **Statuses** table writes `HERETTO_PROTECT_STATUS` |
+| `[status_rules]` | None | For each stored status name, a stricter rule than Heretto's: `read`, `comment`, `suggest`, `ask` or `edit` (see `HERETTO_STATUS_RULES` in [All settings](#access-and-changes)) |
+| `[actions]`, `ask_statuses` | The defaults in [Asking the person](#asking-the-person-approvals); none | `allow`, `ask` or `deny` for each action; the statuses that the agent may set only after the person approves |
 
 About these rules:
 
@@ -395,7 +418,67 @@ About these rules:
 - **Matching.** Field names do not need the same capital letters. Status values are matched as Heretto matches them. `[protect]` values are matched without capital letters and without spaces at the start or end.
 - **Protection is strict.** When protection is set and Heretto gives no metadata for a document, the agent does not change the document. The MCP server checks protection before it takes the lock and again after.
 - **No lock breaking.** The agent cannot break another person's lock through the MCP server.
-- **Keep approval with people.** By default the agent can set any of the organization's statuses. To stop it approving its own work, allow only the statuses it may hand work on to, for example `status = ["in_review"]` (or **Claude may set status to** in the settings page).
+- **Keep approval with people.** By default the agent can set any of the organization's statuses. To stop it approving its own work, allow only the statuses it may hand work on to, for example `status = ["in_review"]`. Or let a person approve each one: `ask_statuses = ["approved"]`. In the settings page, set **Claude may set it** to **Deny** or **Ask first** in the **Statuses** table.
+- **Status rules are stricter, never wider.** A status rule applies after Heretto's own rule for the status. `suggest` on a status where Heretto allows edits makes the agent suggest there. `edit` on a status where Heretto allows only comments changes nothing: Heretto's rule still applies.
+
+### Asking the person (approvals)
+
+Most rules for the agent are **allow**, **ask** or **deny**. With **ask**, the MCP server stops before the action and asks the person. The model never sees the question, and it cannot answer it. It sees only the result: the action is done, or it is refused with the reason. See [When Claude asks you](HOW-IT-WORKS.md#when-claude-asks-you) for what the person sees.
+
+**The actions.** Set them with `HERETTO_ASK` (`action:rule`), the `[actions]` table of a policy file or a profile's `[policy]` table, `ask` in a profile's `[settings]`, or **When Claude asks** in the settings page.
+
+| Action | On the settings page | Default | When the rule applies |
+|---|---|---|---|
+| `resolve_suggestion` | Accept or reject other people's suggestions | `ask` | The `resolve_suggestion` tool or `edit_document`'s `resolve_suggestion` operation, on a suggestion that another account made. The agent's own suggestions are not asked about |
+| `archive_comment` | Archive other people's Review panel comments | `ask` | `set_comment_status` `archived`, on a comment that another account wrote. The place's level must also be Edit |
+| `rewrite_document` | Rewrite a whole document | `ask` | `edit_document` with an operation that replaces the document's root element |
+| `shared_content` | Change content that other documents use | `allow` | An edit, a suggestion or a resolved suggestion in a document that other maps or documents link to (as `used_by` counts them) |
+| `cross_branch` | Change a document on another branch during a unit of work | `ask` | A change, comment, lock, publish or translation job outside the unit of work's branch |
+| `outside_places` | Change content outside the places listed | `deny` | A change to a document that the agent may read, but not change. It never applies to creating content, to operations that are turned off, or while the [access picker](HOW-IT-WORKS.md#the-access-picker) narrows the settings |
+| `publish` | Publish | `ask` | `publish`. A read-only setup cannot ask, so there `publish` is refused unless the rule is `allow` |
+| `translation` | Start a translation job | `ask` | `create_localization_job` |
+| `upload_outside` | Upload a file from outside the images folder | `deny` | `upload_file` with a file outside `HERETTO_UPLOAD_DIRS`. The question shows the file's full path. A hidden file or folder anywhere in the path is always refused |
+| `suggest_only_edits` | Not in the list: **Suggestions only** sets it | `deny` | A direct change in suggestions-only mode. **On, but Claude may ask you for a direct change** sets it to `ask` |
+
+**Other questions.** These settings also make the MCP server ask the person:
+
+| Setting | The MCP server asks before |
+|---|---|
+| Level `ask` (**Edit, ask first**) at a place | A direct change to other people's content there. Suggestions and comments do not ask |
+| `?create` (**New content**: **Ask first**) at a place | Creating a document, folder or upload there |
+| Status rule `ask` | Any change in a document with that status |
+| `HERETTO_ASK_STATUSES` | Setting that status, with `update_metadata` or `create_document` |
+| `when_locked = "ask"` or `when_collaborative = "ask"` | Writing to a locked document: the person chooses **Wait for the lock** or **Skip this document** |
+| More than one branch that the agent can change | Starting work without a `branch`: the person chooses the branch |
+
+**How the MCP server asks.** It uses the first way that works on the person's computer, from the ways that `HERETTO_ASK_WITH` allows (by default all three, in this order):
+
+1. **In the app** (`app`), with MCP elicitation, if the app supports it (Claude Code does).
+2. **In a dialog** (`dialog`): on macOS with `osascript`, on Windows with PowerShell, on Linux with `zenity` or `kdialog` (only with a display). On macOS and Windows, **Deny** is the default button: pressing Return or Esc never allows anything. The Linux list has no default.
+3. **On a one-time page in the browser** (`browser`), on 127.0.0.1. See [Approvals](SECURITY.md#approvals) in SECURITY.md.
+4. **Not at all** (also with `HERETTO_ASK_WITH=none`). Then the action is refused, and the message names the setting that allows it without asking. A lock or branch question goes back to the agent instead (`needs_decision`, or `begin_work` asks for `branch`).
+
+The question ends with "This question comes from the Heretto CCMS MCP server, not from Claude."
+
+**The answers.**
+
+| Answer | Effect |
+|---|---|
+| **Allow once** | The action goes ahead, for the current tool call only. The next call asks again |
+| **Allow for this unit of work** | The action goes ahead. The same action on the same subject (for example the same document) is not asked again until the work finishes or is paused |
+| **Deny** | The action is refused. The same request is not asked again in this unit of work: it is refused at once. Declining in the app counts as **Deny** |
+| No answer in 5 minutes | The action is refused. The message names the setting that allows it without asking |
+
+**What is recorded.** During a unit of work, each question and its answer go in the audit log (event `approval`) and in the `approvals` list of the work report (`finish_work`) and of `current_work`. Each entry is `{"question", "answer", "via"}`:
+
+- `answer`: `allow_once`, `allow_for_work`, `deny`, `no answer` or `couldn't ask`. For a lock question, `wait` or `skip`.
+- `via`: `app`, `dialog`, `browser` or `none`.
+
+**Limits.** An approval never gives more than the settings allow:
+
+- With a profile, your settings can only make each rule stricter. See [How a profile combines with other settings](#how-a-profile-combines-with-other-settings).
+- While the access picker narrows the settings, changes outside the chosen places are refused, not asked about.
+- Heretto's status rules, protected statuses, locks and suggestions-only mode (unless `suggest_only_edits` is `ask`) still apply after an approval.
 
 ## Tools
 
@@ -423,7 +506,8 @@ Arguments:
   their descriptions are listed in this argument
 - ticket: Optional ticket or request this work is for
 - branch: The branch this work changes, such as master. Needed when the agent
-  can change content in more than one branch; with only one, it's chosen
+  can change content in more than one branch; with only one, it's chosen.
+  Without it, the MCP server first asks the person to choose (see Asking the person)
 
 Returns: work_id, title, kind, branch, and the rules in force (locking, protected
 documents, allowed metadata values), plus from Heretto's configuration:
@@ -440,14 +524,15 @@ documents, allowed metadata values), plus from Heretto's configuration:
     Check it: if it isn't the setup the task expects, the session has the wrong settings
 Refused while another unit of work is active: finish it, or suspend it with suspend_work.
 While the work is active, changing content, taking locks and publishing outside
-its branch are refused, and search looks in the branch when no folder is given.
+its branch are refused, or need the person's approval (cross_branch, by default
+ask), and search looks in the branch when no folder is given.
 The branch is shown in the report and recorded on every commit ("Branch: ...").
 ```
 
 #### current_work
 ```
 Returns: {"active": true, "work_id", "title", "kind", "ticket", "branch", "open_change",
-  commits, documents changed, documents skipped, locks held, "mode"?, "connection"}
+  commits, documents changed, documents skipped, "approvals"?, locks held, "mode"?, "connection"}
   (mode and connection as for begin_work). Without active work: {"active": false}, with any paused work listed
 ```
 
@@ -458,7 +543,8 @@ Arguments:
 
 Returns: report with work_id, title, branch, summary, commits, documents_changed,
 folders_created, skipped (documents skipped because they were locked, with the reason),
-validation_issues, and open_reviews: suggestions, unresolved draft comments and open
+validation_issues, approvals (the questions put to the person and their answers;
+present only if there were any), and open_reviews: suggestions, unresolved draft comments and open
 Review panel comments (neither resolved nor archived, with their text) still in the
 changed documents and in the documents that got a whole-topic comment
 (documents_commented, present only then). Documents that couldn't be checked are listed in
@@ -572,7 +658,7 @@ Returns: {"document_id", "matches": [{"handle", "element", "path", "xml" | "attr
 An XPath runs in a separate process that is stopped after 10 seconds. Long values are shortened, with `truncated` set. There's no regular-expression search.
 
 #### edit_document
-Change an XML document with atomic operations on elements named by handle. All operations apply together, or none do, as one commit (or, inside `begin_change`, as part of the group's commit); everything not targeted stays byte-for-byte unchanged. With `track_changes`, each operation becomes a suggestion reviewers accept or reject in Heretto; without it the change is direct. Every call names what it may change, with `targets` or a `scope_id` from `declare_scope`; a call with neither is refused, and so is any operation outside them (see [Granular edits](HOW-IT-WORKS.md#granular-edits) and [What a target covers](HOW-IT-WORKS.md#what-a-target-covers)). To rewrite a whole document, target its root element.
+Change an XML document with atomic operations on elements named by handle. All operations apply together, or none do, as one commit (or, inside `begin_change`, as part of the group's commit); everything not targeted stays byte-for-byte unchanged. With `track_changes`, each operation becomes a suggestion reviewers accept or reject in Heretto; without it the change is direct. Every call names what it may change, with `targets` or a `scope_id` from `declare_scope`; a call with neither is refused, and so is any operation outside them (see [Granular edits](HOW-IT-WORKS.md#granular-edits) and [What a target covers](HOW-IT-WORKS.md#what-a-target-covers)). To rewrite a whole document, target its root element. By default the MCP server asks the person first (`rewrite_document`; see [Asking the person](#asking-the-person-approvals)).
 ```
 Arguments:
 - document_id: UUID of the document
@@ -686,7 +772,8 @@ Upload a local file as a new document. Only listed when `HERETTO_UPLOAD_DIRS` is
 ```
 Arguments:
 - folder_id: UUID of parent folder
-- path: Absolute path of the file, inside an upload folder
+- path: Absolute path of the file, inside an upload folder (or elsewhere, after the
+  person approves it, if upload_outside is ask; never a hidden file or folder)
 - name: Optional name in Heretto (default: the file's name); its extension sets the type
 - metadata: Optional object of metadata key-value pairs
 - reason: Why the file is being added (the commit message)
@@ -715,7 +802,8 @@ Update document metadata fields.
 Arguments:
 - document_id: UUID of document
 - metadata: Object of metadata key-value pairs (values must be allowed by the policy;
-  a status must also be one Heretto has, and is stored as Heretto spells it)
+  a status must also be one Heretto has, and is stored as Heretto spells it; a status
+  in HERETTO_ASK_STATUSES is set only after the person approves)
 - reason: Why this change is being made (the commit message)
 - if_locked: "wait" or "skip", only after a needs_decision result
 
@@ -744,6 +832,8 @@ suggest_change: document_id, find (exact text, one element, no markup, unique),
   "cards"} (or "cards_note"), and used_by, as for edit_document
 resolve_suggestion: document_id, suggestion_id (from list_reviews), action ("accept"/"reject"),
   reason, if_locked. Only that suggestion's markup is removed; everything else stays protected.
+  Another account's suggestion is resolved only after the person approves, by default
+  (resolve_suggestion in HERETTO_ASK).
   Its Review panel card, if it has one, is closed as Heretto's editor closes it: status
   accepted or rejected, then closed, which archives it ("cards_closed": [{"id", "status",
   "archived"}]). A card whose suggestion isn't in the content ("Not in content") is closed
@@ -822,7 +912,7 @@ set_comment_status: document_id, comment_id, status (open, resolved, archived),
   → {"status", "comment_id", "comment_status", "archived"}; archiving returns the
     anchor's write result too, with "anchor_removed"
 ```
-`set_comment_status` does what the Review panel's buttons do. `resolved` (Resolve) and `open` (Re-Open) change only the comment's status: its anchor stays in the content. `archived` (Archive) first removes the comment's anchor from the content, untracked, with an ordinary locked, committed write, then sets the status to `closed`, which Heretto's store marks archived; the comment moves to the panel's Archived list and stays there with its text and replies. A comment that isn't in the content is archived in the store alone. Archiving is one of `set_comment_status`'s statuses, not a separate tool, because in Heretto it is: Archive sits next to Resolve and Re-Open on the comment's card, and the store records it as the status `closed`. If the anchor is removed but Heretto doesn't confirm the status, the error says so, and calling `set_comment_status` `archived` again finishes it. As in the editor, an archived comment can't be changed, a status it already has changes nothing, and a suggestion's card is closed by accepting or rejecting the suggestion with `resolve_suggestion`, not with this tool.
+`set_comment_status` does what the Review panel's buttons do. `resolved` (Resolve) and `open` (Re-Open) change only the comment's status: its anchor stays in the content. `archived` (Archive) first removes the comment's anchor from the content, untracked, with an ordinary locked, committed write, then sets the status to `closed`, which Heretto's store marks archived; the comment moves to the panel's Archived list and stays there with its text and replies. A comment that isn't in the content is archived in the store alone. Archiving is one of `set_comment_status`'s statuses, not a separate tool, because in Heretto it is: Archive sits next to Resolve and Re-Open on the comment's card, and the store records it as the status `closed`. If the anchor is removed but Heretto doesn't confirm the status, the error says so, and calling `set_comment_status` `archived` again finishes it. Archiving another account's comment needs the Edit level and, by default, the person's approval (`archive_comment`; see [Asking the person](#asking-the-person-approvals)). As in the editor, an archived comment can't be changed, a status it already has changes nothing, and a suggestion's card is closed by accepting or rejecting the suggestion with `resolve_suggestion`, not with this tool.
 `add_comment` creates the comment in the review store, then anchors it on `find` with an ordinary locked, committed write, so it shows in the Review panel on that text. If the text isn't there, nothing is created. If the anchor can't be written (the document is locked, or the write fails), the comment is withdrawn. Heretto's comment API can answer a failed write with an empty success, so each write is confirmed from the response or by reading the store again, and an unconfirmed one is an error. A comment ID is accepted only on the document it belongs to.
 
 **Comments on suggestions.** Heretto doesn't allow a comment that starts or ends inside a suggestion, so `add_comment` and `add_draft_comment` refuse text inside one, naming the suggestion and its id. To comment on a suggestion, reply to it with `reply_to_comment` and the suggestion's id: the reply goes on the suggestion's card, without touching the content. If the suggestion is the agent's own and has no card yet (one made before suggestions came with cards), `reply_to_comment` first makes one as Heretto's editor would. Heretto chooses the card's id, so the suggestion's markers are rewritten to that id, with an ordinary locked, committed write, and the new id comes back as `suggestion_id`; if the markers can't be written, the card is withdrawn and no reply is made. A colleague's suggestion without a card is refused: only its author can give it one, and the agent can comment on the text next to it instead.
@@ -1058,7 +1148,7 @@ Returns: [{"id", "name", "parameters": [{"name", "label", "default", "options"}]
 ```
 
 #### publish
-Needs write access where the map is. Recorded in the work's audit log while a unit of work is active.
+Needs write access where the map is. By default the MCP server asks the person first (`publish`; see [Asking the person](#asking-the-person-approvals)). In a read-only setup it cannot ask, so `publish` runs only if the rule is `allow`. Recorded in the work's audit log while a unit of work is active.
 ```
 Arguments:
 - map_id: UUID of the map
@@ -1143,7 +1233,7 @@ Returns: {"jobs": [{"id", "type", "status", "resource_id", "path", "locales",
 While reads are limited by path, it lists only jobs on documents the agent can read.
 
 #### create_localization_job
-Beta. Needs write access where the map is, an active unit of work on the map's branch, and a reason. Recorded in the audit log and in the `finish_work` report (`localization_jobs`).
+Beta. Needs write access where the map is, an active unit of work on the map's branch, and a reason. By default the MCP server asks the person first (`translation`; see [Asking the person](#asking-the-person-approvals)). Recorded in the audit log and in the `finish_work` report (`localization_jobs`).
 ```
 Arguments:
 - map_id: UUID of the map

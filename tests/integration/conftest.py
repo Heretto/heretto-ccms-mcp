@@ -82,6 +82,8 @@ def live_settings(live_config, tmp_path_factory) -> Settings:
         # Never the user's own state folder: it may hold a saved access-picker
         # choice or a journal for the same account.
         heretto_state_dir=str(tmp_path_factory.mktemp("server-state")),
+        # Never a dialog or browser page on the machine running the tests.
+        heretto_ask_with="none",
         # The live suite exercises every tool, beta ones included.
         heretto_enable_tools=",".join(sorted(server_module.BETA_TOOLS)),
     )
@@ -198,6 +200,18 @@ def make_work_manager(live_client, tmp_path):
     """WorkManagers on the live client, each with its own local state."""
 
     def make(name: str = "default", **config) -> WorkManager:
+        # The tests are about what happens once these are allowed; asking
+        # first has tests of its own (test_approvals_live.py).
+        config.setdefault(
+            "actions",
+            {
+                "resolve_suggestion": "allow",
+                "archive_comment": "allow",
+                "rewrite_document": "allow",
+                "publish": "allow",
+                "translation": "allow",
+            },
+        )
         return WorkManager(
             live_client,
             build_workflow_settings(PolicyConfig(version=1, **config)),

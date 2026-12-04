@@ -46,11 +46,12 @@ If you set only the organization, the account and the API token, you get these d
   - the document's status in Heretto allows only suggestions (for example, if your organization sets In Review to allow only suggestions);
   - [suggestions-only mode](HOW-IT-WORKS.md#suggestions-only-mode) is on (the Reviewer setup).
 - **Once writing is on, the agent can change content anywhere the account can**, unless you limit it to folders or branches.
-- **The agent's own drafts are its own.** It edits the documents it created directly while they are drafts. Levels for other people's content (Read only, Comment, Suggest, Edit) apply where you set them. See [Your content and other people's](HOW-IT-WORKS.md#your-content-and-other-peoples).
+- **The agent's own drafts are its own.** It edits the documents it created directly while they are drafts. Levels for other people's content (**Read only**, **Comment**, **Suggest**, **Edit, ask first** and **Edit**) apply where you set them. See [Your content and other people's](HOW-IT-WORKS.md#your-content-and-other-peoples).
 - **The review tools come with writing.** Once writing is on, the agent can also suggest changes, comment, reply, accept or reject suggestions, and pause work. Impact analysis is always on: it only reads.
 - **The beta tools are off.** These are publishing, translation jobs and whole-topic comments. See [Beta tools](REFERENCE.md#beta-tools).
-- **Branch choice.** Each unit of work changes one branch. If the agent can change more than one branch, it asks you which one.
-- **Heretto's status rules apply; nothing else is protected.** Each status's editing rule in Heretto applies to the agent as to anyone: where Published is read only, the agent can't change published documents. To keep the agent out of a status completely, choose it under **Never change documents with status**. The agent can set any of your organization's statuses. To stop it approving its own work, limit them under **Claude may set status to**, for example to In Review.
+- **Branch choice.** Each unit of work changes one branch. If the agent can change more than one branch, you choose which one: the MCP server asks you, or the agent asks you.
+- **Heretto's status rules apply; nothing else is protected.** Each status's editing rule in Heretto applies to the agent as to anyone: where Published is read only, the agent can't change published documents. In the **Statuses** table of the settings page, you can hold the agent to a stricter rule in a status. To keep the agent out of a status completely, set **Claude may do** to **Read only**. The agent can set any of your organization's statuses. To stop it approving its own work, set **Claude may set it** to **Deny** or **Ask first** for Approved (or your organization's equivalent).
+- **Some actions ask you first.** By default, the MCP server asks you before the agent accepts or rejects another person's suggestion, archives another person's comment, rewrites a whole document, changes a document on another branch during a unit of work, publishes or starts a translation job. Changes outside your places and uploads from outside the images folder are refused. You can change each of these under **When Claude asks**. See [When Claude asks you](HOW-IT-WORKS.md#when-claude-asks-you).
 - **Locked documents are skipped.** If a person has a document open in Heretto's editor, the agent skips it and reports it.
 - **Every change is recorded.** Each change is a commit with the agent's reason. The agent gives a report at the end of each unit of work.
 
@@ -68,13 +69,15 @@ To see what a session can do, ask the agent: "Which Heretto tools do you have, a
 On the page:
 
 1. Under **Setup**, choose one of the five setups below, or **Custom**. A setup is a built-in profile: a file that holds all the settings of a setup.
-2. Under **Where Claude works**, add branches and folders, and give each a level and **Can create**. Some setups need a folder or a branch: the page says so.
-3. Under **How Claude works**, set the name recorded on changes and the other options.
+2. Under **Where Claude works**, add branches and folders, and give each a level and a **New content** choice (**Can create**, **Ask first** or **Can't create**). Some setups need a folder or a branch: the page says so.
+3. Under **Statuses**, check what Claude may do in each status and which statuses it may set. See [Stricter rules for the agent](HOW-IT-WORKS.md#stricter-rules-for-the-agent).
+4. Under **When Claude asks**, choose **Allow**, **Ask first** or **Deny** for each action, or keep the defaults.
+5. Under **How Claude works**, set the name recorded on changes and the other options.
 
-   <img src="images/settings-how.png" alt="The How Claude works section: name recorded on changes, suggestions only, Claude's own statuses, the statuses Claude may set, protected statuses, style guide, images folder and beta features" width="560">
-4. Check **What Claude can do**, and click **Save settings**. If you opened the page from a chat, Claude uses the new settings at once.
+   <img src="images/settings-how.png" alt="The How Claude works section: name recorded on changes, suggestions only, style guide, images folder and beta features" width="560">
+6. Check **What Claude can do**, and click **Save settings**. If you opened the page from a chat, Claude uses the new settings at once.
 
-<img src="images/settings-places.png" alt="Where Claude works: places with a level for other people's content and a Can create switch, and Everything else set to Read only" width="720">
+<img src="images/settings-places.png" alt="Where Claude works: places with a level for other people's content and a New content choice, and Everything else set to Read only" width="720">
 
 **Or use a settings file.** Each setup below also shows the lines for your settings file, `~/.heretto-ccms-mcp/.env`. The settings page writes the same file. To use a setup by name, set `HERETTO_PROFILE`, for example `HERETTO_PROFILE=reviewer`.
 
@@ -178,7 +181,7 @@ It works in [suggestions-only mode](HOW-IT-WORKS.md#suggestions-only-mode):
 - Create documents or folders, upload files, or change metadata.
 - Publish or start translation jobs.
 
-If you ask for one of these, the agent tells you that the setup does not allow it, and offers a suggestion or comment instead.
+If you ask for one of these, the agent tells you that the setup does not allow it, and offers a suggestion or comment instead. Without the profile, **Suggestions only** can also be **On, but Claude may ask you for a direct change**: then the MCP server asks you before each of these, instead of refusing it.
 
 ### What writers see in Heretto
 
@@ -259,7 +262,7 @@ People who want to try the agent's editing safely, or draft new content away fro
 
 - Change anything outside the folder.
 - Delete anything. (The MCP server has no delete tool. Delete test files in Heretto yourself.)
-- Set a status other than `draft` or `in_review`.
+- Set a status that you deny under **Claude may set it** in the settings page.
 
 ### What writers see in Heretto
 
@@ -277,7 +280,7 @@ First, create the folder in Heretto. Give the agent's account permission to edit
 **Settings page:**
 
 - **Setup:** Sandbox.
-- **Where Claude works:** click **Folder**, search for the folder by name, and add it. Leave its level at **Edit** with **Can create** on. The setup needs a folder: until you add one, the page does not save.
+- **Where Claude works:** click **Folder**, search for the folder by name, and add it. Leave its level at **Edit**, with **New content** at **Can create**. The setup needs a folder: until you add one, the page does not save.
 
 Then Claude can never change content outside the folder.
 
@@ -343,9 +346,9 @@ Teams that use working branches, and want the agent to do a ticket from start to
 
 ### What the agent can't do
 
-- Change anything on other branches, including production.
-- Do more in a status than Heretto's editing rule for that status allows.
-- Change documents with a status you chose under **Never change documents with status**, or set a status outside **Claude may set status to**, if you limit them.
+- Change anything on other branches, including production. During a unit of work, a change on another branch is refused, or, with the default **Ask first**, done only after you allow it.
+- Do more in a status than Heretto's editing rule for that status allows, or than you allow under **Claude may do** in the settings page.
+- Set a status that you deny under **Claude may set it**.
 
 ### What writers see in Heretto
 
@@ -364,7 +367,7 @@ First, create the working branch in Heretto.
 
 - **Setup:** Branch.
 - **Where Claude works:** click **Branch**, choose the working branch, for example `export-2026`, and add it. The setup needs a branch: until you add one, the page does not save.
-- To make edits to writers' existing topics tracked changes, set the branch's level to **Suggest** and keep **Can create** on (`export-2026:suggest+create`). The agent then creates new topics directly, and proposes changes to other people's topics. Its own new topics stay its own while they are drafts.
+- To make edits to writers' existing topics tracked changes, set the branch's level to **Suggest** and set **New content** to **Can create** (`export-2026:suggest+create`). The agent then creates new topics directly, and proposes changes to other people's topics. Its own new topics stay its own while they are drafts.
 
 **Settings file:**
 
@@ -397,7 +400,7 @@ needs = ["write_branches"]
 access = "write"
 ```
 
-**Statuses come from Heretto.** The built-in setups name no status: Heretto's own editing rule for each status applies. To protect a status completely (for example your Published or Approved), choose it in the settings page, which lists your organization's statuses. A status that Heretto doesn't have stops changes from starting, with the list of real ones.
+**Statuses come from Heretto.** The built-in setups name no status: Heretto's own editing rule for each status applies. To protect a status completely (for example your Published or Approved), set **Claude may do** to **Read only** for it in the **Statuses** table of the settings page, which lists your organization's statuses. A status that Heretto doesn't have stops changes from starting, with the list of real ones.
 
 When the agent starts the work, `begin_work` chooses the branch, because it is the only one that the agent can change.
 
@@ -423,8 +426,9 @@ Documentation managers and experienced teams with large, repeated maintenance wo
 ### What the agent can do
 
 - Change content anywhere that the account can, with guardrails:
-  - each status's editing rule in Heretto applies, and statuses you protect can't change;
-  - only the statuses you allow can be set (any of yours, unless you limit them);
+  - each status's editing rule in Heretto applies, and so do the stricter rules that you set in the **Statuses** table;
+  - only the statuses you allow can be set (any of yours, unless you limit them), and you can set a status to **Ask first**;
+  - by default, the MCP server asks you before each publish, translation job or whole rewrite of a document, and before the agent resolves other people's suggestions;
   - locked documents are skipped (or waited for, if you choose);
   - each unit of work changes one branch, and every change is recorded.
 - Use all the beta tools as well: whole-topic comments, translation jobs and publishing.
@@ -432,7 +436,7 @@ Documentation managers and experienced teams with large, repeated maintenance wo
 
 ### What the agent can't do
 
-- Do more in a status than Heretto's editing rule allows, or change documents with a status you protect.
+- Do more in a status than Heretto's editing rule allows, or than you allow under **Claude may do**.
 - Run publishing scenarios that you did not allow.
 - Start XTM translation jobs, delete anything, or break locks.
 
@@ -508,22 +512,24 @@ You can add these features to any setup that allows changes:
 
 | Switch | Setting | Settings page |
 |---|---|---|
-| A level for other people's content, per place | `HERETTO_WRITE_BRANCHES=agent-work,staging:suggest` (see [Places and levels](REFERENCE.md#places-and-levels)) | Where Claude works |
-| Which statuses count as the agent's own (default: Heretto's first status that allows edits) | `HERETTO_OWN_STATUSES=draft` | Claude's own documents stay its own while their status is |
-| Which statuses the agent may set (default: any of yours) | `HERETTO_ALLOWED_STATUSES=in_review` | Claude may set status to |
-| Suggestions-only mode | `HERETTO_SUGGEST_ONLY=true` | Suggestions only |
+| A level for other people's content, per place, and whether the agent may create content there | `HERETTO_WRITE_BRANCHES=agent-work,staging:suggest,review:ask?create` (see [Places and levels](REFERENCE.md#places-and-levels)) | Where Claude works: **Read only**, **Comment**, **Suggest**, **Edit, ask first** or **Edit**; **New content** |
+| Which statuses count as the agent's own (default: Heretto's first status that allows edits) | `HERETTO_OWN_STATUSES=draft` | Statuses: **Claude's own** |
+| Which statuses the agent may set (default: any of yours) | `HERETTO_ALLOWED_STATUSES=in_review`; to ask first, `HERETTO_ASK_STATUSES=approved` | Statuses: **Claude may set it** |
+| A stricter rule than Heretto's in a status | `HERETTO_STATUS_RULES=in_review:suggest,approved:ask` | Statuses: **Claude may do** |
+| Allow, ask first or deny some actions | `HERETTO_ASK=publish:deny,shared_content:ask` (see [the actions](REFERENCE.md#asking-the-person-approvals)) | When Claude asks |
+| Suggestions-only mode | `HERETTO_SUGGEST_ONLY=true`; to let the agent ask for a direct change, also `HERETTO_ASK=suggest_only_edits:ask` | Suggestions only: **On**, or **On, but Claude may ask you for a direct change** |
 | A house style guide | `HERETTO_STYLE_GUIDE=/path/to/style-guide.md` | Style guide |
 | Image and file uploads | `HERETTO_UPLOAD_DIRS=/path/to/assets` | Images folder |
 | Beta tools: whole-topic comments, translation jobs | `HERETTO_ENABLE_TOOLS=...` (see the [list](REFERENCE.md#beta-tools)) | Beta features |
 | Publishing | `HERETTO_PUBLISH_SCENARIOS=...`, and the publishing beta tools | Beta features: Publishing |
-| Protected statuses | `HERETTO_PROTECT_STATUS=approved,published` | Never change documents with status |
+| Protected statuses | `HERETTO_PROTECT_STATUS=approved,published` | Statuses: **Claude may do** = **Read only** |
 | Read limits | `HERETTO_READ_PATHS`, `HERETTO_READ_BRANCHES` | Everything else: No access |
 | Turning off a review tool | `HERETTO_DISABLE_TOOLS=resolve_suggestion` (for example) | Settings file only |
 | Waiting for locks | `HERETTO_WHEN_LOCKED=wait` | Settings file only |
 
 The style guide and impact analysis are also useful in the Researcher setup.
 
-**With a profile, you can add only what narrows it.** You can add suggestions-only mode, protected statuses, read limits, a style guide, an images folder and lock waiting. You cannot turn on a beta tool that the profile does not turn on: the MCP server starts in repair mode. For example, the `branch` profile cannot get publishing. Without a profile, or with your own profile, you can combine everything.
+**With a profile, you can add only what narrows it.** You can add suggestions-only mode, protected statuses, stricter status rules, statuses to ask about, stricter asks (for example **Deny** where the profile says **Ask first**), read limits, a style guide, an images folder and lock waiting. You cannot turn on a beta tool that the profile does not turn on: the MCP server starts in repair mode. For example, the `branch` profile cannot get publishing. Without a profile, or with your own profile, you can combine everything.
 
 Every setting is in [REFERENCE.md](REFERENCE.md#all-settings).
 

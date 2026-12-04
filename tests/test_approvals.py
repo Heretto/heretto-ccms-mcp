@@ -660,3 +660,54 @@ async def test_with_none_an_ask_is_refused_without_a_dialog(monkeypatch, server,
     assert asker.via == "none"
     settings.heretto_ask_with = "dialog"
     assert [a.via for a in server._asker().askers] == ["dialog"]
+
+
+# Found while documenting
+
+
+async def test_resolving_in_edit_document_asks_too(make_manager, fake, folder):
+    """edit_document's resolve_suggestion operation follows the same rule as
+    the resolve_suggestion tool."""
+    from .test_comments import JANE, THEIRS, suggested_by
+
+    manager = make_manager(actions={"resolve_suggestion": "ask"})
+    doc = fake.add_doc(folder, "a.dita", content=suggested_by(JANE))
+    await begin(manager)
+    asker = answering(manager, DENY)
+    with pytest.raises(PolicyDenied, match="denied"):
+        await manager.edit_document(
+            doc,
+            [{"op": "resolve_suggestion", "suggestion_id": THEIRS, "action": "accept"}],
+            reason="r",
+            targets=[{"handle": "e1"}],
+        )
+    assert fake.docs[doc].content == suggested_by(JANE)
+    assert JANE in asker.questions[0][0]
+
+
+def test_a_folder_that_asks_before_creating_keeps_asking_on_its_branch():
+    from heretto_ccms_mcp.policy import write_targets
+
+    [folder] = write_targets(["dev/docs/drafts:edit?create"], ["dev:edit+create"])
+    assert folder["create"] == "ask"
+
+
+async def test_the_branch_choice_is_recorded(manager, fake, folder, prod):
+    answering(manager, "production")
+    await begin(manager)
+    [entry] = (await manager.current_work())["approvals"]
+    assert entry["answer"] == "production" and "Which branch" in entry["question"]
+
+
+def test_the_picker_can_narrow_to_ask_first():
+    from heretto_ccms_mcp.access import parse_picks
+
+    picks = parse_picks(
+        {
+            "read_everywhere": True,
+            "locations": [{"path": "dev", "level": "ask", "create": "ask"}],
+        },
+        "acme",
+    )
+    [loc] = picks.locations
+    assert (loc.level, loc.create) == ("ask", "ask")

@@ -152,8 +152,8 @@ async function callTool(name, args) {
 // State
 let data = null;            // structuredContent from choose_access
 const chosen = new Map();   // path -> { level, create, maxLevel, mayCreate }
-const LEVELS = [["read", "Read only"], ["comment", "Comment"], ["suggest", "Suggest"], ["edit", "Edit"]];
-const RANK = { read: 0, view: 0, comment: 1, suggest: 2, edit: 3 };
+const LEVELS = [["read", "Read only"], ["comment", "Comment"], ["suggest", "Suggest"], ["ask", "Edit, ask first"], ["edit", "Edit"]];
+const RANK = { read: 0, view: 0, comment: 1, suggest: 2, ask: 3, edit: 4 };
 
 function el(tag, attrs, ...children) {
   const node = document.createElement(tag);
@@ -196,8 +196,8 @@ function renderChosen() {
     const canCreate = entry.canChange && entry.mayCreate && entry.level !== "read";
     const create = el("label", { class: "create", title: canCreate ? "" : "Your settings don't allow creating here" },
       el("input", { type: "checkbox", checked: Boolean(entry.create && canCreate), disabled: !canCreate,
-        onchange: (e) => { entry.create = e.target.checked; } }),
-      "Can create");
+        onchange: (e) => { entry.create = e.target.checked ? entry.mayCreate : false; } }),
+      entry.mayCreate === "ask" ? "Can create (asks first)" : "Can create");
     box.append(el("div", { class: "row" },
       el("span", { class: "path" }, path),
       select,
@@ -211,12 +211,13 @@ function renderChosen() {
 function entryFor(limits, level, create) {
   const canChange = Boolean(data.can_change && limits.can_change);
   const maxLevel = limits.max_level === "view" ? "read" : (limits.max_level || "edit");
-  const mayCreate = Boolean(limits.may_create);
+  // true, "ask" (the person approves each new document) or false
+  const mayCreate = limits.may_create === "ask" ? "ask" : Boolean(limits.may_create);
   if (level === undefined) {
     level = canChange ? maxLevel : "read";
-    create = canChange && mayCreate && level === "edit";
+    create = canChange && mayCreate && ["edit", "ask"].includes(level) ? mayCreate : false;
   }
-  return { level, create: Boolean(create), canChange, maxLevel, mayCreate };
+  return { level, create: create === "ask" ? "ask" : Boolean(create), canChange, maxLevel, mayCreate };
 }
 function add(path, limits) {
   if (!chosen.has(path)) chosen.set(path, entryFor(limits));

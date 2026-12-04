@@ -16,7 +16,7 @@ Read [SETUPS.md](SETUPS.md) first, to choose the setup that your team needs.
 
 ## The steps
 
-1. Prepare Heretto: accounts, permissions, and the statuses to protect.
+1. Prepare Heretto: accounts, permissions, and the statuses to protect or ask about.
 2. Write a profile for the team, and test it yourself.
 3. Build a Claude Desktop extension with the profile in it.
 4. Send the extension file to your authors.
@@ -56,7 +56,8 @@ Rules for a team profile:
 - **No credentials.** A profile cannot hold an account or a token. Each author enters their own. (It can hold `org` and `base_url`. Then authors do not enter them.)
 - **Folders and branches that differ between authors.** List them in `needs`, for example `needs = ["write_paths"]`. The form then asks each author for them.
 - **No paths on your computer.** A path in the profile (for example `style_guide`) must exist on each author's computer. If it does not, the MCP server starts in [repair mode](TROUBLESHOOTING.md#heretto-is-not-connected-repair-mode). Leave such settings out. Then each author chooses the file in the settings page.
-- **Test it before you build.** Use it yourself for a real task, and check that it refuses what it must refuse.
+- **Asks and status rules are ceilings.** The profile can set `ask` (allow, ask or deny for each action), `status_rules` and `ask_statuses` in `[settings]`, or `actions`, `status_rules` and `ask_statuses` in `[policy]`. Authors can only make them stricter: for example, change **Ask first** to **Deny**, never to **Allow**. Where the profile does not name an action, its default is the ceiling. So if your team must be able to allow an action without asking, for example `publish`, the profile must set it to `allow`. See [Asking the person](REFERENCE.md#asking-the-person-approvals).
+- **Test it before you build.** Use it yourself for a real task, and check that it refuses what it must refuse. Also check that it asks where it must ask.
 
 ## 3. Build the extension
 
@@ -120,7 +121,7 @@ Keep a list of the versions that you sent, with the profile of each, so that you
 **The profile is the limit.** Other settings can only narrow it:
 
 - An author can limit the agent further, for example to one folder, in the [access picker](HOW-IT-WORKS.md#the-access-picker) or in a settings file.
-- An author cannot widen it. For example, with a reviewer profile, nothing can turn off suggestions-only mode. A settings file cannot turn on a tool that the profile does not turn on.
+- An author cannot widen it. For example, with a reviewer profile, nothing can turn off suggestions-only mode. A settings file cannot turn on a tool that the profile does not turn on. An author cannot change an action from **Ask first** to **Allow**, or make a status rule wider than the profile's. In the settings page, these choices are greyed out, with the reason.
 - A setting that would widen the profile puts the MCP server in repair mode, with a message that names the setting. The full rules are in [How a profile combines with other settings](REFERENCE.md#how-a-profile-combines-with-other-settings).
 
 ![Nested boxes: the Heretto permissions of the agent's account contain the profile, which contains the settings (the settings page or file), which contain the access picker. Each layer can only narrow the one outside it, and Heretto's own rules apply inside every layer.](images/setup-limits.svg)
