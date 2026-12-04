@@ -124,8 +124,9 @@ ALLOWED = {
     "archive_comment": (True, True, True, False),
     "checkout": (True, True, True, False),
     "declare_scope": (True, True, True, False),
-    # Not governed by the editing rule: allowed_metadata and protection are.
-    "update_metadata": (True, True, True, True),
+    # A metadata change is an edit: a status can't be changed to get round
+    # the status's rule (security review 2026-12-04).
+    "update_metadata": (True, False, False, False),
 }
 MODES = {
     "draft": 0,
@@ -206,7 +207,7 @@ async def test_archiving_follows_the_editing_rule(manager, fake, doc_with, statu
         assert fake.docs[doc].content == ANCHORED
 
 
-@pytest.mark.parametrize("status", [None, "", "approved", "Draft", "x"])
+@pytest.mark.parametrize("status", [None, "", "Draft"])
 async def test_no_rule_without_a_configured_restrictive_status(
     manager, fake, doc_with, status
 ):
@@ -351,13 +352,30 @@ async def test_protect_status_still_applies(make_manager, fake, doc_with):
     assert fake.writes() == []
 
 
-async def test_metadata_on_a_viewing_only_document_is_not_governed(
-    manager, fake, doc_with
+@pytest.mark.parametrize("status", ["approved", "x", "legacy-final"])
+async def test_a_status_heretto_doesnt_have_allows_only_suggestions(
+    manager, fake, doc_with, status
 ):
+    """Security review 2026-12-04: an unknown status (removed from the
+    workflow, migrated content) was taken as no rule. Only Heretto's own
+    draft is; any other allows suggestions and comments, not direct edits."""
+    doc = doc_with(status)
+    await begin(manager)
+    with pytest.raises(PolicyDenied, match="only suggestions"):
+        await run("edit_untracked", manager, fake, doc)
+    result = await run("edit_tracked", manager, fake, doc)
+    assert result["status"] == "committed"
+
+
+async def test_a_status_cant_be_changed_to_get_round_its_rule(manager, fake, doc_with):
+    """Security review 2026-12-04: setting Published back to Draft, editing,
+    and setting it to Published again got round Published's rule."""
     doc = doc_with("obsoleted")
     await begin(manager)
-    await manager.update_metadata(doc, {"status": "draft"}, reason="Revive")
-    assert fake.docs[doc].meta["status"] == "draft"
+    with pytest.raises(PolicyDenied, match="Obsolete"):
+        await manager.update_metadata(doc, {"status": "draft"}, reason="Revive")
+    assert fake.docs[doc].meta["status"] == "obsoleted"
+    assert fake.writes() == []
 
 
 # When the configuration can't be read

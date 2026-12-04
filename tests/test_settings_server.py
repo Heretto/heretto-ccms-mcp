@@ -295,6 +295,8 @@ def _busy(monkeypatch, apps, rules=None):
             allowed_metadata={},
             protected={},
         ),
+        own_statuses=frozenset({"draft"}),
+        own_statuses_default=frozenset({"draft"}),
     )
     monkeypatch.setattr(apps, "manager", busy)
     from heretto_ccms_mcp.policy import Access, Policy

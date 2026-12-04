@@ -72,9 +72,13 @@ class OrgConfig:
 
     def status(self, value: Optional[str]) -> Optional[Status]:
         """The configured status matching ``value``, ignoring case and
-        surrounding space, as Heretto's editor compares them."""
+        surrounding space, as Heretto's editor compares them: by name, or else
+        by label (a value stored or chosen as a label is the same status)."""
         wanted = (value or "").strip().casefold()
-        return next((s for s in self.statuses if s.name.casefold() == wanted), None)
+        return next(
+            (s for s in self.statuses if s.name.casefold() == wanted),
+            next((s for s in self.statuses if s.label.casefold() == wanted), None),
+        )
 
     def template(self, wanted: str) -> Template:
         """A listed template by ID, or by label ignoring case."""

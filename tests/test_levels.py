@@ -107,7 +107,9 @@ async def test_own_document_handed_on_gets_the_level(ccms, manager, fake, folder
     await at_level(ccms, "suggest")
     doc = fake.add_doc(folder, "mine.dita", TOPIC, owner=ME, status="in_progress")
     await begin(manager)
-    with pytest.raises(PolicyDenied, match="no longer in one of Claude's own") as refused:
+    with pytest.raises(
+        PolicyDenied, match="no longer in one of Claude's own"
+    ) as refused:
         await attempt("edit_untracked", manager, fake, doc, folder)
     assert "track_changes" in str(refused.value)
     assert await outcome("edit_tracked", manager, fake, doc, folder) == "allowed"
@@ -167,10 +169,12 @@ async def test_status_rules_still_apply_to_own_documents(ccms, manager, fake, fo
     manager.settings = build_workflow_settings(
         config_from_env(access="write", own_statuses="draft,in_review")
     )
-    doc = fake.add_doc(folder, "mine.dita", TOPIC, owner=ME, status="in_review")
-    await begin(manager)
-    with pytest.raises(PolicyDenied, match="In Review"):
-        await attempt("edit_untracked", manager, fake, doc, folder)
+    # In Review allows only suggestions, so it can't be one of Claude's own
+    # statuses (security review 2026-12-04): changes don't start.
+    with pytest.raises(
+        PolicyDenied, match="in_review, which Heretto doesn't allow edits in"
+    ):
+        await begin(manager)
 
 
 # An organization without a "draft" status (a beta tester's: In Progress, In
@@ -196,7 +200,9 @@ async def test_new_documents_get_the_first_own_status_heretto_has(
     ccms, manager, fake, folder
 ):
     without_draft(fake)
-    await at_level(ccms, "suggest+create", own_statuses="needs_reevaluation,in_progress")
+    await at_level(
+        ccms, "suggest+create", own_statuses="needs_reevaluation,in_progress"
+    )
     own_in(manager, "needs_reevaluation,in_progress")
     await begin(manager)
     created = await manager.create_document(folder, "n.dita", DITA, reason="r")
@@ -209,18 +215,14 @@ async def test_new_documents_get_the_first_own_status_heretto_has(
     assert fake.docs[given["document_id"]].meta["status"] == "in_review"
 
 
-async def test_new_documents_get_claudes_first_own_status(
-    ccms, manager, fake, folder
-):
+async def test_new_documents_get_claudes_first_own_status(ccms, manager, fake, folder):
     await at_level(ccms, "edit+create")
     await begin(manager)
     created = await manager.create_document(folder, "n.dita", DITA, reason="r")
     assert fake.docs[created["document_id"]].meta["status"] == "draft"
 
 
-async def test_a_status_heretto_doesnt_have_counts_as_none(
-    ccms, manager, fake, folder
-):
+async def test_a_status_heretto_doesnt_have_counts_as_none(ccms, manager, fake, folder):
     """Documents that got Heretto's built-in draft stay the agent's own."""
     without_draft(fake)
     await at_level(ccms, "suggest", own_statuses="in_progress")
@@ -247,3 +249,33 @@ async def test_own_statuses_default_to_herettos_first_editable_status(
     assert fake.docs[created["document_id"]].meta["status"] == "in_progress"
     mine = fake.add_doc(folder, "mine.dita", TOPIC, owner=ME, status="in_progress")
     assert await outcome("edit_untracked", manager, fake, mine, folder) == "allowed"
+
+
+async def test_an_unknown_status_on_claudes_document_counts_as_handed_on(
+    ccms, manager, fake, folder
+):
+    """Security review 2026-12-04: only Heretto's own draft counts as no
+    status; any other status Heretto doesn't have is handed on."""
+    await at_level(ccms, "view")
+    doc = fake.add_doc(folder, "mine.dita", TOPIC, owner=ME, status="legacy-final")
+    await begin(manager)
+    assert await outcome("edit_tracked", manager, fake, doc, folder) == "refused"
+
+
+def test_settings_saved_mid_work_never_add_own_statuses():
+    """Security review 2026-12-04: nothing in common between the running and
+    the saved own statuses is none, not Heretto's default."""
+    from heretto_ccms_mcp.workflow import (
+        NO_OWN_STATUSES,
+        build_workflow_settings,
+        stricter,
+    )
+
+    def rules(own):
+        return build_workflow_settings(
+            config_from_env(access="write", own_statuses=own)
+        )
+
+    both = stricter(rules("in_review"), rules("archived"))
+    assert both.own_statuses == NO_OWN_STATUSES
+    assert stricter(rules("draft,wip"), rules("wip")).own_statuses == {"wip"}

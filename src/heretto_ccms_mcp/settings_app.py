@@ -907,14 +907,24 @@ def _backup(path: Path) -> Path:
 
 
 def _drop_older_backups(path: Path, keep: Path) -> None:
-    """Remove this page's earlier backups of ``path`` (its own names only,
-    regular files only), so one backup stays: each can hold another app's
-    secrets, and copies would pile up."""
-    ours = re.compile(re.escape(path.name) + r"\.\d{8}-\d{6}-\d{6}\.bak")
-    for old in path.parent.iterdir():
-        if old != keep and ours.fullmatch(old.name) and not old.is_symlink():
-            if old.is_file():
-                old.unlink(missing_ok=True)
+    """Remove this page's backups of ``path`` between the first and ``keep``
+    (its own names only, regular files only): each can hold another app's
+    secrets, so copies don't pile up. The first stays, as the app's file
+    before Heretto CCMS was ever added, and so does the newest. A file that
+    can't be removed is left: the connection itself succeeded."""
+    ours = re.compile(re.escape(path.name) + r"\.[0-9]{8}-[0-9]{6}-[0-9]{6}\.bak")
+    try:
+        backups = sorted(
+            f
+            for f in path.parent.iterdir()
+            if ours.fullmatch(f.name) and not f.is_symlink() and f.is_file()
+        )
+        for old in backups[1:]:
+            if old != keep:
+                with contextlib.suppress(OSError):
+                    old.unlink()
+    except OSError:
+        pass
 
 
 def _write_keeping_mode(path: Path, text: str) -> None:

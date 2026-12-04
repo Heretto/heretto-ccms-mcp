@@ -66,7 +66,7 @@ from .editing import (
 from .files import BINARY_TYPES, is_text, normalize, stored_type
 from .impact import MAX_DOCUMENTS, analyze_impact
 from .locks import Lock, LockKind, classify
-from .orgconfig import ACTION_NEEDS, EDITING_MODES, fill_template
+from .orgconfig import ACTION_NEEDS, EDITING_MODES, Status, fill_template
 from .policy import (
     LEVEL_MODES,
     PolicyConfig,
@@ -120,6 +120,17 @@ def _serialized(method):
             return await method(self, *args, **kwargs)
 
     return wrapper
+
+
+def _heretto_default(value: Optional[str]) -> bool:
+    """Whether ``value`` is the status Heretto gives every new document
+    (draft), whether or not the organization configures it."""
+    return (value or "").strip().casefold() == "draft"
+
+
+# An own-statuses set that matches nothing (unlike the empty set, which means
+# "Heretto's first status that allows edits"): see stricter().
+NO_OWN_STATUSES: frozenset[str] = frozenset({"\x00none"})
 
 
 # Metadata values agents may set, beyond what Heretto checks: none limited by
@@ -208,7 +219,9 @@ def stricter(a: WorkflowSettings, b: WorkflowSettings) -> WorkflowSettings:
         allowed_metadata=allowed,
         protected=protected,
         suggest_only=a.suggest_only or b.suggest_only,
-        own_statuses=a.own_statuses & b.own_statuses,
+        # Both are effective sets here (see server._narrow_now); nothing in
+        # common is "none", never the empty set (Heretto's default).
+        own_statuses=(a.own_statuses & b.own_statuses) or NO_OWN_STATUSES,
     )
 
 
@@ -628,7 +641,7 @@ class WorkManager:
             )
 
         named = {
-            "Claude's own statuses": self.settings.own_statuses,
+            "Claude's own statuses": self.settings.own_statuses - NO_OWN_STATUSES,
             "Statuses Claude may set": self._allowed_statuses() or set(),
             "Statuses never changed": {
                 v
@@ -637,6 +650,17 @@ class WorkManager:
                 for v in values
             },
         }
+        not_editable = sorted(
+            v
+            for v in self.settings.own_statuses - NO_OWN_STATUSES
+            if (config.status(v) is not None and config.status(v).editing != "full")
+        )
+        if not_editable:
+            problems.append(
+                f"Claude's own statuses include {', '.join(not_editable)}, which "
+                "Heretto doesn't allow edits in: Claude's own documents are its "
+                "drafts, so choose statuses that allow edits"
+            )
         for what, values in named.items():
             missing = unknown(values)
             if missing:
@@ -677,6 +701,11 @@ class WorkManager:
                 if c.creatable
             ]
         return result
+
+    @property
+    def own_statuses_default(self) -> frozenset[str]:
+        """Heretto's first status that allows edits (as of begin_work)."""
+        return self._own_default
 
     @property
     def own_statuses(self) -> frozenset[str]:
@@ -2996,8 +3025,12 @@ class WorkManager:
                     f"{path or document_id} is protected ({field}={value!r}); "
                     "it can't be changed"
                 )
-        if action is not None:
-            await self._editing_rule(path or document_id, metadata, action)
+        # A metadata change (a status change too) is an edit: it obeys the
+        # current status's rule, so a status can't be changed to get round it.
+        if action or place_action:
+            await self._editing_rule(
+                path or document_id, metadata, action or place_action
+            )
         owner = (info.get("owner") or {}).get("_text")
         if action or place_action:
             await self._place_rule(path, owner, metadata, action or place_action)
@@ -3105,7 +3138,10 @@ class WorkManager:
             return False
         status = config.status(value)
         if status is None:
-            return bool(config.statuses)
+            # Heretto's built-in draft, where the organization has no such
+            # status, is what Heretto gives new documents: as good as none.
+            # Any other unknown status counts as handed on.
+            return bool(config.statuses) and _heretto_default(value)
         return status.name.casefold() in own or status.label.casefold() in own
 
     async def _place_rule(
@@ -3152,7 +3188,10 @@ class WorkManager:
     async def _editing_rule(self, where: str, metadata: dict, action: str) -> None:
         """Refuse ``action`` if the document's status allows less in Heretto's
         editor (its "editing.max-editing-mode"). A document without a status,
-        or with one Heretto doesn't configure, has no such rule."""
+        or with Heretto's built-in draft where the organization has no such
+        status, has no such rule. Any other status Heretto doesn't configure
+        (removed from the workflow, migrated content) allows only suggestions
+        and comments: an unknown rule is never taken as no rule."""
         value = next(
             (v for k, v in metadata.items() if (k or "").casefold() == "status"), None
         )
@@ -3160,7 +3199,11 @@ class WorkManager:
             return
         config = await self.client.org_config()
         status = config.status(value)
-        if status is None or status.allows(action):
+        if status is None:
+            if _heretto_default(value):
+                return
+            status = Status(value.strip(), value.strip(), "suggesting")
+        if status.allows(action):
             return
         shown = f"status {status.label!r} ({status.name})"
         if status.editing == "suggesting":

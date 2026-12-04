@@ -645,12 +645,13 @@ def test_connect_desktop_keeps_mode_follows_symlinks_and_never_reuses_a_backup(
     assert link.is_symlink()
     assert stat.S_IMODE(real.stat().st_mode) == 0o600
     assert "heretto-ccms" in json.loads(real.read_text())["mcpServers"]
-    assert first["backup"] != second["backup"]
-    assert stat.S_IMODE(os.stat(second["backup"]).st_mode) == 0o600
-    # One backup stays: copies of a file that can hold other apps' secrets
-    # don't pile up. Other files are never touched.
-    assert not Path(first["backup"]).exists()
-    assert Path(second["backup"]).exists()
+    third = settings_app.connect_desktop(tmp_path / ".env", link)
+    assert len({first["backup"], second["backup"], third["backup"]}) == 3
+    assert stat.S_IMODE(os.stat(third["backup"]).st_mode) == 0o600
+    # The first backup (the file before Heretto CCMS was added) and the newest
+    # stay; those between go: they can hold other apps' secrets.
+    assert Path(first["backup"]).exists() and Path(third["backup"]).exists()
+    assert not Path(second["backup"]).exists()
 
 
 def test_only_this_pages_own_backups_are_removed(tmp_path):
@@ -660,14 +661,18 @@ def test_only_this_pages_own_backups_are_removed(tmp_path):
         tmp_path / "claude_desktop_config.json.bak",
         tmp_path / "claude_desktop_config.json.20260101-000000-000000.bak.keep",
         tmp_path / "other.json.20260101-000000-000000.bak",
+        # Not ASCII digits: not a name this page gives.
+        tmp_path
+        / "claude_desktop_config.json.\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660-\u0660\u0660\u0660\u0660\u0660\u0660-\u0660\u0660\u0660\u0660\u0660\u0660.bak",
     ]
     for f in theirs:
         f.write_text("x")
     settings_app.connect_desktop(tmp_path / ".env", config)
     settings_app.connect_desktop(tmp_path / ".env", config)
     assert all(f.exists() for f in theirs)
+    settings_app.connect_desktop(tmp_path / ".env", config)
     ours = list(tmp_path.glob("claude_desktop_config.json.2*.bak"))
-    assert len(ours) == 1
+    assert len(ours) == 2  # the first and the newest
 
 
 def test_this_installs_command_comes_before_path(tmp_path, monkeypatch):

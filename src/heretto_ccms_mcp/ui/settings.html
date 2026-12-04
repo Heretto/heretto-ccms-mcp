@@ -936,7 +936,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
     body.append(el("table", { class: "org-table" },
       el("thead", {}, el("tr", {}, el("th", { text: "Status" }), el("th", { text: "In Heretto's editor" }), el("th", { text: "On this page" }))),
       el("tbody", {}, ...rows)));
-    const byType = {};
+    const byType = Object.create(null);  // type names come from Heretto
     for (const t of organization.templates || []) (byType[t.content_type || ""] ||= []).push(t.label);
     const types = organization.content_types || [];
     if (types.length) {

@@ -13,6 +13,7 @@ import shutil
 import sys
 import tempfile
 import zipfile
+from dataclasses import replace
 from datetime import datetime, timezone
 from importlib import resources
 from pathlib import Path
@@ -2726,7 +2727,12 @@ async def _narrow_now() -> str:
         )
     ceiling = intersect(ceiling, top)
     client.policy = narrow(ceiling, access_picks) if access_picks else ceiling
-    manager.settings = stricter(manager.settings, rules)
+    # Claude's own statuses compared as they take effect: an empty set means
+    # Heretto's first status that allows edits, the same for both.
+    manager.settings = stricter(
+        replace(manager.settings, own_statuses=manager.own_statuses),
+        replace(rules, own_statuses=rules.own_statuses or manager.own_statuses_default),
+    )
     saved_meanwhile = loaded
     logger.info("Settings saved during work: what they take away applies now")
     await _tools_changed()

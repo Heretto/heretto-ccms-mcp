@@ -74,7 +74,8 @@ async def test_lock_from_another_session_of_this_account_is_respected(
 async def test_invalid_metadata_value_is_rejected(work_manager, sandbox):
     doc = await sandbox.create_topic("m.dita", "M")
     await begin(work_manager)
-    with pytest.raises(ValueError, match="allowed values"):
+    # Not one of the organization's statuses: refused, listing them.
+    with pytest.raises(ValueError, match="Heretto has no such status"):
         await work_manager.update_metadata(
             doc, {"status": "review"}, reason="bad value"
         )

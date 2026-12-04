@@ -137,8 +137,9 @@ and recorded.
   may set any of the organization's statuses unless you limit them
   (`HERETTO_ALLOWED_STATUSES`, "Claude may set status to"). The built-in
   setups no longer protect `published`: Heretto's own per-status rules apply,
-  and you choose what to protect. A document with a status Heretto doesn't
-  have counts as having none.
+  and you choose what to protect. A status change is an edit, so it obeys
+  the document's current status's rule. A status Heretto doesn't configure
+  (other than its built-in `draft`) allows only suggestions and comments.
 - **The settings page speaks its own language** (from a beta tester).
   Problems name the page's setups and fields, not profiles and `HERETTO_*`
   settings, and say what to do. When a setup is chosen, "Where Claude works"
