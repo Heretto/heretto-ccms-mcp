@@ -15,7 +15,7 @@ All tools, and which are on by default, are in [Tools](#tools).
 | You are | Read |
 |---|---|
 | A writer who wants to try it in Claude Desktop | [Install in Claude Desktop](#install-in-claude-desktop), then [TESTING.md](docs/TESTING.md) |
-| A Claude Code user | [Install in Claude Code](#install-in-claude-code), then the [DITA plugin](#dita-plugin-for-claude-code) |
+| A Claude Code user | [Install in Claude Code](#install-in-claude-code-and-other-apps), then the [DITA plugin](#dita-plugin-for-claude-code) |
 | An administrator who rolls it out to a team | [SETUPS.md](docs/SETUPS.md), then [DEPLOYING.md](docs/DEPLOYING.md) |
 | Evaluating governance and security | [Governance](docs/GOVERNANCE.md), then [SECURITY.md](docs/SECURITY.md) |
 
@@ -42,7 +42,7 @@ It starts read-only, and you choose how much it may do. See [Governance](docs/GO
 - **Your own Heretto username.** Every change that the agent makes records you as the person accountable for it.
 - **Your organization name:** the first part of your Heretto address, `acme` in `acme.heretto.com`.
 - **The new Heretto platform** (2026 or later). The MCP server checks the version, and tells you if yours is older.
-- **Claude Desktop** (macOS or Windows) or **Claude Code** (macOS, Windows or Linux). Other MCP clients also work.
+- **Claude Desktop** (macOS or Windows), **Claude Code** (macOS, Windows or Linux), or another app that runs local MCP servers: Codex, Cursor, VS Code with GitHub Copilot, Gemini CLI or Windsurf. ChatGPT and Claude on the web can't use it yet (see [Other apps](docs/REFERENCE.md#other-apps)).
 
 ### Getting your API token
 
@@ -61,7 +61,7 @@ You do not need Python or a terminal.
 
 To change the connection later, open **Settings**, then **Extensions**, then **Heretto CCMS**.
 
-### Install in Claude Code
+### Install in Claude Code and other apps
 
 You need Python 3.11 or later: check with `python3 --version` (on Windows, `py --list`). If it is older or missing, install it from [python.org](https://www.python.org/downloads/), or see [Installing without Python 3.11](docs/REFERENCE.md#installing-by-hand).
 
@@ -93,9 +93,9 @@ You need Python 3.11 or later: check with `python3 --version` (on Windows, `py -
    | `~/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp configure` | `~\heretto-ccms-mcp\.venv\Scripts\heretto-ccms-mcp.exe configure` |
 
    It opens in your browser. Under **Connection**, enter the organization, the agent's account, its API token and your Heretto username, and click **Test connection**. The token goes in your system keychain. Click **Save settings**.
-3. **Under Connect apps**, click **Connect** next to Claude Code. Then start Claude Code and run `/mcp`: `heretto-ccms` must show as connected.
+3. **Under Connect apps**, click **Connect** next to your app: Claude Code, Codex, Cursor, VS Code, Gemini CLI or Windsurf. Then start it: in Claude Code, Codex and Gemini CLI, `/mcp` shows `heretto-ccms` as connected. Each app's own steps are in [Other apps](docs/REFERENCE.md#other-apps).
 
-To set up by hand instead, for example on Linux without a desktop, see [Installing by hand](docs/REFERENCE.md#installing-by-hand). For other MCP clients, see the same section.
+To set up by hand instead, for example on Linux without a desktop, see [Installing by hand](docs/REFERENCE.md#installing-by-hand).
 
 ### Check that it works
 

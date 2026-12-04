@@ -740,16 +740,15 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
     for (const a of state.clients) {
       const status = a.connected ? el("span", { class: "pill ok" }, el("span", { class: "dot" }), a.via_extension ? "Connected through the extension" : "Connected")
         : el("span", { class: "pill" }, el("span", { class: "dot" }), "Not connected");
-      const detail = a.id === "claude-desktop"
-        ? (a.via_extension ? "The Heretto CCMS extension starts the server."
-          : a.can_connect ? `Adds the server to ${a.file}, after a backup.`
-          : `Claude Desktop isn't installed on this computer. To connect it by hand, add this to ${a.file}:`)
+      const detail = a.via_extension ? "The Heretto CCMS extension starts the server."
+        : a.file ? (a.can_connect ? `Adds the server to ${a.file}, after a backup.`
+          : `${a.name} isn't installed on this computer. To connect it by hand, add this to ${a.file}:`)
         : (a.can_connect ? `Runs: ${a.command.join(" ")}` : `${a.name} isn't installed on this computer.`);
       const action = (a.connected && a.via_extension) ? null : el("button", { type: "button", disabled: !a.can_connect || undefined, text: a.connected ? "Connect again" : "Connect",
         onclick: () => connectApp(a) });
       const row = el("div", { class: "app" }, el("div", {}, el("div", { class: "name", text: a.name }), el("div", { class: "detail", text: detail })),
         el("div", { class: "side" }, action ? [status, action] : status));
-      if (a.id === "claude-desktop" && !a.via_extension && !a.can_connect) {
+      if (a.file && !a.via_extension && !a.can_connect) {
         row.append(el("pre", { class: "snippet", text: a.snippet }));
       }
       box.append(row);
@@ -757,7 +756,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
   }
 
   async function connectApp(a) {
-    const what = a.id === "claude-desktop" ? `This adds the Heretto CCMS server to ${a.file}. A backup of the file is made first, and other servers stay as they are.`
+    const what = a.file ? `This adds the Heretto CCMS server to ${a.file}. A backup of the file is made first, and other servers stay as they are.`
       : `This runs:\n${a.command.join(" ")}`;
     if (!(await confirmDialog(`Connect ${a.name}?`, what, "Connect"))) return;
     try {

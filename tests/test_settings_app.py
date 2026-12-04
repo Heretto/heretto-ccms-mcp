@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+from pathlib import Path
 
 import httpx
 import pytest
@@ -406,7 +407,7 @@ def test_connect_desktop_merges_and_backs_up(tmp_path, monkeypatch):
 def test_connect_desktop_leaves_broken_json_alone(tmp_path):
     config = tmp_path / "claude_desktop_config.json"
     config.write_text("{not json")
-    with pytest.raises(ValueError, match="isn't valid JSON"):
+    with pytest.raises(ValueError, match="isn't plain JSON"):
         settings_app.connect_desktop(tmp_path / ".env", config)
     assert config.read_text() == "{not json"
 
@@ -632,7 +633,28 @@ def test_connect_desktop_keeps_mode_follows_symlinks_and_never_reuses_a_backup(
     assert stat.S_IMODE(real.stat().st_mode) == 0o600
     assert "heretto-ccms" in json.loads(real.read_text())["mcpServers"]
     assert first["backup"] != second["backup"]
-    assert stat.S_IMODE(os.stat(first["backup"]).st_mode) == 0o600
+    assert stat.S_IMODE(os.stat(second["backup"]).st_mode) == 0o600
+    # One backup stays: copies of a file that can hold other apps' secrets
+    # don't pile up. Other files are never touched.
+    assert not Path(first["backup"]).exists()
+    assert Path(second["backup"]).exists()
+
+
+def test_only_this_pages_own_backups_are_removed(tmp_path):
+    config = tmp_path / "claude_desktop_config.json"
+    config.write_text("{}")
+    theirs = [
+        tmp_path / "claude_desktop_config.json.bak",
+        tmp_path / "claude_desktop_config.json.20260101-000000-000000.bak.keep",
+        tmp_path / "other.json.20260101-000000-000000.bak",
+    ]
+    for f in theirs:
+        f.write_text("x")
+    settings_app.connect_desktop(tmp_path / ".env", config)
+    settings_app.connect_desktop(tmp_path / ".env", config)
+    assert all(f.exists() for f in theirs)
+    ours = list(tmp_path.glob("claude_desktop_config.json.2*.bak"))
+    assert len(ours) == 1
 
 
 def test_this_installs_command_comes_before_path(tmp_path, monkeypatch):
@@ -742,3 +764,70 @@ def test_configure_refuses_unknown_arguments(monkeypatch):
     monkeypatch.setattr(settings_app, "start", start)
     with pytest.raises(SystemExit):
         settings_app.main(["--bogus"], out=lambda *_: None)
+
+
+# Other apps that read a JSON file of MCP servers
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    """A home folder with the apps' settings folders, as after each has run."""
+    monkeypatch.setattr(settings_app.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(settings_app.sys, "platform", "darwin")
+    for folder in (
+        ".cursor",
+        ".codeium/windsurf",
+        ".gemini",
+        "Library/Application Support/Code/User",
+    ):
+        (tmp_path / folder).mkdir(parents=True)
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    "app, file, key",
+    [
+        ("cursor", ".cursor/mcp.json", "mcpServers"),
+        ("windsurf", ".codeium/windsurf/mcp_config.json", "mcpServers"),
+        ("gemini", ".gemini/settings.json", "mcpServers"),
+        ("vscode", "Library/Application Support/Code/User/mcp.json", "servers"),
+    ],
+)
+def test_other_apps_are_connected_keeping_their_settings(home, app, file, key):
+    path = home / file
+    path.write_text(json.dumps({"theme": "dark", key: {"other": {"command": "x"}}}))
+    env_file = home / ".heretto-ccms-mcp/.env"
+    before = {c["id"]: c for c in settings_app.detect_clients(env_file)}[app]
+    assert before["can_connect"] and not before["connected"]
+    result = settings_app.connect_app(app, env_file)
+    data = json.loads(path.read_text())
+    assert data["theme"] == "dark" and data[key]["other"] == {"command": "x"}
+    entry = data[key]["heretto-ccms"]
+    assert entry["env"] == {"HERETTO_ENV_FILE": str(env_file)}
+    # VS Code's own format names the transport.
+    assert entry.get("type") == ("stdio" if app == "vscode" else None)
+    assert result["backup"] and Path(result["backup"]).exists()
+    after = {c["id"]: c for c in settings_app.detect_clients(env_file)}[app]
+    assert after["connected"]
+
+
+def test_an_app_file_with_comments_is_left_alone(home):
+    path = home / "Library/Application Support/Code/User/mcp.json"
+    text = '{\n  // my servers\n  "servers": {}\n}\n'
+    path.write_text(text)
+    with pytest.raises(ValueError, match="isn't plain JSON"):
+        settings_app.connect_app("vscode", home / ".env")
+    assert path.read_text() == text
+
+
+def test_an_app_that_isnt_installed_gets_a_snippet(home):
+    import shutil
+
+    shutil.rmtree(home / ".cursor")
+    cursor = {c["id"]: c for c in settings_app.detect_clients(home / ".env")}["cursor"]
+    assert not cursor["can_connect"]
+    assert json.loads(cursor["snippet"])["mcpServers"]["heretto-ccms"]["env"] == {
+        "HERETTO_ENV_FILE": str(home / ".env")
+    }
+    with pytest.raises(ValueError, match="isn't installed"):
+        settings_app.connect_app("cursor", home / ".env")

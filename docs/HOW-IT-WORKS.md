@@ -435,7 +435,7 @@ To open it:
 
   <img src="images/claude-desktop-settings-panel.png" alt="The Heretto settings panel in a Claude Desktop chat, with an Open settings button" width="560">
 
-- **Claude Code and other clients:** these clients cannot show the panel. Ask Claude to "open Heretto settings", and it gives you the command to run in a terminal. Or run it yourself: `heretto-ccms-mcp configure`, with the full path of the MCP server that you installed (see [Install in Claude Code](../README.md#install-in-claude-code)).
+- **Claude Code and other clients:** these clients cannot show the panel. Ask Claude to "open Heretto settings", and it gives you the command to run in a terminal. Or run it yourself: `heretto-ccms-mcp configure`, with the full path of the MCP server that you installed (see [Install in Claude Code](../README.md#install-in-claude-code-and-other-apps)).
 
 <img src="images/settings-page.png" alt="The settings page: Connection with the agent's account and your Heretto username, Setup with the five ready-made setups, and the What Claude can do summary" width="720">
 
@@ -444,9 +444,9 @@ To open it:
 - Opened from Claude Desktop: `~/.heretto-ccms-mcp/.env`.
 - `configure` in a terminal: the file that `HERETTO_ENV_FILE` names, or else `~/.heretto-ccms-mcp/.env`. If your client starts the MCP server with a different `HERETTO_ENV_FILE` (in Claude Code, `claude mcp get heretto-ccms` shows it), name that file: `heretto-ccms-mcp configure --env-file /path/to/file`. The command that Claude gives you already includes it. `configure` prints the file that it edits.
 
-The page can also connect Claude Code, Claude Desktop or Codex to the MCP server for you, after you confirm. Then they all read the same settings file.
+The page can also connect Claude Code, Claude Desktop, Codex, Cursor, VS Code, Gemini CLI and Windsurf to the MCP server for you, after you confirm. It backs up the app's file first and keeps its other servers. Then they all read the same settings file. See [Other apps](REFERENCE.md#other-apps).
 
-<img src="images/settings-apps.png" alt="The Connect apps section: Claude Desktop, Claude Code and Codex, each with its status and a Connect button" width="560">
+<img src="images/settings-apps.png" alt="The Connect apps section: Claude Desktop, Claude Code, Codex, Cursor, VS Code, Windsurf and Gemini CLI, each with its status and a Connect button" width="560">
 
 **It is private to you.** The page runs only on your computer (127.0.0.1), with a one-time key in its address, and closes after 15 minutes without use. The model never sees its address. It never shows your API token: a new token goes to the system keychain. A [profile](SETUPS.md#your-own-setup-profiles) from your administrator is still the limit: the page can only narrow it. See [SECURITY.md](SECURITY.md).
 

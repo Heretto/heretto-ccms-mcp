@@ -31,6 +31,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -600,6 +601,62 @@ def desktop_config_path() -> Path:
     return Path.home() / ".config/Claude/claude_desktop_config.json"
 
 
+def _app_support(*parts: str) -> Path:
+    """A folder in the platform's per-user application data."""
+    if sys.platform == "darwin":
+        return Path.home().joinpath("Library/Application Support", *parts)
+    if os.name == "nt":
+        return Path(os.environ.get("APPDATA", "")).joinpath(*parts)
+    return Path.home().joinpath(".config", *parts)
+
+
+# Apps whose MCP servers are listed in a JSON file the page can edit (after a
+# backup): where the file is, the key that holds the servers, how an entry
+# looks, and what to do afterwards.
+JSON_APPS = (
+    {
+        "id": "cursor",
+        "name": "Cursor",
+        "path": lambda: Path.home() / ".cursor/mcp.json",
+        "key": "mcpServers",
+        "stdio_type": False,
+        "after": "Restart Cursor, then check that heretto-ccms is on in Cursor "
+        "Settings, MCP.",
+    },
+    {
+        "id": "vscode",
+        "name": "VS Code",
+        "path": lambda: _app_support("Code", "User") / "mcp.json",
+        "key": "servers",
+        "stdio_type": True,
+        "after": "In VS Code, open the Extensions view's MCP servers list, or run "
+        "MCP: List Servers, and start heretto-ccms. Use it in Copilot Chat's agent "
+        "mode.",
+    },
+    {
+        "id": "windsurf",
+        "name": "Windsurf",
+        "path": lambda: Path.home() / ".codeium/windsurf/mcp_config.json",
+        "key": "mcpServers",
+        "stdio_type": False,
+        "after": "In Windsurf, press refresh in Cascade's MCP servers panel.",
+    },
+    {
+        "id": "gemini",
+        "name": "Gemini CLI",
+        "path": lambda: Path.home() / ".gemini/settings.json",
+        "key": "mcpServers",
+        "stdio_type": False,
+        "after": "Start a new Gemini CLI session; /mcp lists heretto-ccms.",
+    },
+)
+
+
+def _server_entry(env_file: Path, stdio_type: bool = False) -> dict:
+    entry = {"command": _executable(), "env": {"HERETTO_ENV_FILE": str(env_file)}}
+    return {"type": "stdio", **entry} if stdio_type else entry
+
+
 def _json_has_server(path: Path, key: str = "mcpServers") -> bool:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -636,7 +693,7 @@ def detect_clients(env_file: Path) -> list[dict]:
         },
         indent=2,
     )
-    return [
+    apps = [
         {
             "id": "claude-desktop",
             "name": "Claude Desktop",
@@ -681,6 +738,23 @@ def detect_clients(env_file: Path) -> list[dict]:
             ],
         },
     ]
+    for app in JSON_APPS:
+        path = app["path"]()
+        apps.append(
+            {
+                "id": app["id"],
+                "name": app["name"],
+                "connected": _json_has_server(path, app["key"]),
+                # The app keeps its settings there once it has run.
+                "can_connect": path.parent.is_dir(),
+                "file": str(path),
+                "snippet": json.dumps(
+                    {app["key"]: {SERVER_NAME: _server_entry(env_file, app["stdio_type"])}},
+                    indent=2,
+                ),
+            }
+        )
+    return apps
 
 
 def _backup(path: Path) -> Path:
@@ -696,6 +770,17 @@ def _backup(path: Path) -> Path:
     with os.fdopen(fd, "wb") as out:
         out.write(path.read_bytes())
     return backup
+
+
+def _drop_older_backups(path: Path, keep: Path) -> None:
+    """Remove this page's earlier backups of ``path`` (its own names only,
+    regular files only), so one backup stays: each can hold another app's
+    secrets, and copies would pile up."""
+    ours = re.compile(re.escape(path.name) + r"\.\d{8}-\d{6}-\d{6}\.bak")
+    for old in path.parent.iterdir():
+        if old != keep and ours.fullmatch(old.name) and not old.is_symlink():
+            if old.is_file():
+                old.unlink(missing_ok=True)
 
 
 def _write_keeping_mode(path: Path, text: str) -> None:
@@ -722,10 +807,33 @@ def _write_keeping_mode(path: Path, text: str) -> None:
 
 
 def connect_desktop(env_file: Path, path: Optional[Path] = None) -> dict:
-    """Add this server to Claude Desktop's config, after a backup. Other
-    entries are kept as they are. A config that is a symlink is followed, and
-    its target is written."""
-    path = path or desktop_config_path()
+    """Add this server to Claude Desktop's config (see connect_json)."""
+    return connect_json(
+        path or desktop_config_path(),
+        "mcpServers",
+        _server_entry(env_file),
+        "Quit Claude Desktop completely and open it again.",
+    )
+
+
+def connect_app(app_id: str, env_file: Path) -> dict:
+    """Add this server to one of JSON_APPS (see connect_json)."""
+    app = next((a for a in JSON_APPS if a["id"] == app_id), None)
+    if app is None:
+        raise ValueError(f"Unknown app {app_id!r}")
+    path = app["path"]()
+    if not path.parent.is_dir():
+        raise ValueError(f"{app['name']} isn't installed on this computer")
+    return connect_json(
+        path, app["key"], _server_entry(env_file, app["stdio_type"]), app["after"]
+    )
+
+
+def connect_json(path: Path, key: str, entry: dict, after: str) -> dict:
+    """Add this server under ``key`` in an app's JSON config, after a backup.
+    Other entries and settings are kept as they are. A file that isn't plain
+    JSON (for example, one with comments) is left alone. A config that is a
+    symlink is followed, and its target is written."""
     if path.is_symlink():
         path = path.resolve()
     data: dict = {}
@@ -735,24 +843,22 @@ def connect_desktop(env_file: Path, path: Optional[Path] = None) -> dict:
             data = json.loads(path.read_text(encoding="utf-8") or "{}")
         except ValueError:
             raise ValueError(
-                f"{path} isn't valid JSON, so it wasn't changed. Fix it, or add "
-                "the snippet by hand."
+                f"{path} isn't plain JSON (it may have comments), so it wasn't "
+                "changed. Add the snippet by hand, or fix it and connect again."
             ) from None
         if not isinstance(data, dict):
             raise ValueError(f"{path} isn't a JSON object, so it wasn't changed")
         backup = _backup(path)
-    servers = data.setdefault("mcpServers", {})
+    servers = data.setdefault(key, {})
     if not isinstance(servers, dict):
-        raise ValueError(f"mcpServers in {path} isn't an object; it wasn't changed")
-    servers[SERVER_NAME] = {
-        "command": _executable(),
-        "env": {"HERETTO_ENV_FILE": str(env_file)},
-    }
+        raise ValueError(f"{key} in {path} isn't an object; it wasn't changed")
+    servers[SERVER_NAME] = entry
     _write_keeping_mode(path, json.dumps(data, indent=2) + "\n")
+    if backup:
+        _drop_older_backups(path, backup)
     return {
         "ok": True,
-        "message": f"Added to {path}. Quit Claude Desktop completely and open it "
-        "again.",
+        "message": f"Added to {path}. {after}",
         "backup": str(backup) if backup else None,
     }
 
@@ -1175,6 +1281,8 @@ def build_app(
             if config_module.desktop_access is not None:
                 return {"ok": True, "message": "Connected through the extension."}
             return await asyncio.to_thread(connect_desktop, path)
+        if any(a["id"] == which for a in JSON_APPS):
+            return await asyncio.to_thread(connect_app, which, path)
         found = {c["id"]: c for c in detect_clients(path)}.get(which)
         if found is None or "command" not in found:
             raise ValueError(f"Unknown app {which!r}")

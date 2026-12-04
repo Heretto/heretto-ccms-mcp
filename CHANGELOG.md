@@ -18,8 +18,12 @@ and recorded.
   with "open Heretto settings" in a chat, or `heretto-ccms-mcp configure`
   (`--env-file` names the settings file, when a client's server reads another
   one; clients without the panel get the exact command from Claude).
-- **Claude Code and other clients:** install the package and register the
-  server (see the [README](README.md#quick-start)).
+- **Claude Code and other apps:** install the package and register the
+  server (see the [README](README.md#quick-start)). The settings page
+  connects Claude Code, Codex, Cursor, VS Code (GitHub Copilot), Gemini CLI
+  and Windsurf, after a backup of the app's file; REFERENCE has each app's
+  setup by hand ([Other apps](docs/REFERENCE.md#other-apps)). ChatGPT and
+  Claude on the web need an MCP server on the internet, planned after 1.0.
 - The API token can be kept in the system keychain (macOS Keychain, Windows
   Credential Manager, Linux Secret Service) instead of a settings file.
 
