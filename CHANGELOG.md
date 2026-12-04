@@ -14,7 +14,7 @@ and recorded.
 - **The settings page:** a local page in your browser that sets everything
   else, with your branches, folders and statuses read from Heretto: a
   ready-made setup or your own, where Claude works and at what level, and how
-  it works. It can also connect Claude Code, Claude Desktop and Codex. Open it
+  it works. It can also connect your apps (see below). Open it
   with "open Heretto settings" in a chat, or `heretto-ccms-mcp configure`
   (`--env-file` names the settings file, when a client's server reads another
   one; clients without the panel get the exact command from Claude).
