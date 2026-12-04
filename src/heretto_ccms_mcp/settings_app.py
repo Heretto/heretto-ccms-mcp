@@ -55,10 +55,12 @@ from starlette.routing import Route
 
 from . import config as config_module
 from . import envfile
+from .approvals import ACTIONS, DEFAULT_ACTIONS, RULES, parse_rules
 from .client import CredentialsRefused, HerettoCCMSClient
 from .config import ConfigError, Settings
 from .policy import (
     LEVELS,
+    STATUS_RULES,
     Access,
     Policy,
     PolicyError,
@@ -98,6 +100,9 @@ OPTION_KEYS = (
     "HERETTO_OWN_STATUSES",
     "HERETTO_ALLOWED_STATUSES",
     "HERETTO_PROTECT_STATUS",
+    "HERETTO_ASK",
+    "HERETTO_STATUS_RULES",
+    "HERETTO_ASK_STATUSES",
     "HERETTO_STYLE_GUIDE",
     "HERETTO_UPLOAD_DIRS",
     "HERETTO_ENABLE_TOOLS",
@@ -246,7 +251,10 @@ def place_changes(
         _check_place(place)
         if level not in LEVELS:
             raise PolicyError(f"Choose a level for {place}")
-        clean[place] = (level, bool(row.get("create")))
+        create = row.get("create")
+        if create not in (True, False, "ask"):
+            create = bool(create)
+        clean[place] = (level, create)
     writes = {p: v for p, v in clean.items() if v[0] != "view" or v[1]}
     read_only = [p for p, v in clean.items() if p not in writes]
     write_branches, write_paths, read_branches, read_paths = [], [], [], []
@@ -329,8 +337,38 @@ def option_changes(
             value = _names(value)
         return [str(v).strip() for v in value if str(v).strip()]
 
-    # No status is guessed: none chosen is none (and changes don't start
-    # until Claude's own statuses are chosen; see WorkManager.begin_work).
+    # Status rules: read is the protection Heretto CCMS has always had
+    # (HERETTO_PROTECT_STATUS); the others are HERETTO_STATUS_RULES.
+    rules = options.get("status_rules") or {}
+    if not isinstance(rules, dict):
+        rules = {}
+    rules = {
+        str(k).strip(): str(v).strip().lower()
+        for k, v in rules.items()
+        if str(k).strip()
+    }
+    for status, rule in rules.items():
+        if rule not in STATUS_RULES:
+            raise PolicyError(f"Choose what Claude may do in status {status}")
+    protected = sorted(
+        {s for s, r in rules.items() if r == "read"} | set(listed("protect_status"))
+    )
+    status_rules = ",".join(
+        f"{s}:{r}" for s, r in sorted(rules.items()) if r not in ("edit", "read")
+    )
+    # Asks: only what differs from the defaults is written.
+    actions = options.get("actions") or {}
+    if not isinstance(actions, dict):
+        actions = {}
+    mode = options.get("suggest_only")
+    suggest_only = mode in (True, "on", "ask")
+    actions = {**actions, "suggest_only_edits": "ask" if mode == "ask" else "deny"}
+    asks = []
+    for name, rule in sorted(actions.items()):
+        if name not in ACTIONS or rule not in RULES:
+            raise PolicyError(f"Choose allow, ask or deny for {name}")
+        if rule != DEFAULT_ACTIONS[name]:
+            asks.append(f"{name}:{rule}")
     # Tools the page doesn't show stay as they are; a feature's tools change
     # only when its box changes: ticked turns them all on; unticked turns them
     # off if they were all on (shown ticked), and leaves a partial set alone.
@@ -347,10 +385,13 @@ def option_changes(
     )
     return {
         "HERETTO_AGENT_ID": text("agent_id"),
-        "HERETTO_SUGGEST_ONLY": "true" if options.get("suggest_only") else None,
+        "HERETTO_SUGGEST_ONLY": "true" if suggest_only else None,
         "HERETTO_OWN_STATUSES": ",".join(listed("own_statuses")) or None,
         "HERETTO_ALLOWED_STATUSES": ",".join(listed("allowed_statuses")) or None,
-        "HERETTO_PROTECT_STATUS": ",".join(listed("protect_status")) or None,
+        "HERETTO_PROTECT_STATUS": ",".join(protected) or None,
+        "HERETTO_ASK": ",".join(asks) or None,
+        "HERETTO_STATUS_RULES": status_rules or None,
+        "HERETTO_ASK_STATUSES": ",".join(listed("ask_statuses")) or None,
         "HERETTO_STYLE_GUIDE": text("style_guide"),
         "HERETTO_UPLOAD_DIRS": text("upload_dirs"),
         "HERETTO_ENABLE_TOOLS": ",".join(sorted(tools)) or None,
@@ -421,6 +462,9 @@ PAGE_LABELS = {
     "HERETTO_SUGGEST_ONLY": "Suggestions only",
     "HERETTO_OWN_STATUSES": "Claude's own documents stay its own while their status is",
     "HERETTO_ALLOWED_STATUSES": "Claude may set status to",
+    "HERETTO_ASK": "When Claude asks",
+    "HERETTO_STATUS_RULES": "Statuses",
+    "HERETTO_ASK_STATUSES": "Statuses",
     "HERETTO_PROTECT_STATUS": "Never change documents with status",
     "HERETTO_STYLE_GUIDE": "Style guide",
     "HERETTO_UPLOAD_DIRS": "Images folder",
@@ -464,10 +508,30 @@ _BEYOND = [
         lambda m: f"it doesn't let Claude set status {m[1]}",
     ),
     (
+        re.compile(r"HERETTO_ASK sets (\w+) to (\w+), beyond (\w+)"),
+        lambda m: f"for “{ACTIONS[m[1]][0]}” it allows at most "
+        f"{_RULE_WORDS[m[3]]}, not {_RULE_WORDS[m[2]]}",
+    ),
+    (
+        re.compile(r"HERETTO_STATUS_RULES sets (.+) to (\w+), beyond (\w+)"),
+        lambda m: f"in status {m[1]} it allows at most "
+        f"{_STATUS_RULE_WORDS[m[3]]}, not {_STATUS_RULE_WORDS[m[2]]}",
+    ),
+    (
         re.compile(r"HERETTO_(?:WRITE|READ)_(?:PATHS|BRANCHES) allows (.+) in (.+)"),
         lambda m: f"it doesn't allow {_level_words(m[1])} in {m[2]}",
     ),
 ]
+
+
+_RULE_WORDS = {"allow": "Allow", "ask": "Ask first", "deny": "Deny"}
+_STATUS_RULE_WORDS = {
+    "edit": "edits",
+    "ask": "edits after asking",
+    "suggest": "suggestions",
+    "comment": "comments",
+    "read": "reading",
+}
 
 
 def _feature_names(tools: list[str]) -> list[str]:
@@ -1033,6 +1097,16 @@ SETUP_BLURBS = {
 }
 
 
+def _setup_ceilings(profile) -> dict:
+    """The most a setup allows for each ask and status: the page offers
+    nothing beyond them (the settings can only narrow a setup)."""
+    config = profile.policy_config()
+    return {
+        "max_actions": {**DEFAULT_ACTIONS, **config.actions},
+        "max_status_rules": dict(config.status_rules),
+    }
+
+
 def _setup_limits(profile) -> list[str]:
     """What a setup limits, in the page's words: the choices on the page can
     only narrow these."""
@@ -1082,6 +1156,7 @@ def _profiles() -> list[dict]:
                 "needs": list(profile.needs),
                 "beta": sorted(profile.tools("enable_tools")),
                 "limits": _setup_limits(profile),
+                **_setup_ceilings(profile),
             }
         )
     # The person's or the team's own profiles, as find_profile finds them by
@@ -1104,6 +1179,7 @@ def _profiles() -> list[dict]:
                 "needs": list(profile.needs),
                 "beta": sorted(profile.tools("enable_tools")),
                 "limits": limits,
+                **_setup_ceilings(profile),
                 "own": True,
             }
         )
@@ -1122,6 +1198,20 @@ def page_state(env_file: Path) -> dict:
     environment = _environment()
     values = {**file_values, **environment}
     rows, elsewhere = places_from(values)
+    try:
+        actions = {
+            **DEFAULT_ACTIONS,
+            **parse_rules(values.get("HERETTO_ASK"), ACTIONS, "HERETTO_ASK"),
+        }
+    except ValueError:
+        actions = dict(DEFAULT_ACTIONS)  # shown as the defaults; saving fixes it
+    status_rules: dict[str, str] = {}
+    for item in _names(values.get("HERETTO_STATUS_RULES")):
+        status, _, rule = item.rpartition(":")
+        if status.strip() and rule.strip().lower() in STATUS_RULES:
+            status_rules[status.strip()] = rule.strip().lower()
+    for status in _names(values.get("HERETTO_PROTECT_STATUS")):
+        status_rules[status] = "read"
     enabled = set(_names(values.get("HERETTO_ENABLE_TOOLS")))
     features = [
         f["id"] for f in BETA_FEATURES if set(f["tools"]) <= enabled
@@ -1158,7 +1248,16 @@ def page_state(env_file: Path) -> dict:
         "elsewhere": elsewhere,
         "options": {
             "agent_id": values.get("HERETTO_AGENT_ID", ""),
-            "suggest_only": _truthy(values.get("HERETTO_SUGGEST_ONLY")),
+            "suggest_only": (
+                ("ask" if actions.get("suggest_only_edits") == "ask" else "on")
+                if _truthy(values.get("HERETTO_SUGGEST_ONLY"))
+                else "off"
+            ),
+            "actions": {
+                k: v for k, v in actions.items() if k != "suggest_only_edits"
+            },
+            "status_rules": status_rules,
+            "ask_statuses": _names(values.get("HERETTO_ASK_STATUSES")),
             "own_statuses": _names(values.get("HERETTO_OWN_STATUSES")),
             "allowed_statuses": _names(values.get("HERETTO_ALLOWED_STATUSES")),
             "protect_status": _names(values.get("HERETTO_PROTECT_STATUS")),
@@ -1171,6 +1270,11 @@ def page_state(env_file: Path) -> dict:
             {k: f[k] for k in ("id", "label", "help")} for f in BETA_FEATURES
         ],
         "levels": list(LEVELS),
+        "asks": [
+            {"id": name, "label": label, "default": default}
+            for name, (label, default) in ACTIONS.items()
+            if name != "suggest_only_edits"
+        ],
         "clients": detect_clients(env_file),
     }
 

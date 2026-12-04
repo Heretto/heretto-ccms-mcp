@@ -127,7 +127,7 @@ button[disabled] { opacity: .55; cursor: not-allowed; transform: none; }
 .setup[aria-pressed=true] .check { background: var(--accent); border-color: var(--accent); box-shadow: inset 0 0 0 3px var(--panel); }
 
 /* Places */
-.levels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0 0 18px; }
+.levels { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 0 0 18px; }
 .lvl { padding: 10px 12px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line); }
 .lvl b { display: block; font-size: 13.5px; }
 .lvl span { color: var(--ink-3); font-size: 12.5px; }
@@ -164,6 +164,20 @@ button[disabled] { opacity: .55; cursor: not-allowed; transform: none; }
 .chip { border-radius: 999px; padding: 5px 12px; min-height: 32px; font-weight: 500; font-size: 13.5px; }
 .chip[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .chip.missing, .chip.missing[aria-pressed=true] { background: var(--bad-soft); border-color: var(--bad); color: var(--bad); }
+.asks { display: grid; gap: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.ask-row { display: grid; grid-template-columns: 1fr minmax(150px, 190px); gap: 12px; align-items: center; padding: 10px 12px; border-top: 1px solid var(--line); }
+.ask-row:first-child { border-top: 0; }
+.ask-row .note { font-size: 12.5px; color: var(--ink-3); }
+#status-table { overflow-x: auto; }
+.status-table { table-layout: fixed; min-width: 560px; }
+.status-table th:nth-child(1) { width: 26%; } .status-table th:nth-child(2) { width: 18%; }
+.status-table th:nth-child(3) { width: 22%; } .status-table th:nth-child(4) { width: 20%; }
+.status-table th:nth-child(5) { width: 14%; }
+.status-table td, .status-table th { padding-left: 6px; padding-right: 6px; }
+.status-table select { min-height: 34px; padding: 4px 6px; font-size: 13px; width: 100%; }
+.status-table td { vertical-align: middle; }
+.status-table .own { text-align: center; }
+.status-table tr.missing td { background: var(--bad-soft); }
 .org-head { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 0 0 14px; }
 .org-table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 0 0 16px; }
 .org-table th { text-align: left; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); }
@@ -256,8 +270,10 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
       <li><a href="#connection" data-step="connection"><span class="n">1</span>Connection</a></li>
       <li><a href="#setup" data-step="setup"><span class="n">2</span>Setup</a></li>
       <li><a href="#places" data-step="places"><span class="n">3</span>Where Claude works</a></li>
-      <li><a href="#how" data-step="how"><span class="n">4</span>How Claude works</a></li>
-      <li><a href="#apps" data-step="apps"><span class="n">5</span>Connect apps</a></li>
+      <li><a href="#statuses" data-step="statuses"><span class="n">4</span>Statuses</a></li>
+      <li><a href="#asks" data-step="asks"><span class="n">5</span>When Claude asks</a></li>
+      <li><a href="#how" data-step="how"><span class="n">6</span>How Claude works</a></li>
+      <li><a href="#apps" data-step="apps"><span class="n">7</span>Connect apps</a></li>
     </ol>
   </nav>
 
@@ -333,6 +349,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
         <div class="lvl"><b>Read only</b><span>Reads. Changes nothing.</span></div>
         <div class="lvl"><b>Comment</b><span>Leaves comments and replies.</span></div>
         <div class="lvl"><b>Suggest</b><span>Also proposes tracked changes.</span></div>
+        <div class="lvl"><b>Edit, ask first</b><span>Changes it directly once you allow it.</span></div>
         <div class="lvl"><b>Edit</b><span>Also changes content directly.</span></div>
       </div>
       <div id="policy-file" class="callout warn hide">
@@ -372,6 +389,32 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
       </div>
     </section>
 
+    <section class="card" id="statuses" aria-labelledby="h-statuses">
+      <h2 id="h-statuses">Statuses</h2>
+      <p class="lede">Your organization's statuses, read from Heretto. Claude follows each status's editing rule in Heretto, as everyone does. Here you can hold Claude to a stricter rule, and choose which statuses it may set.</p>
+      <div class="org-head">
+        <button type="button" id="reload-heretto">Reload from Heretto</button>
+        <span class="help" id="heretto-when">Test the connection to see your organization's statuses.</span>
+      </div>
+      <div class="field wide" data-field="HERETTO_STATUS_RULES">
+        <div id="status-table"></div>
+      </div>
+      <div class="field wide" data-field="HERETTO_OWN_STATUSES"><p class="help" id="own-note"></p></div>
+      <div class="field wide" data-field="HERETTO_ALLOWED_STATUSES"></div>
+      <div class="field wide" data-field="HERETTO_PROTECT_STATUS"></div>
+      <div class="field wide" data-field="HERETTO_ASK_STATUSES"></div>
+      <div id="content-types"></div>
+    </section>
+
+    <section class="card" id="asks" aria-labelledby="h-asks">
+      <h2 id="h-asks">When Claude asks</h2>
+      <p class="lede">For each of these, Claude goes ahead, asks you first, or doesn't. You answer in your app if it can ask you; otherwise in a dialog on this computer. Claude never answers for you, and sees only your answer.</p>
+      <div class="field wide" data-field="HERETTO_ASK">
+        <div class="asks" id="ask-list" role="table" aria-label="When Claude asks"></div>
+      </div>
+      <p class="help">An answer can allow it once, or for the rest of the unit of work. A denial stands until the work ends. With no answer in 5 minutes, Claude doesn't do it.</p>
+    </section>
+
     <section class="card" id="how" aria-labelledby="h-how">
       <h2 id="h-how">How Claude works</h2>
       <p class="lede">How changes are recorded and reviewed.</p>
@@ -382,24 +425,13 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
           <p class="help">Shown on every commit, in the <code>Agent</code> line. Needed for changes.</p>
         </div>
         <div class="field" data-field="HERETTO_SUGGEST_ONLY">
-          <span class="label">Suggestions only</span>
-          <label class="switch"><input id="suggest_only" type="checkbox"><span class="track"></span><span>Every change is a suggestion or a comment</span></label>
+          <label for="suggest_only">Suggestions only</label>
+          <select id="suggest_only">
+            <option value="off">Off</option>
+            <option value="on">On: every change is a suggestion or a comment</option>
+            <option value="ask">On, but Claude may ask you for a direct change</option>
+          </select>
           <p class="help">For review work: no direct edits and no new content anywhere, also in Claude's own documents.</p>
-        </div>
-        <div class="field wide" data-field="HERETTO_OWN_STATUSES">
-          <span class="label" id="l-own">Claude's own documents stay its own while their status is</span>
-          <div class="chips" id="own-chips" role="group" aria-labelledby="l-own"></div>
-          <p class="help">When a document leaves these statuses (for example, Claude sends it to review), the place's level applies.</p>
-        </div>
-        <div class="field wide" data-field="HERETTO_ALLOWED_STATUSES">
-          <span class="label" id="l-allowed">Claude may set status to</span>
-          <div class="chips" id="allowed-chips" role="group" aria-labelledby="l-allowed"></div>
-          <p class="help">To limit which statuses Claude may give a document, for example only In Review. With none chosen, Claude may set any of your statuses (Heretto's own rules still apply).</p>
-        </div>
-        <div class="field wide" data-field="HERETTO_PROTECT_STATUS">
-          <span class="label" id="l-protect">Never change documents with status</span>
-          <div class="chips" id="protect-chips" role="group" aria-labelledby="l-protect"></div>
-          <p class="help">Optional. Claude already follows each status's editing rule in Heretto (see Your organization in Heretto, below); choose a status here to keep Claude out of its documents completely, for example Approved.</p>
         </div>
         <div class="field" data-field="HERETTO_STYLE_GUIDE">
           <label for="style_guide">Style guide <span class="opt">(optional)</span></label>
@@ -419,16 +451,6 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
         <input id="publish_scenarios" type="text" spellcheck="false" placeholder="500009">
         <p class="help">Scenario IDs, separated by commas. Some scenarios deploy content: allow them one at a time.</p>
       </div>
-    </section>
-
-    <section class="card" id="heretto" aria-labelledby="h-heretto">
-      <h2 id="h-heretto">Your organization in Heretto</h2>
-      <p class="lede">How your organization is set up in Heretto. Claude follows it: each status's editing rule applies to Claude as to everyone. Claude reads it again at the start of each unit of work.</p>
-      <div class="org-head">
-        <button type="button" id="reload-heretto">Reload from Heretto</button>
-        <span class="help" id="heretto-when">Test the connection to see your organization's statuses and content types.</span>
-      </div>
-      <div id="heretto-body"></div>
     </section>
 
     <section class="card" id="apps" aria-labelledby="h-apps">
@@ -482,7 +504,8 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
   // A path that may wrap only after its slashes.
   const breakable = (path) => path.split("/").flatMap((part, i, all) =>
     i < all.length - 1 ? [part + "/", document.createElement("wbr")] : [part]);
-  const LEVEL_NAMES = { view: "Read only", comment: "Comment", suggest: "Suggest", edit: "Edit" };
+  const LEVEL_NAMES = { view: "Read only", comment: "Comment", suggest: "Suggest", ask: "Edit, ask first", edit: "Edit" };
+  const CREATE_NAMES = [["yes", true, "Can create"], ["ask", "ask", "Ask first"], ["no", false, "Can't create"]];
 
   let state = null;           // from the server
   let form = null;            // what the page shows
@@ -591,14 +614,14 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
       ? "The token is in your settings file. A new token goes to the system keychain; then delete HERETTO_API_TOKEN from the file."
       : s.connection.token_stored ? "A token is stored in your system keychain. To replace it, type a new one." : "Saved in your system keychain, never in the settings file.";
     for (const name of s.fixed) lockField(name);
-    $("agent_id").value = form.options.agent_id; $("suggest_only").checked = form.options.suggest_only;
+    $("agent_id").value = form.options.agent_id; $("suggest_only").value = form.options.suggest_only;
     $("style_guide").value = form.options.style_guide; $("upload_dirs").value = form.options.upload_dirs;
     $("publish_scenarios").value = form.options.publish_scenarios;
     $("elsewhere").value = form.elsewhere;
     $("policy-file").classList.toggle("hide", !s.policy_file);
     $("policy-file-text").textContent = s.policy_file ? `Places come from your policy file, ${s.policy_file}. Edit it there; this page leaves them alone.` : "";
     $("adder").classList.toggle("hide", !!s.policy_file);
-    renderSetups(); renderPlaces(); renderStatuses(); renderBeta(); renderApps(); renderSummary();
+    renderSetups(); renderPlaces(); renderStatuses(); renderAsks(); renderBeta(); renderApps(); renderSummary();
     setDirty(false);
   }
 
@@ -620,7 +643,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
   }
 
   function changed() {
-    form.options.agent_id = $("agent_id").value; form.options.suggest_only = $("suggest_only").checked;
+    form.options.agent_id = $("agent_id").value; form.options.suggest_only = $("suggest_only").value;
     form.options.style_guide = $("style_guide").value; form.options.upload_dirs = $("upload_dirs").value;
     form.options.publish_scenarios = $("publish_scenarios").value; form.elsewhere = $("elsewhere").value;
     setDirty(true); renderSummary(); scheduleValidate(); touch();
@@ -643,7 +666,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
       if (fixed && p.id !== form.profile && !(p.id === "" && !form.profile)) continue;
       const needs = (p.needs || []).map((n) => n === "write_paths" ? "Needs a folder below." : n === "write_branches" ? "Needs a branch below." : "");
       const card = el("button", { type: "button", class: "setup", "aria-pressed": String(form.profile === p.id), disabled: fixed || undefined,
-        onclick: () => { form.profile = p.id; renderSetups(); renderBeta(); changed(); } },
+        onclick: () => { form.profile = p.id; renderSetups(); renderBeta(); renderStatuses(); renderAsks(); changed(); } },
         el("span", { class: "name" }, p.name, el("span", { class: "check", "aria-hidden": "true" })),
         el("span", { class: "desc", text: p.description }),
         needs.filter(Boolean).length ? el("span", { class: "needs", text: needs.join(" ") }) : null);
@@ -667,12 +690,11 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
     if (!form.places.length) rows.append(el("div", { class: "empty", text: "No places yet. Claude reads everything its account can read and changes nothing. Add a branch or a folder below to let it work there." }));
     form.places.forEach((p, i) => {
       const level = el("select", { "aria-label": `Level for others' content in ${p.place}`, disabled: !!state.policy_file || undefined,
-        onchange: (e) => { p.level = e.target.value; if (!p._touched) p.create = p.level === "edit"; renderPlaces(); changed(); } },
+        onchange: (e) => { p.level = e.target.value; if (!p._touched) p.create = ["edit", "ask"].includes(p.level); renderPlaces(); changed(); } },
         ...Object.entries(LEVEL_NAMES).map(([v, t]) => el("option", { value: v, selected: p.level === v || undefined, text: t })));
-      const create = el("label", { class: "switch" },
-        el("input", { type: "checkbox", checked: p.create || undefined, disabled: !!state.policy_file || undefined, "aria-label": `Can create new content in ${p.place}`,
-          onchange: (e) => { p.create = e.target.checked; p._touched = true; changed(); renderPlaces(); } }),
-        el("span", { class: "track" }), el("span", { text: p.create ? (p.level === "view" ? "Add new content only" : "Can create") : "Can't create" }));
+      const create = el("select", { "aria-label": `New content in ${p.place}`, disabled: !!state.policy_file || undefined,
+        onchange: (e) => { p.create = CREATE_NAMES.find((c) => c[0] === e.target.value)[1]; p._touched = true; changed(); renderPlaces(); } },
+        ...CREATE_NAMES.map(([v, value, text]) => el("option", { value: v, selected: p.create === value || undefined, text })));
       rows.append(el("div", { class: "place", role: "row" },
         el("div", { class: "where" }, el("span", { class: "kind", text: p.kind === "folder" ? "Folder" : "Branch" }), el("span", { class: "path mono", title: p.place }, ...breakable(p.place))),
         level, create,
@@ -723,49 +745,134 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
 
   // Statuses
 
-  function statusChoices() {
-    if (statuses.length) return statuses.map((s) => ({ name: s.name, label: s.label }));
-    const names = new Set([...form.options.own_statuses, ...form.options.allowed_statuses, ...form.options.protect_status]);
-    return [...names].map((n) => ({ name: n, label: n }));
+  // Statuses: one row per status Heretto has. What Claude may do can only be
+  // stricter than Heretto's own rule; the setup (profile) can limit it more.
+  const RULE_ORDER = ["read", "comment", "suggest", "ask", "edit"];  // strictest first
+  const RULE_NAMES = { edit: "As in Heretto", ask: "Ask first", suggest: "Suggest only", comment: "Comment only", read: "Read only" };
+  const RULE_NEEDS = { read: "viewing", comment: "commenting", suggest: "suggesting", ask: "full", edit: "viewing" };
+  const MODE_ORDER = ["viewing", "commenting", "suggesting", "full"];
+  const SET_NAMES = [["allow", "Allow"], ["ask", "Ask first"], ["deny", "Deny"]];
+  const EDITING_WORDS = { full: "Edits", suggesting: "Suggestions", commenting: "Comments", viewing: "Read only" };
+  const same = (a, b) => (a || "").toLowerCase() === (b || "").toLowerCase();
+  const inList = (list, st) => list.some((v) => same(v, st.name) || same(v, st.label));
+  function firstEditable() { return statuses.find((s) => s.editing === "full"); }
+  function profileOf() { return state.profiles.find((x) => x.id === form.profile) || null; }
+  function ruleOf(st) {
+    const key = Object.keys(form.options.status_rules).find((k) => same(k, st.name) || same(k, st.label));
+    return key ? form.options.status_rules[key] : "edit";
+  }
+  function setRule(st, rule) {
+    for (const k of Object.keys(form.options.status_rules)) if (same(k, st.name) || same(k, st.label)) delete form.options.status_rules[k];
+    form.options.protect_status = form.options.protect_status.filter((v) => !same(v, st.name) && !same(v, st.label));
+    if (rule !== "edit") form.options.status_rules[st.name] = rule;
+  }
+  function setOf(st) {
+    if (inList(form.options.ask_statuses, st)) return "ask";
+    if (form.options.allowed_statuses.length && !inList(form.options.allowed_statuses, st)) return "deny";
+    return "allow";
+  }
+  function setSetting(st, value) {
+    const denied = new Set(statuses.filter((x) => setOf(x) === "deny").map((x) => x.name));
+    form.options.ask_statuses = form.options.ask_statuses.filter((v) => !same(v, st.name) && !same(v, st.label));
+    denied.delete(st.name);
+    if (value === "ask") form.options.ask_statuses.push(st.name);
+    if (value === "deny") denied.add(st.name);
+    form.options.allowed_statuses = denied.size ? statuses.filter((x) => !denied.has(x.name)).map((x) => x.name) : [];
+  }
+  // Saved status names Heretto doesn't have: changes don't start with them.
+  function missingStatuses() {
+    if (!statuses.length) return [];
+    const named = new Set([...form.options.own_statuses, ...form.options.allowed_statuses, ...form.options.ask_statuses,
+      ...form.options.protect_status, ...Object.keys(form.options.status_rules)]);
+    return [...named].filter((v) => !statuses.some((s) => same(v, s.name) || same(v, s.label)));
+  }
+  function forget(name) {
+    for (const key of ["own_statuses", "allowed_statuses", "ask_statuses", "protect_status"]) form.options[key] = form.options[key].filter((v) => !same(v, name));
+    for (const k of Object.keys(form.options.status_rules)) if (same(k, name)) delete form.options.status_rules[k];
   }
   function renderStatuses() {
-    const known = statusChoices();
-    for (const [box, key] of [["own-chips", "own_statuses"], ["allowed-chips", "allowed_statuses"], ["protect-chips", "protect_status"]]) {
-      const holder = $(box); holder.replaceChildren();
-      const chosen = new Set(form.options[key].map((v) => v.toLowerCase()));
-      // A chosen status that Heretto doesn't have: shown, so it can be removed.
-      const missing = statuses.length ? form.options[key].filter((v) => !statuses.some((s) => s.name.toLowerCase() === v.toLowerCase() || s.label.toLowerCase() === v.toLowerCase())) : [];
-      const choices = [...known, ...missing.map((n) => ({ name: n, label: `${n} (not in Heretto)`, missing: true }))];
-      const field = holder.closest(".field"); field.querySelectorAll(".status-note").forEach((n) => n.remove());
-      if (missing.length) field.append(el("p", { class: "problem status-note", text: statusNote(key, missing) }));
-      else if (key === "own_statuses" && !form.options.own_statuses.length) field.append(el("p", { class: "help status-note", text: `None chosen: Claude uses ${firstEditable() ? firstEditable().label : "the first status in Heretto's workflow that allows edits"}${firstEditable() ? ", the first status in Heretto's workflow that allows edits" : ""}.` }));
-      for (const c of choices) {
-        holder.append(el("button", { type: "button", class: "chip" + (c.missing ? " missing" : ""), "aria-pressed": String(chosen.has(c.name.toLowerCase())), text: c.label || c.name, title: c.name,
-          onclick: () => {
-            const list = form.options[key]; const at = list.findIndex((v) => v.toLowerCase() === c.name.toLowerCase());
-            if (at >= 0) list.splice(at, 1); else list.push(c.name);
+    const box = $("status-table"); box.replaceChildren();
+    const ceiling = (profileOf() || {}).max_status_rules || {};
+    if (!statuses.length) {
+      box.append(el("p", { class: "help", text: "Test the connection to see your organization's statuses. Until then, the statuses in your settings stay as they are." }));
+    } else {
+      const rows = statuses.map((st) => {
+        const rule = ruleOf(st);
+        const limitKey = Object.keys(ceiling).find((k) => same(k, st.name) || same(k, st.label));
+        const limit = limitKey ? ceiling[limitKey] : "edit";
+        const may = el("select", { "aria-label": `What Claude may do in ${st.label}`,
+          onchange: (e) => { setRule(st, e.target.value); renderStatuses(); changed(); } },
+          ...RULE_ORDER.slice().reverse()
+            .filter((r) => r === "edit" || MODE_ORDER.indexOf(RULE_NEEDS[r]) <= MODE_ORDER.indexOf(st.editing))
+            .filter((r) => !(r === "ask" && st.editing !== "full"))
+            .map((r) => el("option", { value: r, selected: rule === r || undefined,
+              disabled: RULE_ORDER.indexOf(r) > RULE_ORDER.indexOf(limit) || undefined,
+              text: RULE_NAMES[r] })));
+        const setting = el("select", { "aria-label": `Whether Claude may set ${st.label}`,
+          onchange: (e) => { setSetting(st, e.target.value); renderStatuses(); changed(); } },
+          ...SET_NAMES.map(([v, t]) => el("option", { value: v, selected: setOf(st) === v || undefined, text: t })));
+        const editable = st.editing === "full";
+        const own = el("input", { type: "checkbox", "aria-label": `${st.label} is a status of Claude's own documents`,
+          checked: inList(form.options.own_statuses, st) || undefined, disabled: !editable || undefined,
+          title: editable ? "" : "Heretto doesn't allow edits in this status, so it can't be one of Claude's own",
+          onchange: (e) => {
+            form.options.own_statuses = form.options.own_statuses.filter((v) => !same(v, st.name) && !same(v, st.label));
+            if (e.target.checked) form.options.own_statuses.push(st.name);
             renderStatuses(); changed();
-          } }));
+          } });
+        return el("tr", {},
+          el("td", {}, el("b", { text: st.label }), el("div", { class: "help mono", text: st.name })),
+          el("td", { text: EDITING_WORDS[st.editing] || st.editing }),
+          el("td", {}, may), el("td", {}, setting), el("td", { class: "own" }, own));
+      });
+      for (const name of missingStatuses()) {
+        rows.push(el("tr", { class: "missing" },
+          el("td", {}, el("b", { text: name }), el("div", { class: "help", text: "Not in Heretto" })),
+          el("td", { colspan: "3", text: "Your settings name this status, but your organization doesn't have it. Changes don't start until it's removed." }),
+          el("td", { class: "own" }, el("button", { type: "button", class: "quiet", text: "Remove", onclick: () => { forget(name); renderStatuses(); changed(); } }))));
       }
-      if (!statuses.length) holder.append(el("span", { class: "help", text: "Test the connection to see your organization's statuses." }));
+      box.append(el("table", { class: "org-table status-table" },
+        el("thead", {}, el("tr", {}, el("th", { text: "Status" }), el("th", { text: "Heretto allows" }), el("th", { text: "Claude may do" }),
+          el("th", { text: "Claude may set it" }), el("th", { text: "Claude's own" }))),
+        el("tbody", {}, ...rows)));
     }
-    const own = form.options.own_statuses.map((n) => (statuses.find((s) => s.name.toLowerCase() === n.toLowerCase()) || { label: n }).label);
-    $("own-names").textContent = own.length ? own.join(" or ") : (firstEditable() ? firstEditable().label : "the first status that allows edits");
-    renderOrganization();
+    const ownLabels = statuses.filter((st) => inList(form.options.own_statuses, st)).map((st) => st.label);
+    const first = firstEditable();
+    $("own-note").textContent = ownLabels.length
+      ? `Claude's own documents are edited directly while their status is ${ownLabels.join(" or ")}. Once a document leaves these statuses (for example, Claude sends it to review), the place's level applies.`
+      : statuses.length ? `No status ticked under Claude's own: Claude uses ${first ? first.label : "the first status that allows edits"}, the first status in Heretto's workflow that allows edits.` : "";
+    $("own-names").textContent = ownLabels.length ? ownLabels.join(" or ") : (first ? first.label : "the first status that allows edits");
+    renderContentTypes();
+  }
+  function renderContentTypes() {
+    const body = $("content-types"); body.replaceChildren();
+    if (!organization) return;
+    const byType = Object.create(null);  // type names come from Heretto
+    for (const t of organization.templates || []) (byType[t.content_type || ""] ||= []).push(t.label);
+    const types = organization.content_types || [];
+    if (!types.length) return;
+    body.append(el("p", { class: "label", text: "Content types Claude can create" }));
+    body.append(el("div", { class: "chips" }, ...types.map((t) => el("span", { class: "chip", title: (byType[t] || []).length ? `Templates: ${byType[t].join(", ")}` : "No template", text: (byType[t] || []).length ? `${t} (${byType[t].length} template${byType[t].length > 1 ? "s" : ""})` : t }))));
   }
 
-  function firstEditable() { return statuses.find((s) => s.editing === "full"); }
-  function statusNote(key, missing) {
-    const names = missing.join(", ");
-    const have = statuses.map((s) => s.label).join(", ");
-    if (key === "own_statuses") {
-      const none = missing.length === form.options.own_statuses.length;
-      return `Your organization has no status ${names}.` + (none
-        ? ` Choose the statuses your team uses for work in progress (yours are ${have}). Claude makes no changes until you do.`
-        : " Remove it: changes don't start until it's removed.");
+  // When Claude asks
+
+  const ASK_ORDER = ["deny", "ask", "allow"];  // strictest first
+  function renderAsks() {
+    const box = $("ask-list"); box.replaceChildren();
+    const ceiling = (profileOf() || {}).max_actions || {};
+    for (const a of state.asks) {
+      const limit = ceiling[a.id] || "allow";
+      const value = form.options.actions[a.id] || a.default;
+      const select = el("select", { "aria-label": a.label,
+        onchange: (e) => { form.options.actions[a.id] = e.target.value; changed(); renderAsks(); } },
+        ...SET_NAMES.map(([v, t]) => el("option", { value: v, selected: value === v || undefined,
+          disabled: ASK_ORDER.indexOf(v) > ASK_ORDER.indexOf(limit) || undefined,
+          text: t + (v === a.default ? " (default)" : "") })));
+      box.append(el("div", { class: "ask-row", role: "row" },
+        el("div", {}, el("div", { text: a.label }), limit !== "allow" ? el("div", { class: "note", text: `The ${profileName(form.profile)} setup allows at most ${SET_NAMES.find((x) => x[0] === limit)[1]}.` }) : null),
+        select));
     }
-    if (key === "allowed_statuses") return `Your organization has no status ${names}. Remove it: changes don't start until it's removed.`;
-    return `Your organization has no status ${names}. Remove it: changes don't start until it's removed (yours are ${have}).`;
   }
 
   // Beta
@@ -838,17 +945,21 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
     const writes = form.places.filter((p) => p.level !== "view" || p.create);
     if (!writes.length && !form.profile) add(["Claude ", b("can't change anything"), "."], true);
     for (const p of form.places) {
-      const verbs = { view: "only read", comment: "comment on", suggest: "comment on and suggest changes to", edit: "edit" }[p.level];
+      const verbs = { view: "only read", comment: "comment on", suggest: "comment on and suggest changes to", ask: "edit, after asking you,", edit: "edit" }[p.level];
       const parts = [`In ${where(p)}, Claude can `, b(verbs), " other people's content"];
-      parts.push(p.create ? (p.level === "view" ? ", and add new content." : ", and create new content.") : (p.level === "view" ? "." : ", but not create new content."));
+      parts.push(p.create === "ask" ? ", and create new content once you allow it." : p.create ? (p.level === "view" ? ", and add new content." : ", and create new content.") : (p.level === "view" ? "." : ", but not create new content."));
       add(parts, p.level === "view" && !p.create);
     }
+    const suggestOnly = form.options.suggest_only !== "off";
     if (writes.length || form.profile) {
-      if (!form.options.suggest_only) add(["Its own documents: ", b("edited directly"), ` while their status is ${$("own-names").textContent}.`]);
+      if (!suggestOnly) add(["Its own documents: ", b("edited directly"), ` while their status is ${$("own-names").textContent}.`]);
       if (form.options.allowed_statuses.length) add(["Can set status only to ", b(form.options.allowed_statuses.join(", ")), "."]);
     }
-    if (form.options.suggest_only) add(["Suggestions only: ", b("every change is a suggestion or comment"), "."]);
-    if (form.options.protect_status.length) add(["Never changes documents with status ", b(form.options.protect_status.join(", ")), "."]);
+    if (suggestOnly) add(["Suggestions only: ", b("every change is a suggestion or comment"), form.options.suggest_only === "ask" ? ", unless you allow a direct change when asked." : "."]);
+    const rules = Object.entries(form.options.status_rules).filter(([, r]) => r !== "edit");
+    for (const [status, rule] of rules) add(["In status ", b(status), `: ${RULE_NAMES[rule].toLowerCase()}.`]);
+    const asked = state.asks.filter((a) => (form.options.actions[a.id] || a.default) === "ask").map((a) => a.label.toLowerCase());
+    if (asked.length) add(["Asks you before it: ", b(asked.join("; ")), "."]);
     const beta = state.beta_features.filter((f) => form.options.beta_features.includes(f.id)).map((f) => f.label);
     if (beta.length) add(["Beta: ", b(beta.join(", ")), "."]);
   }
@@ -907,42 +1018,16 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
     await loadOrganization();
   }
   async function loadOrganization() {
-    if (!canAsk()) { $("heretto-when").textContent = "Test the connection to see your organization's statuses and content types."; return; }
+    if (!canAsk()) { $("heretto-when").textContent = "Test the connection to see your organization's statuses."; return; }
     $("reload-heretto").disabled = true; $("heretto-when").textContent = "Loading from Heretto…";
     try {
       organization = await api("/api/statuses", { connection: connection() });
       statuses = organization.statuses;
       const at = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
       $("heretto-when").textContent = organization.note ? `Heretto didn't give its configuration (${organization.note}).` : `Loaded from Heretto at ${at}.`;
-      renderStatuses(); renderOrganization(); renderSummary();
+      renderStatuses(); renderSummary();
     } catch (e) { $("heretto-when").textContent = e.message; }
     finally { $("reload-heretto").disabled = false; }
-  }
-  const EDITING_WORDS = { full: "Edits", suggesting: "Suggestions and comments only", commenting: "Comments only", viewing: "Read only" };
-  function renderOrganization() {
-    const body = $("heretto-body"); body.replaceChildren();
-    if (!organization || !statuses.length) return;
-    const own = new Set(form.options.own_statuses.map((v) => v.toLowerCase()));
-    const protect = new Set(form.options.protect_status.map((v) => v.toLowerCase()));
-    const mayset = new Set(form.options.allowed_statuses.map((v) => v.toLowerCase()));
-    const rows = statuses.map((st) => {
-      const tags = [];
-      if (own.has(st.name.toLowerCase()) || own.has(st.label.toLowerCase())) tags.push(el("span", { class: "tag", text: "Claude's own" }));
-      if (mayset.has(st.name.toLowerCase()) || mayset.has(st.label.toLowerCase())) tags.push(el("span", { class: "tag", text: "Claude may set" }));
-      if (protect.has(st.name.toLowerCase()) || protect.has(st.label.toLowerCase())) tags.push(el("span", { class: "tag protect", text: "Never changed" }));
-      return el("tr", {}, el("td", {}, el("b", { text: st.label }), el("div", { class: "help mono", text: st.name })),
-        el("td", { text: EDITING_WORDS[st.editing] || st.editing }), el("td", {}, ...tags));
-    });
-    body.append(el("table", { class: "org-table" },
-      el("thead", {}, el("tr", {}, el("th", { text: "Status" }), el("th", { text: "In Heretto's editor" }), el("th", { text: "On this page" }))),
-      el("tbody", {}, ...rows)));
-    const byType = Object.create(null);  // type names come from Heretto
-    for (const t of organization.templates || []) (byType[t.content_type || ""] ||= []).push(t.label);
-    const types = organization.content_types || [];
-    if (types.length) {
-      body.append(el("p", { class: "label", text: "Content types Claude can create" }));
-      body.append(el("div", { class: "chips" }, ...types.map((t) => el("span", { class: "chip", title: (byType[t] || []).length ? `Templates: ${byType[t].join(", ")}` : "No template", text: (byType[t] || []).length ? `${t} (${byType[t].length} template${byType[t].length > 1 ? "s" : ""})` : t }))));
-    }
   }
   function markStep(id, ok) { const a = document.querySelector(`nav.steps a[data-step="${id}"]`); if (a) a.parentElement.classList.toggle("done", ok); }
 
@@ -975,7 +1060,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
       closed();
     });
     window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
-    const sections = ["connection", "setup", "places", "how", "apps"].map($);
+    const sections = ["connection", "setup", "places", "statuses", "asks", "how", "apps"].map($);
     const io = new IntersectionObserver((entries) => {
       for (const e of entries) if (e.isIntersecting) document.querySelectorAll("nav.steps a").forEach((a) => a.classList.toggle("current", a.dataset.step === e.target.id));
     }, { rootMargin: "-40% 0px -55% 0px" });

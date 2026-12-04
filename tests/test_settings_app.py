@@ -520,7 +520,60 @@ def test_places_round_trip_exactly():
 def test_booleans_read_as_the_server_reads_them(tmp_path, value):
     env_file = tmp_path / ".env"
     env_file.write_text(f"HERETTO_SUGGEST_ONLY={value}\n")
-    assert settings_app.page_state(env_file)["options"]["suggest_only"] is True
+    assert settings_app.page_state(env_file)["options"]["suggest_only"] == "on"
+
+
+def test_suggestions_only_with_ask_round_trips(tmp_path):
+    env_file = tmp_path / ".env"
+    env_file.write_text("HERETTO_SUGGEST_ONLY=true\nHERETTO_ASK=suggest_only_edits:ask\n")
+    options = settings_app.page_state(env_file)["options"]
+    assert options["suggest_only"] == "ask"
+    changes = settings_app.option_changes(options)
+    assert changes["HERETTO_SUGGEST_ONLY"] == "true"
+    assert changes["HERETTO_ASK"] == "suggest_only_edits:ask"
+    off = settings_app.option_changes({**options, "suggest_only": "off"})
+    assert off["HERETTO_SUGGEST_ONLY"] is None and off["HERETTO_ASK"] is None
+
+
+def test_asks_and_status_rules_round_trip(tmp_path):
+    """Only what differs from the defaults is written; read is the
+    protection setting."""
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "HERETTO_ASK=publish:allow,outside_places:ask\n"
+        "HERETTO_STATUS_RULES=in_review:suggest,approved:ask\n"
+        "HERETTO_PROTECT_STATUS=published\n"
+        "HERETTO_ASK_STATUSES=approved\n"
+    )
+    options = settings_app.page_state(env_file)["options"]
+    assert options["actions"]["publish"] == "allow"
+    assert options["actions"]["resolve_suggestion"] == "ask"  # a default
+    assert options["status_rules"] == {
+        "in_review": "suggest",
+        "approved": "ask",
+        "published": "read",
+    }
+    changes = settings_app.option_changes(options)
+    assert changes["HERETTO_ASK"] == "outside_places:ask,publish:allow"
+    assert changes["HERETTO_STATUS_RULES"] == "approved:ask,in_review:suggest"
+    assert changes["HERETTO_PROTECT_STATUS"] == "published"
+    assert changes["HERETTO_ASK_STATUSES"] == "approved"
+
+
+def test_bad_asks_from_the_page_are_refused():
+    with pytest.raises(PolicyError, match="allow, ask or deny"):
+        settings_app.option_changes({"actions": {"publish": "sometimes"}})
+    with pytest.raises(PolicyError, match="status draft"):
+        settings_app.option_changes({"status_rules": {"draft": "maybe"}})
+
+
+def test_a_place_can_ask_before_creating():
+    changes = settings_app.place_changes(
+        [{"place": "dev", "level": "ask", "create": "ask"}], "read", custom=True
+    )
+    assert changes["HERETTO_WRITE_BRANCHES"] == "dev:ask?create"
+    rows, _ = settings_app.places_from(changes)
+    assert rows[0]["level"] == "ask" and rows[0]["create"] == "ask"
 
 
 @pytest.mark.parametrize("access", ["read", "none"])
