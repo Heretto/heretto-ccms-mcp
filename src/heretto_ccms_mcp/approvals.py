@@ -132,13 +132,14 @@ class DialogAsker:
         env = None
         if sys.platform == "darwin" and shutil.which("osascript"):
             if len(labels) <= 3:
-                # Buttons right to left; Deny (the last) is the default.
+                # Left to right: Deny, then the allows; Deny is the default,
+                # so pressing Return never allows anything.
                 script = [
                     "on run argv",
                     "set n to count of argv",
                     "set theButtons to items 3 thru n of argv",
                     "set r to display dialog (item 1 of argv) with title (item 2 of argv) "
-                    "buttons theButtons default button (item n of argv) "
+                    "buttons theButtons default button (item 3 of argv) "
                     f"with icon caution giving up after {ANSWER_TIMEOUT}",
                     'if gave up of r then return ""',
                     "return button returned of r",

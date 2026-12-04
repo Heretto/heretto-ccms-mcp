@@ -571,6 +571,9 @@ async def test_the_macos_dialog_passes_text_as_arguments(monkeypatch):
     script = " ".join(seen["command"][: seen["command"].index(question)])
     assert "do shell script" not in script
     assert question in seen["command"]
+    # Deny comes first among the buttons, and is the default (Return).
+    buttons = list(seen["command"][seen["command"].index(question) + 2 :])
+    assert buttons[0] == "Deny" and "default button (item 3 of argv)" in script
 
 
 test_the_macos_dialog_passes_text_as_arguments.real = approvals.DialogAsker.ask
