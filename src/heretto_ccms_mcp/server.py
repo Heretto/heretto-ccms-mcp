@@ -38,7 +38,14 @@ from .access import (
     places,
     save_picks,
 )
-from .approvals import BrowserAsker, DialogAsker, ElicitationAsker, FirstOf
+from .approvals import (
+    BrowserAsker,
+    DialogAsker,
+    ElicitationAsker,
+    FirstOf,
+    NoAsker,
+    ask_ways,
+)
 from .backoff import Paused
 from .client import (
     JOB_STATUSES,
@@ -2542,9 +2549,17 @@ def _asker():
         capabilities = session.client_params.capabilities
     except (LookupError, AttributeError):
         session = capabilities = None
-    if capabilities is not None and getattr(capabilities, "elicitation", None):
-        return ElicitationAsker(session)
-    return FirstOf(DialogAsker(), BrowserAsker())
+    ways = ask_ways(settings.heretto_ask_with)
+    askers = []
+    for way in ways:
+        if way == "app":
+            if capabilities is not None and getattr(capabilities, "elicitation", None):
+                askers.append(ElicitationAsker(session))
+        elif way == "dialog":
+            askers.append(DialogAsker())
+        elif way == "browser":
+            askers.append(BrowserAsker())
+    return FirstOf(*askers) if askers else NoAsker()
 
 
 def _client_shows_apps() -> bool:

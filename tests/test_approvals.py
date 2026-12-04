@@ -622,3 +622,41 @@ def test_saved_settings_mid_work_keep_the_stricter_rule():
     both = stricter(a, b)
     assert both.actions["publish"] == "deny"
     assert both.status_rules == {"draft": "ask"}
+
+
+# The ways to ask (HERETTO_ASK_WITH)
+
+
+@pytest.mark.parametrize(
+    "value, ways",
+    [
+        (None, ["app", "dialog", "browser"]),
+        ("dialog", ["dialog"]),
+        ("app, browser", ["app", "browser"]),
+        ("none", []),
+    ],
+)
+def test_the_ways_to_ask(value, ways):
+    assert approvals.ask_ways(value) == ways
+
+
+def test_an_unknown_way_to_ask_is_refused_at_start(monkeypatch):
+    from heretto_ccms_mcp.config import Settings
+
+    with pytest.raises(Exception, match="HERETTO_ASK_WITH: unknown smoke"):
+        Settings(
+            _env_file=None,
+            heretto_org="acme",
+            heretto_account="a@acme.com",
+            heretto_api_token="t",
+            heretto_ask_with="smoke",
+        )
+
+
+async def test_with_none_an_ask_is_refused_without_a_dialog(monkeypatch, server, settings):
+    """Headless runs (CI, agent tests) set none: nothing pops up."""
+    settings.heretto_ask_with = "none"
+    asker = server._asker()
+    assert asker.via == "none"
+    settings.heretto_ask_with = "dialog"
+    assert [a.via for a in server._asker().askers] == ["dialog"]

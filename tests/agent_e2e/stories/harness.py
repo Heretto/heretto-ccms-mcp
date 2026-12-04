@@ -33,6 +33,19 @@ MAX_BUDGET = os.environ.get("HERETTO_E2E_MAX_BUDGET", "6")
 DEFAULT_PLACE = "the documentation"
 
 
+
+STORY_ASKS = """
+# The stories test the agent's work once these are allowed; asking the
+# person can't happen in a non-interactive run (HERETTO_ASK_WITH=app, and
+# claude -p can't ask), so they would only be refused.
+[actions]
+resolve_suggestion = "allow"
+archive_comment = "allow"
+rewrite_document = "allow"
+publish = "allow"
+translation = "allow"
+"""
+
 class StoryRun:
     def __init__(self, story: Story):
         self.story = story
@@ -123,7 +136,7 @@ class StoryRun:
             for c in self.copies.values()
         )
         policy.write_text(
-            f'version = 1\naccess = "write"\ndefault_access = "none"\n{scopes}'
+            f'version = 1\naccess = "write"\ndefault_access = "none"\n{STORY_ASKS}\n{scopes}'
             + (f"\n{self.story.policy}\n" if self.story.policy else "")
         )
         env = {
@@ -137,6 +150,8 @@ class StoryRun:
             "HERETTO_STATE_DIR": str(self.dir / "state"),
             "HERETTO_STYLE_GUIDE": str(STYLE_GUIDE),
             "HERETTO_ENABLE_TOOLS": ",".join(sorted(BETA_TOOLS)),
+            # Never a dialog or browser page on the machine running the tests.
+            "HERETTO_ASK_WITH": "app",
         }
         if self.story.publish_scenarios:
             env["HERETTO_PUBLISH_SCENARIOS"] = ",".join(self.story.publish_scenarios)

@@ -69,6 +69,10 @@ class Settings(BaseSettings):
     heretto_status_rules: Optional[str] = None
     # Statuses the agent may set only after the person approves.
     heretto_ask_statuses: Optional[str] = None
+    # The ways the MCP server may ask the person, in order: app (MCP
+    # elicitation), dialog (a native dialog), browser (a local page), or
+    # none (an ask is then refused). Default: app,dialog,browser.
+    heretto_ask_with: Optional[str] = None
     # Suggestions only: every change is a tracked change or a comment for a
     # person to accept. Combines with a policy file (either turns it on).
     heretto_suggest_only: Optional[bool] = None
@@ -138,6 +142,15 @@ class Settings(BaseSettings):
             raise ValueError(
                 "HERETTO_ACCOUNTABLE_USER must be your Heretto username, on one line"
             )
+        return value
+
+    @field_validator("heretto_ask_with")
+    @classmethod
+    def _ask_ways(cls, value: Optional[str]) -> Optional[str]:
+        from .approvals import ask_ways
+
+        if value is not None:
+            ask_ways(value)  # raises ValueError, with the valid names
         return value
 
     @field_validator("heretto_api_token", mode="before")

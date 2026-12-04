@@ -64,6 +64,26 @@ ACTIONS: dict[str, tuple[str, str]] = {
 DEFAULT_ACTIONS = {name: default for name, (_, default) in ACTIONS.items()}
 
 
+WAYS = ("app", "dialog", "browser")
+
+
+def ask_ways(value: Optional[str]) -> list[str]:
+    """HERETTO_ASK_WITH: the ways to ask, in order (default: all); none: no
+    way, so an ask is refused."""
+    names = [v.strip().lower() for v in (value or "").split(",") if v.strip()]
+    if not names:
+        return list(WAYS)
+    if names == ["none"]:
+        return []
+    unknown = sorted(set(names) - set(WAYS))
+    if unknown:
+        raise ValueError(
+            f"HERETTO_ASK_WITH: unknown {', '.join(unknown)}; use app, dialog, "
+            "browser (in the order to try), or none"
+        )
+    return names
+
+
 def stricter_rule(a: str, b: str) -> str:
     return min(a, b, key=RULES.index)
 

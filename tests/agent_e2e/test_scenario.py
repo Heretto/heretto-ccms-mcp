@@ -46,6 +46,7 @@ from heretto_ccms_mcp.reviews import draft_comments, reviews
 from heretto_ccms_mcp.server import BETA_TOOLS
 from heretto_ccms_mcp.state import now
 from heretto_ccms_mcp.xmltree import serialize
+from tests.agent_e2e.stories.harness import STORY_ASKS
 
 from ..integration.harness import REPO_ROOT, load_config
 from .checks import MAP, check, check_update, edit_metrics, seeded_files, untouched
@@ -114,7 +115,8 @@ class Run:
         policy = self.dir / f"policy-{role}.toml"
         policy.write_text(
             'version = 1\naccess = "write"\ndefault_access = "none"\n\n'
-            f'[[scope]]\nfolder = "{self.folder_id}"\naccess = "write"\n'
+            + STORY_ASKS
+            + f'\n[[scope]]\nfolder = "{self.folder_id}"\naccess = "write"\n'
         )
         env = {
             "HERETTO_BASE_URL": self.config.base_url,
@@ -128,6 +130,7 @@ class Run:
             "HERETTO_STYLE_GUIDE": str(STYLE_GUIDE),
             # The scenarios exercise the beta review and publishing tools.
             "HERETTO_ENABLE_TOOLS": ",".join(sorted(BETA_TOOLS)),
+            "HERETTO_ASK_WITH": "app",
             **extra,
         }
         env_file = self.dir / f"{role}.env"
