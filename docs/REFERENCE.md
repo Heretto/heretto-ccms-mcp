@@ -1182,7 +1182,7 @@ Used only by the settings panel: it starts the page and opens it in the browser.
 
 ## Installing by hand
 
-The settings page sets up the connection and connects Claude Code for you (see the [README](../README.md#install-in-claude-code)). To do it by hand instead, for example on Linux without a desktop, or for another MCP client:
+The settings page sets up the connection and connects Claude Code and [other apps](#other-apps) for you (see the [README](../README.md#install-in-claude-code-and-other-apps)). To do it by hand instead, for example on Linux without a desktop:
 
 **No Python 3.11, and you do not want to upgrade?** Install [uv](https://docs.astral.sh/uv/getting-started/installation/). It downloads its own Python for this one folder, and leaves your system Python alone. Then, in step 1, replace the `venv` line with `uv venv --python 3.12 --seed .venv`. The other steps stay the same.
 
@@ -1281,6 +1281,87 @@ Install the MCP server as in steps 1 to 3 above. Then open **Settings**, **Devel
 
 On Windows, write each `\` twice, for example `"C:\\Users\\<you>\\heretto-ccms-mcp\\.venv\\Scripts\\heretto-ccms-mcp.exe"`. If the file already has an `mcpServers` section, add the `"heretto-ccms"` entry inside it, with a comma before it. Then quit Claude Desktop completely (macOS: Cmd+Q; Windows: quit from the system tray) and open it again. Closing the window is not sufficient.
 
-### Other MCP clients
+### Other apps
 
-Run the command `heretto-ccms-mcp` by its full path, over stdio, with `HERETTO_ENV_FILE` set to the settings file.
+Any app that starts local MCP servers can use the MCP server: it runs the command `heretto-ccms-mcp` by its full path, over stdio, with `HERETTO_ENV_FILE` set to the settings file. Install the MCP server and make the settings file as in steps 1 to 3 above. Then connect the app: the settings page's **Connect apps** section does it for the apps in this table, after a backup of the app's file. Or add the entry by hand, as below.
+
+| App | Where its MCP servers are | Tested |
+|---|---|---|
+| Codex (OpenAI's CLI) | `~/.codex/config.toml`, through `codex mcp add` | Not yet |
+| Cursor | `~/.cursor/mcp.json` | Not yet |
+| VS Code (GitHub Copilot, agent mode) | `mcp.json` in your VS Code user folder | Not yet |
+| Gemini CLI | `~/.gemini/settings.json` | Not yet |
+| Windsurf | `~/.codeium/windsurf/mcp_config.json` | No |
+
+In every example, replace `/Users/<you>` with your home folder. On Windows, use `C:\\Users\\<you>\\...` paths in JSON (each `\` written twice), and `heretto-ccms-mcp.exe`.
+
+**What differs from Claude Desktop.** The settings panel and the access picker are MCP Apps, which Claude Desktop shows in a chat. In apps that can't show them, asking for the settings gives you a command to run in a terminal instead, and the access picker isn't available: narrow access in the settings page.
+
+#### Codex
+
+```bash
+codex mcp add heretto-ccms --env HERETTO_ENV_FILE=/Users/<you>/.heretto-ccms-mcp/.env \
+  -- /Users/<you>/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp
+```
+
+Start Codex and run `/mcp`: `heretto-ccms` is listed.
+
+#### Cursor
+
+In `~/.cursor/mcp.json` (all projects), under `mcpServers`:
+
+```json
+{
+  "mcpServers": {
+    "heretto-ccms": {
+      "command": "/Users/<you>/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp",
+      "env": { "HERETTO_ENV_FILE": "/Users/<you>/.heretto-ccms-mcp/.env" }
+    }
+  }
+}
+```
+
+Restart Cursor, and check that `heretto-ccms` is on in **Cursor Settings**, **MCP**.
+
+#### VS Code
+
+VS Code lists MCP servers under `servers`, and each entry names its transport. Run **MCP: Open User Configuration** from the Command Palette, and add:
+
+```json
+{
+  "servers": {
+    "heretto-ccms": {
+      "type": "stdio",
+      "command": "/Users/<you>/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp",
+      "env": { "HERETTO_ENV_FILE": "/Users/<you>/.heretto-ccms-mcp/.env" }
+    }
+  }
+}
+```
+
+The file is in your VS Code user folder: `~/Library/Application Support/Code/User/mcp.json` on macOS, `%APPDATA%\Code\User\mcp.json` on Windows, `~/.config/Code/User/mcp.json` on Linux. If it has comments, the settings page leaves it alone: add the entry by hand. Run **MCP: List Servers**, start `heretto-ccms`, and use it in Copilot Chat's agent mode.
+
+#### Gemini CLI
+
+In `~/.gemini/settings.json`, under `mcpServers` (the rest of the file stays as it is):
+
+```json
+{
+  "mcpServers": {
+    "heretto-ccms": {
+      "command": "/Users/<you>/heretto-ccms-mcp/.venv/bin/heretto-ccms-mcp",
+      "env": { "HERETTO_ENV_FILE": "/Users/<you>/.heretto-ccms-mcp/.env" }
+    }
+  }
+}
+```
+
+Start Gemini CLI and run `/mcp`: `heretto-ccms` is listed with its tools.
+
+#### Windsurf
+
+In `~/.codeium/windsurf/mcp_config.json`, under `mcpServers`, the same entry as for Cursor. Then press refresh in Cascade's MCP servers panel.
+
+#### ChatGPT and Claude on the web
+
+These connect only to MCP servers on the internet (HTTPS), not to servers on your computer, so they can't use this MCP server. A hosted MCP server is planned after 1.0. Until then, use one of the apps above (Codex is OpenAI's).

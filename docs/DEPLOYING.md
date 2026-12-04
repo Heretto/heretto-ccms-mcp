@@ -131,6 +131,6 @@ Keep a list of the versions that you sent, with the profile of each, so that you
 
 Claude Code does not use the extension. Send the profile file instead:
 
-1. Each author installs the MCP server (see [Install in Claude Code](../README.md#install-in-claude-code)).
+1. Each author installs the MCP server (see [Install in Claude Code](../README.md#install-in-claude-code-and-other-apps)).
 2. They save the profile as `~/.heretto-ccms-mcp/profiles/acme-reviewers.toml`. (The file name, not the `name` inside it, is what `HERETTO_PROFILE` selects.)
 3. They set `HERETTO_PROFILE=acme-reviewers` in their settings file, together with their organization and account, and store their token in the system keychain.
