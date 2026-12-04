@@ -75,7 +75,7 @@ h3 { font-size: 14.5px; margin: 22px 0 8px; }
 
 /* Fields */
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 18px; }
-.field { display: grid; gap: 6px; min-width: 0; align-content: start; }
+.field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; align-content: start; }
 .field.wide { grid-column: 1 / -1; }
 label, .label { font-weight: 560; font-size: 13.5px; }
 .help { color: var(--ink-3); font-size: 13px; margin: 0; }
@@ -241,6 +241,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
   .levels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .grid2 { grid-template-columns: minmax(0, 1fr); }
   .place { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .ask-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .place .where { grid-column: 1 / -1; }
   .place.head { display: none; }
   section.card { padding: 20px; }
@@ -957,9 +958,10 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
     }
     if (suggestOnly) add(["Suggestions only: ", b("every change is a suggestion or comment"), form.options.suggest_only === "ask" ? ", unless you allow a direct change when asked." : "."]);
     const rules = Object.entries(form.options.status_rules).filter(([, r]) => r !== "edit");
-    for (const [status, rule] of rules) add(["In status ", b(status), `: ${RULE_NAMES[rule].toLowerCase()}.`]);
-    const asked = state.asks.filter((a) => (form.options.actions[a.id] || a.default) === "ask").map((a) => a.label.toLowerCase());
-    if (asked.length) add(["Asks you before it: ", b(asked.join("; ")), "."]);
+    const labelOf = (name) => (statuses.find((s) => same(s.name, name) || same(s.label, name)) || { label: name }).label;
+    for (const [status, rule] of rules) add(["In status ", b(labelOf(status)), `: ${RULE_NAMES[rule].toLowerCase()}.`]);
+    const asked = state.asks.filter((a) => (form.options.actions[a.id] || a.default) === "ask").length;
+    if (asked) add(["Asks you first before ", b(`${asked} kind${asked > 1 ? "s" : ""} of action`), " (see When Claude asks)."]);
     const beta = state.beta_features.filter((f) => form.options.beta_features.includes(f.id)).map((f) => f.label);
     if (beta.length) add(["Beta: ", b(beta.join(", ")), "."]);
   }

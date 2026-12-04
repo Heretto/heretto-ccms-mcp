@@ -54,10 +54,7 @@ ACTIONS: dict[str, tuple[str, str]] = {
     "archive_comment": ("Archive other people's Review panel comments", "ask"),
     "rewrite_document": ("Rewrite a whole document", "ask"),
     "shared_content": ("Change content that other documents use", "allow"),
-    "cross_branch": (
-        "Change a document on another branch than the unit of work's",
-        "ask",
-    ),
+    "cross_branch": ("Change a document on another branch during a unit of work", "ask"),
     "outside_places": ("Change content outside the places listed", "deny"),
     "publish": ("Publish", "ask"),
     "translation": ("Start a translation job", "ask"),
