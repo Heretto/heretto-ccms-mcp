@@ -24,8 +24,10 @@ is recorded (audit log and work report).
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import html
 import logging
+import re
 import secrets
 import socket
 import webbrowser
@@ -195,13 +197,17 @@ class DialogAsker:
         elif (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")) and (
             shutil.which("zenity") or shutil.which("kdialog")
         ):
+            # zenity reads --text as Pango markup with backslash escapes, and
+            # kdialog may render rich text: the question is escaped for both.
             if shutil.which("zenity"):
+                shown = html.escape(question, quote=False).replace("\\", "\\\\")
                 command = [
-                    "zenity", "--list", f"--title={title}", f"--text={question}",
+                    "zenity", "--list", f"--title={title}", f"--text={shown}",
                     "--column=Answer", f"--timeout={ANSWER_TIMEOUT}", *labels,
                 ]
             else:
-                command = ["kdialog", "--title", title, "--menu", question]
+                shown = "<qt>" + html.escape(question).replace("\n", "<br>") + "</qt>"
+                command = ["kdialog", "--title", title, "--menu", shown]
                 for label in labels:
                     command += [label, label]
         else:
@@ -269,14 +275,17 @@ class ElicitationAsker:
         self.session = session
 
     async def ask(self, question: str, choices: dict[str, str]) -> Optional[str]:
+        # Deny first, and the default: an app that preselects never allows.
+        keys = sorted(choices, key=lambda k: k != DENY)
         schema = {
             "type": "object",
             "properties": {
                 "answer": {
                     "type": "string",
                     "title": "Your answer",
-                    "enum": list(choices),
-                    "enumNames": list(choices.values()),
+                    "enum": keys,
+                    "enumNames": [choices[k] for k in keys],
+                    **({"default": DENY} if DENY in choices else {}),
                 }
             },
             "required": ["answer"],
@@ -375,7 +384,8 @@ class BrowserAsker:
                 if server.started:
                     break
                 await asyncio.sleep(0.02)
-            if not self.opener(f"http://127.0.0.1:{port}/{key}"):
+            opened = await asyncio.to_thread(self.opener, f"http://127.0.0.1:{port}/{key}")
+            if not opened:
                 return UNAVAILABLE
             try:
                 return await asyncio.wait_for(answer, ANSWER_TIMEOUT)
@@ -391,6 +401,32 @@ class BrowserAsker:
             sock.close()
 
 
+# "Allow once" answers of the current tool call. Each MCP request runs in
+# its own task with its own copy of the context, so concurrent calls never
+# share them (Approvals.new_call starts a fresh set for a call).
+_ONCE: contextvars.ContextVar[Optional[set]] = contextvars.ContextVar(
+    "approvals_once", default=None
+)
+_CONTROL = re.compile(r"[\x00-\x1f\x7f\u2028\u2029]+")
+QUESTION_LIMIT = 900
+
+
+def clean_question(text: str) -> str:
+    """One paragraph of plain text, of bounded length: no line breaks or
+    control characters from document text or the agent's words, so they can't
+    push the question out of view or fake the MCP server's own lines."""
+    text = _CONTROL.sub(" ", text).strip()
+    return text if len(text) <= QUESTION_LIMIT else text[: QUESTION_LIMIT - 1] + "…"
+
+
+def framed(question: str) -> str:
+    """The question as the person sees it: who asks first, then the question."""
+    return (
+        "The Heretto CCMS MCP server asks you (Claude can't see or answer "
+        "this):\n\n" + clean_question(question)
+    )
+
+
 @dataclass
 class Approvals:
     """The approvals of one unit of work."""
@@ -398,27 +434,44 @@ class Approvals:
     record: Callable[[dict], None] = lambda entry: None
     asker: Callable[[], Asker] = NoAsker
     granted: set[str] = field(default_factory=set)
-    # "Allow once": for the rest of the current tool call, which can check
-    # the same rule more than once (before and after taking a lock).
-    once: set[str] = field(default_factory=set)
     denied: set[str] = field(default_factory=set)
     log: list[dict] = field(default_factory=list)
 
     def reset(self) -> None:
         self.granted.clear()
-        self.once.clear()
         self.denied.clear()
         self.log.clear()
 
-    def new_call(self) -> None:
-        """A new tool call: "allow once" answers no longer apply."""
-        self.once.clear()
+    @staticmethod
+    def new_call() -> None:
+        """A new tool call: "allow once" answers of other calls don't apply.
+        "Allow once" covers the rest of this call, which can check the same
+        rule more than once (before and after taking a lock)."""
+        _ONCE.set(set())
 
-    async def require(self, key: str, question: str, setting: str) -> None:
+    @staticmethod
+    def _once() -> set:
+        once = _ONCE.get()
+        if once is None:
+            once = set()
+            _ONCE.set(once)
+        return once
+
+    async def require(
+        self, key: str, question: str, setting: str, for_work: bool = True
+    ) -> None:
+        await self._require(key, question, setting, for_work)
+
+    async def _require(
+        self, key: str, question: str, setting: str, for_work: bool
+    ) -> None:
         """Return if the person allows it (now or earlier in this unit of
         work); raise PolicyDenied otherwise. ``key`` identifies the rule and
-        its subject; ``setting`` names what would allow it without asking."""
-        if key in self.granted or key in self.once:
+        its subject; ``setting`` names what would allow it without asking.
+        Without a unit of work (``for_work`` false), "for this unit of work"
+        isn't offered."""
+        once = self._once()
+        if key in self.granted or key in once:
             return
         if key in self.denied:
             raise PolicyDenied(
@@ -426,11 +479,10 @@ class Approvals:
                 "Don't ask again; tell the user what you didn't do."
             )
         asker = self.asker()
-        answer = await asker.ask(
-            question + "\n\nThis question comes from the Heretto CCMS MCP server, "
-            "not from Claude.",
-            ANSWERS,
+        choices = (
+            ANSWERS if for_work else {k: v for k, v in ANSWERS.items() if k != ALLOW_FOR_WORK}
         )
+        answer = await asker.ask(framed(question), choices)
         unavailable = answer == UNAVAILABLE
         entry = {
             "question": question,
@@ -443,7 +495,7 @@ class Approvals:
             self.granted.add(key)
             return
         if answer == ALLOW_ONCE:
-            self.once.add(key)
+            once.add(key)
             return
         if answer == DENY:
             self.denied.add(key)
@@ -464,11 +516,7 @@ class Approvals:
         asker = self.asker()
         if asker.via == "none":
             return None
-        answer = await asker.ask(
-            question + "\n\nThis question comes from the Heretto CCMS MCP server, "
-            "not from Claude.",
-            choices,
-        )
+        answer = await asker.ask(framed(question), choices)
         if answer == UNAVAILABLE:
             return None
         entry = {"question": question, "answer": answer or "no answer", "via": asker.via}

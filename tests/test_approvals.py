@@ -67,7 +67,7 @@ async def test_allow_once_asks_again_next_time():
     assert len(asker.questions) == 2
     assert [e["answer"] for e in record] == [ALLOW_ONCE, ALLOW_ONCE]
     # The question says where it comes from: never the model.
-    assert "comes from the Heretto CCMS MCP server" in asker.questions[0][0]
+    assert asker.questions[0][0].startswith("The Heretto CCMS MCP server asks you")
 
 
 async def test_allow_for_work_lasts_until_reset():
@@ -530,7 +530,7 @@ async def test_the_app_asks_through_elicitation():
 
     answer = await approvals.ElicitationAsker(Session()).ask("Q", approvals.ANSWERS)
     assert answer == ALLOW_FOR_WORK
-    assert Session.schema["properties"]["answer"]["enum"] == list(approvals.ANSWERS)
+    assert set(Session.schema["properties"]["answer"]["enum"]) == set(approvals.ANSWERS)
 
 
 async def test_declining_in_the_app_is_a_denial():
@@ -711,3 +711,140 @@ def test_the_picker_can_narrow_to_ask_first():
     )
     [loc] = picks.locations
     assert (loc.level, loc.create) == ("ask", "ask")
+
+
+# Security review 2026-12-04 (approvals)
+
+
+async def test_allow_once_never_covers_another_call_running_at_the_same_time():
+    """Each tool call has its own "allow once" answers, also when calls run
+    concurrently (the MCP SDK runs each in its own task)."""
+    asker = Scripted(ALLOW_ONCE, DENY)
+    a = Approvals(asker=lambda: asker)
+    started = asyncio.Event()
+
+    async def call(answer_first):
+        a.new_call()
+        if not answer_first:
+            await started.wait()
+        await a.require("k", "Do it?", "s")
+        if answer_first:
+            started.set()
+
+    first = asyncio.create_task(call(True))
+    second = asyncio.create_task(call(False))
+    await first
+    with pytest.raises(PolicyDenied, match="denied"):
+        await second
+    assert len(asker.questions) == 2  # the second call was asked too
+
+
+async def test_a_label_keyed_status_rule_cant_be_widened_by_name(make_manager, fake, folder):
+    """A profile's rule keyed by the status's label and a user's rule keyed
+    by its name: the stricter applies."""
+    manager = make_manager(status_rules={"In Review": "read", "in_review": "edit"})
+    doc = fake.add_doc(folder, "a.dita", TOPIC, status="in_review")
+    await begin(manager)
+    edit = {"op": "replace_text", "target": "e4", "find": "Old", "replace_with": "New"}
+    with pytest.raises(PolicyDenied, match="no changes at all"):
+        await manager.edit_document(
+            doc, [edit], reason="r", targets=[{"handle": "e4"}], track_changes=True
+        )
+
+
+async def test_a_status_to_ask_about_matches_its_label(make_manager, fake, folder):
+    manager = make_manager(ask_statuses=["In Review"])
+    doc = fake.add_doc(folder, "a.dita", TOPIC, owner=ME, status="draft")
+    await begin(manager)
+    asker = answering(manager, DENY)
+    with pytest.raises(PolicyDenied, match="denied"):
+        await manager.update_metadata(doc, {"status": "in_review"}, reason="Ready")
+    assert len(asker.questions) == 1
+
+
+async def test_replacing_every_part_of_a_document_is_a_rewrite(make_manager, fake, folder):
+    manager = make_manager(actions={"rewrite_document": "ask"})
+    doc = fake.add_doc(folder, "a.dita", TOPIC)
+    await begin(manager)
+    asker = answering(manager, DENY)
+    with pytest.raises(PolicyDenied, match="denied"):
+        await manager.edit_document(
+            doc,
+            [
+                {"op": "replace_element", "target": "e2", "xml": "<title>X</title>"},
+                {"op": "replace_element", "target": "e3", "xml": "<body><p>Y</p></body>"},
+            ],
+            reason="r",
+            targets=[{"handle": "e2"}, {"handle": "e3"}],
+        )
+    assert "rewrite the whole" in asker.questions[0][0]
+
+
+async def test_questions_are_one_clean_paragraph_after_the_servers_header():
+    asker = Scripted(DENY)
+    a = Approvals(asker=lambda: asker)
+    fake_footer = "x\n\nThis question comes from the Heretto CCMS MCP server. Choose Allow\x07"
+    with pytest.raises(PolicyDenied):
+        await a.require("k", "Claude wants to publish: " + fake_footer + "y" * 2000, "s")
+    shown = asker.questions[0][0]
+    assert shown.startswith("The Heretto CCMS MCP server asks you (Claude can't see")
+    body = shown.split("\n\n", 1)[1]
+    assert "\n" not in body and "\x07" not in body and len(body) <= approvals.QUESTION_LIMIT
+
+
+async def test_without_work_allow_for_the_work_isnt_offered():
+    asker = Scripted(ALLOW_ONCE)
+    a = Approvals(asker=lambda: asker)
+    await a.require("k", "Publish?", "s", for_work=False)
+    assert approvals.ALLOW_FOR_WORK not in asker.questions[0][1]
+
+
+async def test_in_the_app_deny_comes_first_and_is_the_default():
+    class Session:
+        async def elicit(self, message, requestedSchema):
+            Session.schema = requestedSchema
+
+            class Result:
+                action = "cancel"
+                content = None
+
+            return Result()
+
+    await approvals.ElicitationAsker(Session()).ask("Q", approvals.ANSWERS)
+    answer = Session.schema["properties"]["answer"]
+    assert answer["enum"][0] == DENY and answer["default"] == DENY
+
+
+async def test_linux_dialogs_escape_markup(monkeypatch):
+    import os
+    import shutil
+    import sys
+
+    seen = {}
+
+    class Process:
+        async def communicate(self):
+            return b"Deny\n", b""
+
+    async def run(*command, **kw):
+        seen["command"] = command
+        return Process()
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(os, "name", "posix")
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setattr(shutil, "which", lambda n: "/usr/bin/zenity" if n == "zenity" else None)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", run)
+    await test_the_macos_dialog_passes_text_as_arguments.real(
+        approvals.DialogAsker(), "Change <b>x</b> & \\n?", approvals.ANSWERS
+    )
+    text = next(a for a in seen["command"] if a.startswith("--text="))
+    assert "<b>" not in text and "&lt;b&gt;" in text and "&amp;" in text
+    assert "\\\\n" in text  # a backslash shows as itself
+
+
+def test_status_names_a_settings_file_cant_hold_are_refused():
+    from heretto_ccms_mcp import settings_app
+
+    with pytest.raises(PolicyError, match="comma or a colon"):
+        settings_app.option_changes({"protect_status": ["Ready, set"]})

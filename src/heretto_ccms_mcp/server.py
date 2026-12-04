@@ -73,7 +73,7 @@ from .config import (
 from .content import ContentError
 from .documents import READ_LIMIT, Documents
 from .editing import ATTRIBUTE_MODES, DISPOSITIONS, MAX_OPERATIONS, POSITIONS
-from .files import check_file, image_type, read_upload, text_type
+from .files import OutsideUploadFolders, check_file, image_type, read_upload, text_type
 from .impact import analyze_impact
 from .locks import LockKind, classify
 from .orgconfig import fills, placeholders
@@ -2559,7 +2559,8 @@ def _asker():
         elif way == "dialog":
             askers.append(DialogAsker())
         elif way == "browser":
-            askers.append(BrowserAsker())
+            # Never a console browser: it would run on the MCP connection.
+            askers.append(BrowserAsker(opener=_open_in_browser))
     return FirstOf(*askers) if askers else NoAsker()
 
 
@@ -3050,10 +3051,9 @@ async def _read_upload(path: str) -> tuple[str, bytes]:
     file or folder anywhere in its path)."""
     try:
         return await asyncio.to_thread(read_upload, path, settings.upload_dirs)
-    except ContentError as e:
+    except OutsideUploadFolders:
         if (
-            "outside the upload folders" not in str(e)
-            or manager is None
+            manager is None
             or manager.settings.actions.get("upload_outside", "deny") == "deny"
         ):
             raise
@@ -3068,6 +3068,10 @@ async def _read_upload(path: str) -> tuple[str, bytes]:
             f"Claude wants to upload {real}, which is outside the images folder "
             f"({', '.join(str(d) for d in settings.upload_dirs)}).",
         )
+        # The file read is the file the person approved: the same resolved
+        # path now as when they were asked.
+        if Path(os.path.realpath(real)) != real:
+            raise ContentError(f"{real} changed while you were asked; nothing was uploaded")
         return await asyncio.to_thread(read_upload, str(real), [real.parent])
 
 

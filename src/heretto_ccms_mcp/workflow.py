@@ -779,7 +779,10 @@ class WorkManager:
                 "asks\" in the settings page (open_settings)."
             )
         await self.approvals.require(
-            f"{action}:{key}", question, f"\"{label}\" under \"When Claude asks\""
+            f"{action}:{key}",
+            question,
+            f"\"{label}\" under \"When Claude asks\"",
+            for_work=self._work is not None,
         )
 
     async def _ask_to_write(self, kind: str, op: str, where: str) -> bool:
@@ -1505,15 +1508,15 @@ class WorkManager:
         ``track_attributes_as`` "element_replacement" records tracked
         attribute changes as a replacement of the element, which Heretto's
         editor can accept or reject (editing.ATTRIBUTE_MODES)."""
+        self._require_work()
+        await self.check_suggest_only(_edit_action(operations, track_changes))
         for op in operations if isinstance(operations, list) else []:
             if isinstance(op, dict) and op.get("op") == "resolve_suggestion":
                 await self._ask_to_resolve(
                     document_id,
-                    str(op.get("suggestion_id")),
+                    str(op.get("suggestion_id"))[:100],
                     op.get("action") == "accept",
                 )
-        self._require_work()
-        await self.check_suggest_only(_edit_action(operations, track_changes))
         reason = _require_reason(reason)
         message = reason
         if scope_id is not None:
@@ -1563,12 +1566,20 @@ class WorkManager:
                         "xml": session.render(element, REMOVED_EXCERPT),
                     }
             root = session.doc.root.handle
-            rewrites["root"] = any(
-                isinstance(op, dict)
-                and op.get("target") == root
-                and op.get("op") in ("replace_element", "replace_content")
+            replaced = {
+                op.get("target")
                 for op in operations
-            )
+                if isinstance(op, dict)
+                and op.get("op") in ("replace_element", "replace_content", "remove_element")
+            }
+            top = [
+                c.handle
+                for c in session.doc.root.children
+                if getattr(c, "handle", None) is not None
+            ]
+            # The root itself, or every one of its parts: either way the
+            # whole document is rewritten.
+            rewrites["root"] = root in replaced or bool(top) and set(top) <= replaced
             rule = self.settings.actions.get("rewrite_document", "deny")
             if rewrites["root"] and rule != "allow" and not rewrites.get("approved"):
                 raise _NeedsApproval()
@@ -2743,7 +2754,7 @@ class WorkManager:
             check_doctype(content, name)
         metadata = await self._configured_status(metadata or {}) or None
         self._validate_metadata(metadata or {})
-        await self._ask_to_set(metadata or {}, name)
+        await self._ask_to_set(metadata or {}, f"{name} (new, in folder {folder_id})")
         metadata = await self._new_status(metadata)
         await self._expire_change()
         await self._check_unique(folder_id, name)
@@ -3188,7 +3199,9 @@ class WorkManager:
         if self.settings.actions.get("suggest_only_edits") == "ask" and self._work:
             await self.approvals.require(
                 f"suggest_only_edits:{action}",
-                f"Suggestions-only mode is on, and Claude wants to make {what}.",
+                f"Suggestions-only mode is on, and Claude wants to make {what}. "
+                "Allowing it for the unit of work allows this kind of change in "
+                "every document until the work ends.",
                 "\"Suggestions only\"",
             )
             return
@@ -3311,7 +3324,12 @@ class WorkManager:
         for field, value in metadata.items():
             if (field or "").casefold() != "status" or not isinstance(value, str):
                 continue
-            if value.strip().casefold() in self.settings.ask_statuses:
+            config = await self.client.org_config()
+            status = None if config.unavailable else config.status(value)
+            names = {value.strip().casefold()} | (
+                {status.name.casefold(), status.label.casefold()} if status else set()
+            )
+            if names & self.settings.ask_statuses:
                 await self.approvals.require(
                     f"set-status:{value.casefold()}:{what}",
                     f"Claude wants to set the status of {what} to {value}.",
@@ -3464,9 +3482,14 @@ class WorkManager:
     async def _status_rule(self, where: str, status, action: str) -> None:
         """The settings' own rule for ``status``, stricter than Heretto's:
         refuse ``action`` beyond it, or ask the person first."""
-        rule = self.settings.status_rules.get(status.name.casefold()) or (
-            self.settings.status_rules.get(status.label.casefold())
-        )
+        # A rule may name the status or its label; both apply, the stricter
+        # wins (so a label-keyed profile rule can't be widened by name).
+        found = [
+            self.settings.status_rules[k]
+            for k in {status.name.casefold(), status.label.casefold()}
+            if k in self.settings.status_rules
+        ]
+        rule = min(found, key=STATUS_RULES.index) if found else None
         if rule is None or rule == "edit":
             return
         if rule == "ask":

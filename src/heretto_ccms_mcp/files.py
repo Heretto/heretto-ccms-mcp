@@ -132,6 +132,11 @@ def image_type(data: bytes) -> Optional[str]:
     return next((m for m in VIEWABLE_IMAGES if _signature(m, data)), None)
 
 
+class OutsideUploadFolders(ContentError):
+    """The file is outside the upload folders (the settings may let the
+    person approve it: upload_outside)."""
+
+
 def read_upload(path: str, upload_dirs: Sequence[Path]) -> tuple[str, bytes]:
     """Read a file the agent names, if it is inside one of ``upload_dirs``.
 
@@ -148,7 +153,7 @@ def read_upload(path: str, upload_dirs: Sequence[Path]) -> tuple[str, bytes]:
     real = Path(os.path.realpath(given))
     root = next((d for d in upload_dirs if real.is_relative_to(d)), None)
     if root is None:
-        raise ContentError(
+        raise OutsideUploadFolders(
             f"{path} is outside the upload folders: "
             f"{', '.join(str(d) for d in upload_dirs)}"
         )

@@ -350,6 +350,13 @@ def option_changes(
     for status, rule in rules.items():
         if rule not in STATUS_RULES:
             raise PolicyError(f"Choose what Claude may do in status {status}")
+    for status in [*rules, *listed("own_statuses"), *listed("allowed_statuses"),
+                   *listed("ask_statuses"), *listed("protect_status")]:
+        if "," in status or ":" in status:
+            raise PolicyError(
+                f"The status name {status!r} has a comma or a colon, which a "
+                "settings file can't hold; ask your Heretto administrator"
+            )
     protected = sorted(
         {s for s, r in rules.items() if r == "read"} | set(listed("protect_status"))
     )
