@@ -80,13 +80,14 @@ async def test_create_document_makes_placeholder_then_puts_content(client, api):
     api.add(
         "POST", f"{REST}/folder-1", status=201, text=created("resource", "new-doc", "a")
     )
+    api.add("PUT", f"{REST}/new-doc/metadata")
     api.add("PUT", f"{REST}/new-doc/content")
     doc_id = await client.create_document(
         "folder-1", "new.dita", b"<topic/>", metadata={"status": "Draft"}
     )
 
     assert doc_id == "new-doc"
-    post, put = api.requests
+    post, meta_put, content_put = api.requests
     body = ET.fromstring(post.content)
     assert body.tag == "resource"
     assert body.findtext("name") == "new.dita"
@@ -94,8 +95,12 @@ async def test_create_document_makes_placeholder_then_puts_content(client, api):
     assert body.find("content") is None
     assert body.find("metadata/meta").attrib == {"name": "status"}
     assert post.headers["Content-Type"] == "application/xml"
-    assert (put.method, put.content) == ("PUT", b"<topic/>")
-    assert put.headers["Content-Type"] == "application/xml"
+    # Metadata is set via a separate PUT (the create POST doesn't apply it).
+    meta_body = ET.fromstring(meta_put.content)
+    assert meta_body.find("meta").attrib == {"name": "status"}
+    assert meta_body.find("meta").text == "Draft"
+    assert (content_put.method, content_put.content) == ("PUT", b"<topic/>")
+    assert content_put.headers["Content-Type"] == "application/xml"
 
 
 async def test_create_document_without_content_skips_put(client, api):

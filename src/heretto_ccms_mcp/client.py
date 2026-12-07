@@ -763,8 +763,14 @@ class HerettoCCMSClient:
         doc_id = self._created_id(response)
         if fill_file_uuid:
             content = content.replace(FILE_UUID.encode(), doc_id.encode())
-        if content:
-            try:
+        try:
+            # The create POST doesn't apply metadata (the response always has
+            # <metadata/>), so set it via the metadata endpoint, as the binary
+            # upload path does.  Without this, documents get Heretto's default
+            # status instead of the one the workflow chose.
+            if metadata:
+                await self._put_metadata(decision, doc_id, metadata, commit_params)
+            if content:
                 await self._request(
                     decision,
                     "PUT",
@@ -773,8 +779,8 @@ class HerettoCCMSClient:
                     data=content,
                     params=commit_params,
                 )
-            except Exception as e:
-                raise PartialCreateError(doc_id, e) from e
+        except Exception as e:
+            raise PartialCreateError(doc_id, e) from e
         return doc_id
 
     async def _create_by_upload(
