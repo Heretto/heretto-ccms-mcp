@@ -39,7 +39,7 @@ async def test_change_group_holds_locks_until_committed(work_manager, sandbox):
         lock = classify(await sandbox.client.get_lock(doc))
         assert (lock.kind, lock.holder) == (
             LockKind.EXCLUSIVE,
-            sandbox.client.settings.heretto_account,
+            sandbox.client.settings.auth_account,
         )
 
     committed = await work_manager.commit_change()

@@ -518,7 +518,8 @@ class WorkManager:
         settings: WorkflowSettings,
         state: AgentState,
         agent_id: str,
-        accountable_user: Optional[str] = None,
+        user: Optional[str] = None,
+        is_own_account: bool = False,
         client_info: Callable[[], Optional[str]] = lambda: None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
@@ -535,8 +536,10 @@ class WorkManager:
         self.client.on_refused_write = self._ask_to_write
         self.state = state
         self.agent_id = agent_id
-        # The person on whose behalf the agent works (HERETTO_ACCOUNTABLE_USER).
-        self.accountable_user = accountable_user
+        # The person behind the agent (HERETTO_USER).
+        self.user = user
+        # True when the agent authenticates as the person's own account.
+        self.is_own_account = is_own_account
         self.client_info = client_info
         self.sleep = sleep
         self.clock = clock
@@ -563,7 +566,7 @@ class WorkManager:
 
     @property
     def account(self) -> str:
-        return self.client.settings.heretto_account
+        return self.client.settings.auth_account
 
     # Units of work
 
@@ -628,8 +631,9 @@ class WorkManager:
             branch=branch,
             agent=self.agent_id,
             client=self._client_name(),
-            agent_account=self.account,
-            accountable_user=self.accountable_user,
+            account=self.account,
+            user=self.user,
+            own_account=self.is_own_account,
         )
         return {
             "work_id": self._work["id"],
@@ -3693,9 +3697,12 @@ class WorkManager:
         client = self._client_name()
         if client:
             lines.append(f"Client: {client}")
-        lines.append(f"Agent-Account: {self.account}")
-        if self.accountable_user:
-            lines.append(f"Accountable-User: {self.accountable_user}")
+        if self.is_own_account:
+            lines.append(f"Account: {self.account}")
+        else:
+            lines.append(f"Agent-Account: {self.account}")
+            if self.user:
+                lines.append(f"User: {self.user}")
         if work.get("ticket"):
             lines.append(f"Ticket: {work['ticket']}")
         if work.get("branch"):

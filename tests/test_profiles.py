@@ -59,7 +59,7 @@ def start(monkeypatch, tmp_path):
             monkeypatch.delenv(name)
         monkeypatch.setenv("HOME", str(tmp_path / "home"))
         monkeypatch.setenv("HERETTO_ORG", "acme")
-        monkeypatch.setenv("HERETTO_ACCOUNT", "bot@acme.com")
+        monkeypatch.setenv("HERETTO_USER", "bot@acme.com")
         monkeypatch.setenv("HERETTO_API_TOKEN", "t")
         monkeypatch.setenv("HERETTO_STATE_DIR", str(tmp_path / "state"))
         for name, value in values.items():
@@ -525,9 +525,9 @@ def test_build_for_the_reviewer_profile():
     assert set(m["user_config"]) == {
         "org",
         "base_url",
-        "account",
+        "user",
+        "agent_account",
         "api_token",
-        "accountable_user",
     }
     # Every variable refers to a field that's still there.
     for value in env.values():
@@ -555,9 +555,9 @@ def test_build_for_a_read_only_profile_asks_only_for_credentials():
     assert set(m["user_config"]) == {
         "org",
         "base_url",
-        "account",
+        "user",
+        "agent_account",
         "api_token",
-        "accountable_user",
     }
 
 

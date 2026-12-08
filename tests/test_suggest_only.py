@@ -250,7 +250,7 @@ def _settings(**values):
     return Settings(
         _env_file=None,
         heretto_org="acme",
-        heretto_account="a",
+        heretto_user="a",
         heretto_api_token="t",
         **values,
     )
@@ -260,7 +260,7 @@ def _settings(**values):
 def test_env_variable_turns_it_on(monkeypatch, value):
     monkeypatch.setenv("HERETTO_SUGGEST_ONLY", value)
     settings = Settings(
-        _env_file=None, heretto_org="acme", heretto_account="a", heretto_api_token="t"
+        _env_file=None, heretto_org="acme", heretto_user="a", heretto_api_token="t"
     )
     config = policy_config(settings)
     assert config.suggest_only is True

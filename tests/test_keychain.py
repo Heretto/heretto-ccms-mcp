@@ -21,7 +21,7 @@ def no_token(monkeypatch):
     monkeypatch.setenv("HOME", "/nonexistent")
     monkeypatch.setenv("USERPROFILE", "/nonexistent")
     monkeypatch.setenv("HERETTO_ORG", "acme")
-    monkeypatch.setenv("HERETTO_ACCOUNT", "Bot@Acme.com")
+    monkeypatch.setenv("HERETTO_USER", "Bot@Acme.com")
     monkeypatch.delenv("HERETTO_API_TOKEN", raising=False)
     monkeypatch.delenv("HERETTO_BASE_URL", raising=False)
 
@@ -93,7 +93,7 @@ def test_store_token_uses_the_settings_account(no_token, keychain):
 def test_store_token_asks_for_the_account_without_settings(monkeypatch, keychain):
     monkeypatch.setenv("HERETTO_ENV_FILE", "")
     monkeypatch.setenv("HOME", "/nonexistent")
-    for var in ("HERETTO_ORG", "HERETTO_ACCOUNT", "HERETTO_API_TOKEN"):
+    for var in ("HERETTO_ORG", "HERETTO_USER", "HERETTO_API_TOKEN"):
         monkeypatch.delenv(var, raising=False)
     code, _ = run(
         "store-token", answers=["acme", "https://docs.example.com/", "Me@Acme.com"]

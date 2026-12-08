@@ -79,7 +79,7 @@ def settings() -> Settings:
     return Settings(
         _env_file=None,
         heretto_org="test-org",
-        heretto_account="user@example.com",
+        heretto_user="user@example.com",
         heretto_api_token="not-a-real-password",
     )
 

@@ -4,11 +4,11 @@ Short definitions of the terms in these pages. Each one links to where the term 
 
 **Access picker.** A panel in a Claude Desktop chat where you narrow where the agent works, with a level for each place. It can only narrow what the settings allow. See [The access picker](HOW-IT-WORKS.md#the-access-picker).
 
-**Accountable person.** The person who set up the agent. They enter their own Heretto username: **Your Heretto username** in the settings page and the extension's form, or `HERETTO_ACCOUNTABLE_USER` in a settings file. Every commit names them in an `Accountable-User` line. Writing needs it. See [How the agent's name appears](HOW-IT-WORKS.md#how-the-agents-name-appears).
+**Accountable person.** The person who uses the connector. They enter their own Heretto username: **Your Heretto username** in the settings page and the extension's form, or `HERETTO_USER` in a settings file. Every commit names them. See [How the agent's name appears](HOW-IT-WORKS.md#how-the-agents-name-appears).
 
 **Agent.** The AI assistant that does the work, such as Claude in Claude Desktop or Claude Code. See [The parts](HOW-IT-WORKS.md#the-parts).
 
-**Agent account.** The Heretto CCMS account that the agent signs in with. It is the agent's own account, never a person's. Its permissions in Heretto CCMS are the real limit on what the agent can do. See [Agent identity](HOW-IT-WORKS.md#agent-identity).
+**Agent account.** An optional dedicated Heretto CCMS account for the agent (`HERETTO_AGENT_ACCOUNT`). When configured, the agent signs in with this account instead of the person's own. Its permissions in Heretto CCMS are the real limit on what the agent can do. When not configured, the agent signs in with the person's account (`HERETTO_USER`). See [Agent identity](HOW-IT-WORKS.md#agent-identity).
 
 **Agent ID.** A short name for the agent, recorded in the `Agent` line of every commit: **Name recorded on changes** in the settings page, or `HERETTO_AGENT_ID`. See [How the agent's name appears](HOW-IT-WORKS.md#how-the-agents-name-appears).
 
@@ -28,7 +28,7 @@ Short definitions of the terms in these pages. Each one links to where the term 
 
 **Handle.** A short name for an element, such as `e12`. `read_document` shows it on each element as `mcp:h="e12"`. The agent names the elements that it changes by their handles. If someone changes an element after the agent read it, its handle no longer works. See [Granular edits](HOW-IT-WORKS.md#granular-edits).
 
-**Heretto CCMS.** The component content management system that keeps your content. It enforces the agent account's permissions, locks, each status's editing rule and the history of every change. See [Who enforces what](GOVERNANCE.md#who-enforces-what).
+**Heretto CCMS.** The component content management system that keeps your content. It enforces the account's permissions, locks, each status's editing rule and the history of every change. See [Who enforces what](GOVERNANCE.md#who-enforces-what).
 
 **Level.** How much the agent may do to other people's content in a place:
 
@@ -42,7 +42,7 @@ The level does not apply to the agent's own drafts. See [Your content and other 
 
 **MCP server.** The program that gives the agent its Heretto CCMS tools. It runs on your computer. Before each request to Heretto CCMS, it checks the rules that your settings set. See [The parts](HOW-IT-WORKS.md#the-parts).
 
-**Own draft.** A document that the agent account owns (it created it) and whose status is still a draft, or that has no status. The agent edits its own drafts directly, without tracked changes or comments on its own work. A document stops being the agent's own when it leaves a draft status, or when a person takes ownership of it. See [Your content and other people's](HOW-IT-WORKS.md#your-content-and-other-peoples).
+**Own draft.** A document that the account the agent signs in with owns (it created it) and whose status is still a draft, or that has no status. The agent edits its own drafts directly, without tracked changes or comments on its own work. A document stops being the agent's own when it leaves a draft status, or when a person takes ownership of it. See [Your content and other people's](HOW-IT-WORKS.md#your-content-and-other-peoples).
 
 **Place.** A branch or folder where the agent may change content. Each place has a level for other people's content, and says if the agent can create content there. See [Your content and other people's](HOW-IT-WORKS.md#your-content-and-other-peoples) and [Places and levels](REFERENCE.md#places-and-levels).
 

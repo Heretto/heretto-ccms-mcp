@@ -20,7 +20,7 @@ You need Claude Code, and the MCP server installed in its virtual environment, a
 
 ```env
 HERETTO_ORG=acme
-HERETTO_ACCOUNT=agent-account@example.com
+HERETTO_USER=you@example.com
 
 # Write only in the sandbox folder
 HERETTO_ACCESS=write

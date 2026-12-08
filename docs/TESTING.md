@@ -49,7 +49,7 @@ The new settings apply at Claude's next Heretto tool call. If Claude's list of H
 HERETTO_ACCESS=write
 HERETTO_WRITE_PATHS=master/docs/documents/agent-sandbox
 HERETTO_AGENT_ID=claude-yourname
-HERETTO_ACCOUNTABLE_USER=you@example.com
+HERETTO_USER=you@example.com
 ```
 
 The review tools (suggestions and comments), pausing and impact analysis are on whenever writing is on. See [Review tools and beta tools](REFERENCE.md#review-tools-and-beta-tools).

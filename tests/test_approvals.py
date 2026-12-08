@@ -597,7 +597,7 @@ def test_settings_can_only_make_a_profiles_asks_stricter(tmp_path, monkeypatch):
             monkeypatch.delenv(name)
         monkeypatch.setenv("HOME", str(tmp_path / "home"))
         monkeypatch.setenv("HERETTO_ORG", "acme")
-        monkeypatch.setenv("HERETTO_ACCOUNT", "bot@acme.com")
+        monkeypatch.setenv("HERETTO_USER", "bot@acme.com")
         monkeypatch.setenv("HERETTO_API_TOKEN", "t")
         monkeypatch.setenv("HERETTO_STATE_DIR", str(tmp_path / "state"))
         for name, value in values.items():
@@ -647,7 +647,7 @@ def test_an_unknown_way_to_ask_is_refused_at_start(monkeypatch):
         Settings(
             _env_file=None,
             heretto_org="acme",
-            heretto_account="a@acme.com",
+            heretto_user="a@acme.com",
             heretto_api_token="t",
             heretto_ask_with="smoke",
         )

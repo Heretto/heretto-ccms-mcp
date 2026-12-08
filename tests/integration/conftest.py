@@ -76,7 +76,7 @@ def live_settings(live_config, tmp_path_factory) -> Settings:
     return Settings(
         _env_file=None,
         heretto_org=live_config.org,
-        heretto_account=live_config.account,
+        heretto_user=live_config.account,
         heretto_api_token=live_config.api_token,
         heretto_base_url=live_config.base_url,
         # Never the user's own state folder: it may hold a saved access-picker
@@ -170,7 +170,7 @@ async def reviewer_client(live_config, run_folder, tmp_path_factory):
     settings = Settings(
         _env_file=None,
         heretto_org=live_config.org,
-        heretto_account=account,
+        heretto_user=account,
         heretto_api_token=token,
         heretto_base_url=live_config.base_url,
         heretto_state_dir=str(tmp_path_factory.mktemp("reviewer-state")),
@@ -217,7 +217,7 @@ def make_work_manager(live_client, tmp_path):
             build_workflow_settings(PolicyConfig(version=1, **config)),
             AgentState(tmp_path / name, "integration"),
             agent_id="integration-tests",
-            accountable_user="integration-owner@example.com",
+            user="integration-owner@example.com",
             client_info=lambda: "pytest",
         )
 

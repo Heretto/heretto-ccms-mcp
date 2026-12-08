@@ -32,13 +32,13 @@ If you did not install the MCP server yet, start with the [quick start](../READM
 | Branch author | Everything the account can read | One branch | Direct edits. Tracked changes when you ask, when a place is at Suggest, or when a status requires them |
 | Trusted maintainer | Everything the account can read | Anywhere the account can | Direct edits. Tracked changes when you ask, when a place is at Suggest, or when a status requires them |
 
-In all setups, Heretto's permissions for the agent's account are the outer limit. The agent cannot do more than the account can do.
+In all setups, Heretto's permissions for the account are the outer limit. The agent cannot do more than the account can do.
 
 ## What the default does
 
-If you set only the organization, the account and the API token, you get these defaults:
+If you set only your organization, your account and the API token, you get these defaults:
 
-- **The agent works as its own Heretto account.** Never connect it to a person's own account. Give the account only the permissions that the setup needs. Each setup below says which. See [Agent identity](HOW-IT-WORKS.md#agent-identity).
+- **The agent works as your Heretto account**, unless you set a dedicated agent account (`HERETTO_AGENT_ACCOUNT`). Give the account only the permissions that the setup needs. Each setup below says which. See [Agent identity](HOW-IT-WORKS.md#agent-identity).
 - **The agent is read-only.** It can read everything that the account can read. It cannot change anything. The tools that change content are not in its list. This is why the agent may tell you "I can't make changes".
 - **Once writing is on, edits are direct by default.** The agent does *not* use tracked changes for every change. It makes a tracked change (a suggestion) only in these cases:
   - you ask it to, for example "propose these as tracked changes";
@@ -121,15 +121,13 @@ Nothing changes. The agent's account appears only as a reader.
 
 ### Configuration
 
-**The agent's Heretto account:** its own account, never a person's. Give it read permission only. Then even a wrong setting cannot change content.
-
 **Settings page:** choose **Researcher** (or **Custom** with no places: that is read-only too).
 
 **Settings file:**
 
 ```env
 HERETTO_ORG=acme
-HERETTO_ACCOUNT=agent-account@example.com
+HERETTO_USER=you@example.com
 HERETTO_PROFILE=researcher
 ```
 
@@ -194,7 +192,7 @@ Close a topic in Heretto's editor before you ask the agent to review it. While i
 
 ### Configuration
 
-**The agent's Heretto account:** its own account, never a person's. It needs read permission, and edit permission where it reviews: suggestions and comment anchors are written into the document. Its name is on every suggestion and comment, so writers know which ones are the agent's.
+**The account** needs read permission, and edit permission where it reviews: suggestions and comment anchors are written into the document. If you use a dedicated agent account, its name is on every suggestion and comment, so writers know which ones are the agent's.
 
 **Settings page:**
 
@@ -209,7 +207,6 @@ Close a topic in Heretto's editor before you ask the agent to review it. While i
 ```env
 HERETTO_PROFILE=reviewer
 HERETTO_AGENT_ID=claude-review
-HERETTO_ACCOUNTABLE_USER=you@example.com
 ```
 
 Or, without a profile:
@@ -218,7 +215,6 @@ Or, without a profile:
 HERETTO_ACCESS=write
 HERETTO_SUGGEST_ONLY=true
 HERETTO_AGENT_ID=claude-review
-HERETTO_ACCOUNTABLE_USER=you@example.com
 ```
 
 The built-in profile ([`examples/profiles/reviewer.toml`](../examples/profiles/reviewer.toml)):
@@ -273,9 +269,9 @@ People who want to try the agent's editing safely, or draft new content away fro
 
 ### Configuration
 
-**The agent's Heretto account:** its own account, never a person's. Give it read permission, and edit permission only in the sandbox folder.
+**The account** needs read permission, and edit permission only in the sandbox folder.
 
-First, create the folder in Heretto. Give the agent's account permission to edit there.
+First, create the folder in Heretto. Give the account permission to edit there.
 
 **Settings page:**
 
@@ -292,7 +288,6 @@ For the settings file, you need the folder's path. Ask the agent: "Find the fold
 HERETTO_PROFILE=sandbox
 HERETTO_WRITE_PATHS=master/docs/documents/agent-sandbox
 HERETTO_AGENT_ID=claude-yourname
-HERETTO_ACCOUNTABLE_USER=you@example.com
 ```
 
 Or, without a profile:
@@ -301,7 +296,6 @@ Or, without a profile:
 HERETTO_ACCESS=write
 HERETTO_WRITE_PATHS=master/docs/documents/agent-sandbox
 HERETTO_AGENT_ID=claude-yourname
-HERETTO_ACCOUNTABLE_USER=you@example.com
 ```
 
 > **Always set the write path.** With `HERETTO_ACCESS=write` and no write path or write branch, the agent can change content anywhere the account can.
@@ -359,7 +353,7 @@ Teams that use working branches, and want the agent to do a ticket from start to
 
 ### Configuration
 
-**The agent's Heretto account:** its own account, never a person's. Give it read permission, and edit permission only on the working branch, if your Heretto roles allow that.
+**The account** needs read permission, and edit permission only on the working branch, if your Heretto roles allow that.
 
 First, create the working branch in Heretto.
 
@@ -375,7 +369,6 @@ First, create the working branch in Heretto.
 HERETTO_PROFILE=branch
 HERETTO_WRITE_BRANCHES=export-2026
 HERETTO_AGENT_ID=claude-doc-1432
-HERETTO_ACCOUNTABLE_USER=you@example.com
 ```
 
 Or, without a profile:
@@ -384,7 +377,6 @@ Or, without a profile:
 HERETTO_ACCESS=write
 HERETTO_WRITE_BRANCHES=export-2026
 HERETTO_AGENT_ID=claude-doc-1432
-HERETTO_ACCOUNTABLE_USER=you@example.com
 ```
 
 To limit the agent to one folder on the branch, also set `HERETTO_WRITE_PATHS=export-2026/docs/documents/export`. When you set both, the agent can change content only in that folder, on that branch. A folder on another branch puts the MCP server in [repair mode](TROUBLESHOOTING.md#heretto-is-not-connected-repair-mode). This works with and without the profile. In Claude Desktop, you can also narrow to a folder in the [access picker](HOW-IT-WORKS.md#the-access-picker).
@@ -449,7 +441,7 @@ Documentation managers and experienced teams with large, repeated maintenance wo
 
 ### Configuration
 
-**The agent's Heretto account:** its own account, never a person's. Give it read and edit permission where it maintains content. If it publishes or starts translation jobs, it also needs those permissions in Heretto.
+**The account** needs read and edit permission where it maintains content. If it publishes or starts translation jobs, it also needs those permissions in Heretto.
 
 **Settings page:**
 
@@ -461,7 +453,6 @@ Documentation managers and experienced teams with large, repeated maintenance wo
 ```env
 HERETTO_PROFILE=maintainer
 HERETTO_AGENT_ID=claude-maintenance
-HERETTO_ACCOUNTABLE_USER=you@example.com
 HERETTO_PUBLISH_SCENARIOS=500009
 ```
 
@@ -470,7 +461,6 @@ Or, without a profile:
 ```env
 HERETTO_ACCESS=write
 HERETTO_AGENT_ID=claude-maintenance
-HERETTO_ACCOUNTABLE_USER=you@example.com
 HERETTO_PUBLISH_SCENARIOS=500009
 HERETTO_ENABLE_TOOLS=add_topic_comment,list_publishing_scenarios,publish,get_publish_job,download_publish_output,create_localization_job
 ```
@@ -572,6 +562,6 @@ The review tools come with `access = "write"`. To turn one off, add it to `disab
 ### Share it
 
 - **A few people:** send them the file. Each person saves it in `~/.heretto-ccms-mcp/profiles/`. The settings page then lists it under **Setup**, next to the five ready-made setups. (Or set `HERETTO_PROFILE` to its name in the settings file.)
-- **A whole team:** build the profile into a Claude Desktop extension for your team. Then authors enter only their organization, account and token. See [DEPLOYING.md](DEPLOYING.md).
+- **A whole team:** build the profile into a Claude Desktop extension for your team. Then authors enter only their organization, their account and token, and optionally a dedicated agent account. See [DEPLOYING.md](DEPLOYING.md).
 
 **Other settings can only narrow a profile.** A person can limit a profile further, for example to one folder. They cannot widen it: for example, they cannot turn a reviewer profile into direct editing from the settings page. A setting that contradicts the profile puts the MCP server in repair mode, with a message. See [Profiles](REFERENCE.md#profiles).

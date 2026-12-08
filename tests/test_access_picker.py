@@ -190,7 +190,7 @@ def _session(client, settings):
 
     state = AgentState(
         settings.heretto_state_dir,
-        account_key(settings.base_url, settings.heretto_account),
+        account_key(settings.base_url, settings.auth_account),
     )
     return WorkManager(
         client, build_workflow_settings(with_statuses()), state, "bot"
@@ -237,7 +237,7 @@ async def test_a_choice_saved_by_the_other_session_applies_here(
 
     path = picks_file(
         settings.heretto_state_dir,
-        account_key(settings.base_url, settings.heretto_account),
+        account_key(settings.base_url, settings.auth_account),
     )
     chosen = {
         "read_everywhere": False,
@@ -263,7 +263,7 @@ async def test_an_unreadable_choice_from_the_other_session_refuses_calls(
 
     path = picks_file(
         settings.heretto_state_dir,
-        account_key(settings.base_url, settings.heretto_account),
+        account_key(settings.base_url, settings.auth_account),
     )
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("{not json")

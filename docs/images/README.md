@@ -93,10 +93,10 @@ The Claude Desktop form now has only the connection (Organization, Heretto addre
 
 - **Status: done.** Embedded in all three places. Besides the four boxes, it has a column that says what happens when something goes wider at each layer, and a footer: Heretto's own rules (status editing rules, locks) apply inside every layer.
 - **Goes in:** [SETUPS.md](../SETUPS.md), "How to configure a setup", after "A profile is a limit: other settings can only narrow it". Also [REFERENCE.md](../REFERENCE.md), "How a profile combines with other settings", and [DEPLOYING.md](../DEPLOYING.md), "What authors cannot change".
-- **Alt text:** "Nested boxes: the agent account's Heretto permissions contain the profile, which contains the settings and extension form, which contain the access picker's choice. Each layer can only narrow the one outside it."
+- **Alt text:** "Nested boxes: the account's Heretto permissions contain the profile, which contains the settings and extension form, which contain the access picker's choice. Each layer can only narrow the one outside it."
 - **Why:** "only narrows" is in six places in the docs, and it is the rule that admins and authors get wrong (for example, expecting the form to widen a reviewer profile, or the picker to add a folder). One picture replaces a lot of repetition.
 - **Must show:** four nested rounded boxes, outermost first:
-  1. **Heretto permissions of the agent's account** ("the real limit").
+  1. **Heretto permissions of the account** ("the real limit").
   2. **Profile (Setup)** ("the team's setup; optional").
   3. **Settings file and extension form** ("Allow changes off = read-only").
   4. **Access picker** ("chosen in a chat; only narrows").

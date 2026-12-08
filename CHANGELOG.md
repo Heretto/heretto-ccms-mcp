@@ -28,11 +28,12 @@ and recorded.
   Credential Manager, Linux Secret Service) instead of a settings file.
 
 ### Identity and accountability
-- **The agent has its own account; you are accountable for it.** The person
-  who sets up the agent enters their own Heretto username
-  (`HERETTO_ACCOUNTABLE_USER`, required for writing). Every commit names the
-  agent (`Agent`), its account (`Agent-Account`) and that person
-  (`Accountable-User`). Never one account for several agents or people.
+- **You are accountable for the agent's work.** You enter your own Heretto
+  username (`HERETTO_USER`, always required). By default, your account is
+  used for API calls. Optionally, set `HERETTO_AGENT_ACCOUNT` for a
+  dedicated agent account. Every commit names the agent (`Agent`) and the
+  account; with a dedicated agent account, the commit also names you
+  (`User`). Never one account for several agents or people.
 
 ### Your content and other people's
 - **Levels per place.** Each branch or folder where Claude may change content

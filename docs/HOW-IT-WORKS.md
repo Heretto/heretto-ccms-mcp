@@ -39,25 +39,29 @@ There are three parts:
 
 1. **The agent** is an AI assistant, such as Claude in Claude Desktop or Claude Code. It does the work that you ask for.
 2. **The MCP server** (an MCP server) gives the agent its Heretto tools. It runs on your computer. Before each request to Heretto, it checks the **safety policy**: the limits that the administrator sets.
-3. **Heretto** keeps the content. The agent signs in with its own Heretto account. Heretto's permissions for that account are the real limit. The MCP server's policy can only make them narrower.
+3. **Heretto** keeps the content. The agent signs in with a Heretto account — your own, or a dedicated agent account. Heretto's permissions for that account are the real limit. The MCP server's policy can only make them narrower.
 
 The policy protects against an agent that makes a mistake. It is not a security boundary against an agent that tries to do harm. See [Trust boundary](SECURITY.md#trust-boundary).
 
 ## Agent identity
 
-**The agent must have its own Heretto account. Never connect it to a person's own account.** The agent is a member of the team. Like each person, it needs its own name, role and permissions.
+You always enter your own Heretto username (`HERETTO_USER`, or **Your Heretto username** in the extension's form and the settings page). This identifies you as the person responsible for the agent's work. Every commit names you.
 
-### Why the agent needs its own account
+The agent can sign in with your own account, or with a dedicated agent account. A dedicated account is recommended for teams.
 
-If the agent uses your account, these things go wrong:
+### Using your own account
 
-- **Nobody can tell your work from the agent's.** Commits, the document history, locks and Review panel cards all show one name.
-- **The agent treats your comments and suggestions as its own.** The MCP server keeps other people's comments and suggestions safe. It knows them by their account. With your account, your comments are not "other people's", so the agent can change or remove them. It also cannot tell the comments that are for it from the comments that you wrote for a colleague.
-- **The permissions do not fit the job.** A person's account can usually do much more than the agent's job needs.
-- **The agent can lock you out.** Heretto locks an account for 30 minutes after 5 failed sign-ins. An old token in the agent's settings can lock your own account.
-- **The audit trail is mixed.** Your work and the agent's work are in one history.
+The simplest setup: the agent signs in as you. You only need your username and an API token. This is enough for reading and for getting started with writing.
 
-### What the agent's account should be
+Be aware that when the agent uses your account:
+
+- **Your work and the agent's show one name** in commits, the document history, locks and Review panel cards. The agent ID (`HERETTO_AGENT_ID`) on each commit tells them apart.
+- **The agent treats your comments and suggestions as its own.** The MCP server keeps other people's comments and suggestions safe. It knows them by their account. With your account, your comments are not "other people's", so the agent can change or remove them.
+- **A bad token can lock you out.** Heretto locks an account for 30 minutes after 5 failed sign-ins.
+
+### Using a dedicated agent account
+
+For teams and production use, give the agent its own Heretto account (`HERETTO_AGENT_ACCOUNT`). Then:
 
 - **A dedicated Heretto user**, for example `docs-agent@acme.com`. Your Heretto administrator creates it.
 - **A role that fits the setup.** Give the account the least permission that the setup needs:
@@ -67,8 +71,8 @@ If the agent uses your account, these things go wrong:
 
 ### How the agent's name appears
 
-- **The account** is the author of every commit, lock, tracked change, Review panel card and comment that the agent makes. Commits also name it in an `Agent-Account` line.
-- **The accountable person** is the person who set up the agent: they enter their own Heretto username (`HERETTO_ACCOUNTABLE_USER`, or **Your Heretto username** in the extension's form and the settings page). Every commit names them in an `Accountable-User` line, as the person on whose behalf the agent works. Writing needs it.
+- **The account** is the author of every commit, lock, tracked change, Review panel card and comment that the agent makes. This is the agent account if one is configured, otherwise your own account.
+- **The person** (`HERETTO_USER`) is named on every commit, as the person on whose behalf the agent works. When a dedicated agent account is configured, commits show both the agent account and the person. When you use your own account, commits show your account.
 - **The agent ID** (`HERETTO_AGENT_ID`, or **Name recorded on changes** on the settings page) is a short name for the agent on every commit, in the `Agent` line. Writing needs it.
 
 See [Commits and reasons](#commits-and-reasons) for an example commit message.
@@ -115,6 +119,8 @@ The branch is in the work report and on every commit.
 
 Every change needs a **reason**: why the agent made the change. The reason becomes the commit message in the document's history in Heretto. The MCP server adds lines after it, which the agent cannot change:
 
+With a dedicated agent account:
+
 ```
 Clarify install prerequisites after v4.2 dependency change
 
@@ -123,7 +129,21 @@ Work: Update install docs
 Agent: docs-bot
 Client: claude-code/2.1.0
 Agent-Account: docs-bot@acme.com
-Accountable-User: jane.smith@acme.com
+User: jane.smith@acme.com
+Ticket: DOC-1432
+Branch: master
+```
+
+With your own account:
+
+```
+Clarify install prerequisites after v4.2 dependency change
+
+Work-Id: 7f3c…
+Work: Update install docs
+Agent: docs-bot
+Client: claude-code/2.1.0
+Account: jane.smith@acme.com
 Ticket: DOC-1432
 Branch: master
 ```
@@ -140,7 +160,7 @@ If another person has the document locked, or has it open in Heretto's editor, t
 - **`blocked`**: the agent skipped the document. The work report lists it with the reason:
   - `being_edited`: the document is open in Heretto's editor. Close it, then ask again.
   - `locked_by_other`: another person holds a lock.
-  - `locked_by_another_session_of_this_account`: the agent's account holds a lock that this session did not take. For example, another session, another computer, or a person who signed in as the agent's account.
+  - `locked_by_another_session_of_this_account`: the account the agent signs in with holds a lock that this session did not take. For example, another session, another computer, or someone else signed in with the same account.
 - **`needs_decision`**: the settings say to ask you, and the MCP server could not ask you itself. Tell the agent "wait" or "skip". Where it can, the MCP server asks you directly: **Wait for the lock** or **Skip this document** (see [When Claude asks you](#when-claude-asks-you)).
 
 These are normal results, not errors. By default the agent skips locked documents and continues. The administrator can change this (see [Locking](REFERENCE.md#locking-work-types-metadata-and-protection)). The agent cannot break a lock.
@@ -149,7 +169,7 @@ These are normal results, not errors. By default the agent skips locked document
 
 The agent treats its own work differently from other people's work.
 
-**The agent's own content** is a document that its account owns (Heretto makes the account that creates a document its owner) and that is still a draft. The agent edits its own content directly. It does not put tracked changes or comments on its own drafts, so they stay clean. It adds a comment to its own document only to bring a person in, with one specific question.
+**The agent's own content** is a document that the account it signs in with owns (Heretto makes the account that creates a document its owner) and that is still a draft. The agent edits its own content directly. It does not put tracked changes or comments on its own drafts, so they stay clean. It adds a comment to its own document only to bring a person in, with one specific question.
 
 **Other people's content** gets the level that your settings give its place:
 

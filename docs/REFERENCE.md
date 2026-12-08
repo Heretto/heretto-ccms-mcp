@@ -49,9 +49,9 @@ In the settings file, each line is `NAME=value`, with no spaces around `=` and n
 | Environment variable | Settings page | Default | Effect |
 |---|---|---|---|
 | `HERETTO_ORG` | Organization | Required | Your organization's name: the first part of your Heretto address (`acme` in `acme.heretto.com`) |
-| `HERETTO_ACCOUNT` | The agent's account email | Required | The Heretto account that the agent works as. Use a separate account for the agent |
-| `HERETTO_ACCOUNTABLE_USER` | Your Heretto username | Required for writing | The Heretto username of the person who set up the agent. Every commit names them in an `Accountable-User` line, as the person on whose behalf the agent works. It cannot be the agent's own account. A profile cannot set it. With write access and no accountable person, the MCP server starts in repair mode |
-| `HERETTO_API_TOKEN` | API token | The system keychain | The account's API token. See [Getting your API token](../README.md#getting-your-api-token). If the variable is not set, the MCP server reads the token from the system keychain |
+| `HERETTO_USER` | Your Heretto account | Required | Your own Heretto account email. Every commit names you as the person on whose behalf the agent works. A profile cannot set it |
+| `HERETTO_AGENT_ACCOUNT` | Agent account | Optional | A dedicated Heretto account for the agent. If set, the agent signs in with this account instead of yours. It cannot be the same as `HERETTO_USER`. When not set, your own account is used |
+| `HERETTO_API_TOKEN` | API token | The system keychain | The API token for the account that signs in (`HERETTO_AGENT_ACCOUNT` if set, otherwise `HERETTO_USER`). See [Getting your API token](../README.md#getting-your-api-token). If the variable is not set, the MCP server reads the token from the system keychain |
 | `HERETTO_BASE_URL` | Heretto address | `https://{HERETTO_ORG}.heretto.com` | The address of your Heretto instance. It must be `https://` with nothing after the host name |
 | `TIMEOUT` | — | `30` | The time limit for each request to Heretto, in seconds. This name has no `HERETTO_` prefix. Thus the MCP server cannot find a spelling mistake in it in your environment (only in the settings file) |
 | `HERETTO_ENV_FILE` | — | `~/.heretto-ccms-mcp/.env`, if it exists | The settings file, by absolute path. Empty means the default file |
@@ -129,7 +129,7 @@ The access picker can lower the level and turn off creating during a chat, at an
 
 | Field | What it sets |
 |---|---|
-| Organization, Heretto address, Agent account, API token, Your Heretto username | `HERETTO_ORG`, `HERETTO_BASE_URL`, `HERETTO_ACCOUNT`, `HERETTO_API_TOKEN`, `HERETTO_ACCOUNTABLE_USER`. Claude Desktop keeps the token in secure storage, not in a file |
+| Organization, Heretto address, Your account, API token, Agent account | `HERETTO_ORG`, `HERETTO_BASE_URL`, `HERETTO_USER`, `HERETTO_API_TOKEN`, `HERETTO_AGENT_ACCOUNT`. Claude Desktop keeps the token in secure storage, not in a file |
 
 The extension also reads the settings file, `~/.heretto-ccms-mcp/.env`. The form's connection fields win over the same settings in the file. Until the settings file allows changes, Claude only reads.
 
@@ -1324,8 +1324,7 @@ Put these lines in it, with your values:
 
 ```env
 HERETTO_ORG=acme
-HERETTO_ACCOUNT=agent-account@example.com
-HERETTO_ACCOUNTABLE_USER=you@example.com
+HERETTO_USER=you@example.com
 ```
 
 Each line is `NAME=value`, with no spaces around `=` and no quotes. If your Heretto address is not `https://<organization>.heretto.com`, add `HERETTO_BASE_URL=https://docs.example.com` with your address.

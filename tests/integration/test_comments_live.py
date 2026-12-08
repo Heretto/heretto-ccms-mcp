@@ -193,7 +193,7 @@ async def test_a_suggestion_comes_with_its_card(tools, sandbox, live_client):
     assert made["cards"] == [{"id": sid, "label": "Add:", "text": "five"}]
     assert made["validation"]["regressed"] is False
     [card] = await live_client.get_comments(doc)
-    me = live_client.settings.heretto_account
+    me = live_client.settings.auth_account
     assert (card["id"], card["type"], card["author"]) == (sid, "tracked_change", me)
     assert (card["text"], card["quote"], card["status"]) == ("Add:", "five", "open")
     content = await live_client.get_document_content(doc)
@@ -278,7 +278,7 @@ async def test_card_suggestions_backfills_only_ours(
     """Our older suggestion without a card gets one (its markers take the
     card's ID); a person's card-less suggestion is left alone."""
     doc = await sandbox.create_topic("c-backfill.dita", "Comments", BODY)
-    person = reviewer_client.settings.heretto_account
+    person = reviewer_client.settings.auth_account
     theirs = "0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5"
     millis = int(time.time() * 1000)
     content = (await live_client.get_document_content(doc)).replace(
@@ -318,7 +318,7 @@ async def test_card_suggestions_backfills_only_ours(
     }
     assert (result["others_without_cards"], result["other_authors"]) == (1, [person])
     [card] = await live_client.get_comments(doc)
-    me = live_client.settings.heretto_account
+    me = live_client.settings.auth_account
     assert (card["id"], card["type"], card["author"]) == (new, "tracked_change", me)
     assert (card["text"], card["quote"]) == ("Add:", "five")
     after = await live_client.get_document_content(doc)
@@ -337,7 +337,7 @@ async def test_a_reply_on_a_persons_suggestion(
     store and markers with the card's ID. The agent sees the person's reply
     and answers on the card; the content isn't touched."""
     doc = await sandbox.create_topic("c-their-suggestion.dita", "Comments", BODY)
-    person = reviewer_client.settings.heretto_account
+    person = reviewer_client.settings.auth_account
     card = await reviewer_client.add_comment(
         doc, "Add:", "five", record_type="tracked_change"
     )
@@ -391,7 +391,7 @@ async def test_a_reply_on_a_persons_suggestion(
         "Is five right?",
         "Yes, per the spec.",
     ]
-    assert record["replies"][1]["author"] == live_client.settings.heretto_account
+    assert record["replies"][1]["author"] == live_client.settings.auth_account
     assert await live_client.get_document_content(doc) == stored
     await tools.call("finish_work", summary="Answered a reviewer")
 
@@ -425,7 +425,7 @@ async def test_the_comment_lifecycle_matches_the_editor(tools, sandbox, live_cli
     )
     cid = added["comment_id"]
     anchored = await live_client.get_document_content(doc)
-    me = live_client.settings.heretto_account
+    me = live_client.settings.auth_account
 
     for status in ("resolved", "open", "resolved"):
         result = await tools.call(
@@ -487,7 +487,7 @@ async def test_archiving_a_persons_open_comment(
     record keeps its author; only the status is the agent's."""
     doc = await sandbox.create_topic("c-their-comment.dita", "Comments", BODY)
     original = await live_client.get_document_content(doc)
-    person = reviewer_client.settings.heretto_account
+    person = reviewer_client.settings.auth_account
     record = await reviewer_client.add_comment(doc, "Three or five?", "three seconds")
     cid = record["id"]
     await _anchor(live_client, doc, cid, person)
@@ -514,7 +514,7 @@ async def test_archiving_a_persons_open_comment(
         "closed",
         True,
     )
-    assert record["history"][0]["by"] == live_client.settings.heretto_account
+    assert record["history"][0]["by"] == live_client.settings.auth_account
     await tools.call("finish_work", summary="Archived a comment")
 
 
@@ -553,7 +553,7 @@ async def test_a_whole_topic_comment_while_a_person_holds_the_lock(
     the document. Reply and archive work on it like any comment."""
     doc = await sandbox.create_topic("c-whole-topic.dita", "Comments", BODY)
     original = await live_client.get_document_content(doc)
-    person = reviewer_client.settings.heretto_account
+    person = reviewer_client.settings.auth_account
     await reviewer_client.add_lock(doc)
     try:
         await tools.call("begin_work", title="Comments", intent="Test comments")

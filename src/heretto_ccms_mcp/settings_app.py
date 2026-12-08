@@ -84,8 +84,8 @@ IDLE_SECONDS = 15 * 60
 CONNECTION_KEYS = (
     "HERETTO_ORG",
     "HERETTO_BASE_URL",
-    "HERETTO_ACCOUNT",
-    "HERETTO_ACCOUNTABLE_USER",
+    "HERETTO_USER",
+    "HERETTO_AGENT_ACCOUNT",
 )
 PLACE_KEYS = (
     "HERETTO_ACCESS",
@@ -418,8 +418,8 @@ def form_changes(form: dict, current: dict[str, str]) -> dict[str, Optional[str]
     changes: dict[str, Optional[str]] = {
         "HERETTO_ORG": given("org"),
         "HERETTO_BASE_URL": given("base_url"),
-        "HERETTO_ACCOUNT": given("account"),
-        "HERETTO_ACCOUNTABLE_USER": given("accountable_user"),
+        "HERETTO_USER": given("user"),
+        "HERETTO_AGENT_ACCOUNT": given("agent_account"),
         "HERETTO_PROFILE": profile,
     }
     if current.get("HERETTO_POLICY_FILE"):
@@ -456,9 +456,9 @@ class Problem:
 PAGE_LABELS = {
     "HERETTO_ORG": "Organization",
     "HERETTO_BASE_URL": "Heretto address",
-    "HERETTO_ACCOUNT": "The agent's account email",
+    "HERETTO_USER": "Your Heretto username",
+    "HERETTO_AGENT_ACCOUNT": "Agent account (optional)",
     "HERETTO_API_TOKEN": "API token",
-    "HERETTO_ACCOUNTABLE_USER": "Your Heretto username",
     "HERETTO_PROFILE": "Setup",
     "HERETTO_ACCESS": "Where Claude works",
     "HERETTO_WRITE_BRANCHES": "Where Claude works",
@@ -613,7 +613,7 @@ def _problem(message: str) -> Problem:
 
 
 def _field_of(message: str) -> Optional[str]:
-    # The longest name first: HERETTO_ACCOUNT is inside HERETTO_ACCOUNTABLE_USER.
+    # The longest name first: shorter names can be substrings of longer ones.
     names = (*MANAGED_KEYS, "HERETTO_POLICY_FILE", "HERETTO_DISABLE_TOOLS")
     for name in sorted(names, key=len, reverse=True):
         if name in message:
@@ -665,9 +665,9 @@ async def check_settings(
                         "HERETTO_AGENT_ID",
                     )
                 ]
-            from .server import check_accountable_user
+            from .server import _check_user_identity
 
-            check_accountable_user(settings)
+            _check_user_identity(settings)
 
         async def no_folders(uuid: str) -> str:
             raise PolicyError(
@@ -724,7 +724,7 @@ async def default_client_factory(conn: Connection) -> tuple[HerettoCCMSClient, b
         _env_file=None,
         heretto_org=conn.org,
         heretto_base_url=conn.base_url,
-        heretto_account=conn.account,
+        heretto_user=conn.account,
         heretto_api_token=SecretStr(token),
     )
     return HerettoCCMSClient(settings, policy=Policy(access=Access.READ)), True
@@ -1224,14 +1224,16 @@ def page_state(env_file: Path) -> dict:
         f["id"] for f in BETA_FEATURES if set(f["tools"]) <= enabled
     ]  # ticked only when all of its tools are on
     org = values.get("HERETTO_ORG", "")
-    account = values.get("HERETTO_ACCOUNT", "")
+    user = values.get("HERETTO_USER", "")
+    agent_account = values.get("HERETTO_AGENT_ACCOUNT", "")
+    auth_account = agent_account or user
     token_stored = False
-    if org and account:
-        conn = Connection(org, values.get("HERETTO_BASE_URL"), account, None)
+    if org and auth_account:
+        conn = Connection(org, values.get("HERETTO_BASE_URL"), auth_account, None)
         with contextlib.suppress(Exception):
             from .keychain import load_token
 
-            token_stored = bool(load_token(conn.address, account))
+            token_stored = bool(load_token(conn.address, auth_account))
     token_in_file = bool(file_values.get("HERETTO_API_TOKEN"))
     return {
         "env_file": _shown(env_file),
@@ -1241,8 +1243,8 @@ def page_state(env_file: Path) -> dict:
         "connection": {
             "org": org,
             "base_url": values.get("HERETTO_BASE_URL", ""),
-            "account": account,
-            "accountable_user": values.get("HERETTO_ACCOUNTABLE_USER", ""),
+            "user": user,
+            "agent_account": agent_account,
             "token_stored": token_stored
             or token_in_file
             or bool(os.environ.get("HERETTO_API_TOKEN")),
@@ -1423,14 +1425,16 @@ def build_app(
             return current.get(key) or None
 
         org = value("HERETTO_ORG", "org")
-        account = value("HERETTO_ACCOUNT", "account")
-        if not org or not account:
-            raise ConfigError("Enter the organization and the agent's account first")
+        user = value("HERETTO_USER", "user")
+        agent_account = value("HERETTO_AGENT_ACCOUNT", "agent_account")
+        auth_account = agent_account or user
+        if not org or not auth_account:
+            raise ConfigError("Enter the organization and your Heretto username first")
         token = given.get("token")
         return Connection(
             org,
             value("HERETTO_BASE_URL", "base_url"),
-            account,
+            auth_account,
             token.strip() if isinstance(token, str) and token.strip() else None,
         )
 
@@ -1545,12 +1549,16 @@ def build_app(
 
             # The environment's connection (a Desktop extension's form) wins.
             merged = {**after, **_environment()}
-            if not merged.get("HERETTO_ORG") or not merged.get("HERETTO_ACCOUNT"):
-                raise ConfigError("Enter the organization and the agent's account")
+            auth = (
+                merged.get("HERETTO_AGENT_ACCOUNT")
+                or merged.get("HERETTO_USER", "")
+            )
+            if not merged.get("HERETTO_ORG") or not auth:
+                raise ConfigError("Enter the organization and your Heretto username")
             conn = Connection(
                 merged["HERETTO_ORG"],
                 merged.get("HERETTO_BASE_URL"),
-                merged["HERETTO_ACCOUNT"],
+                auth,
                 None,
             )
             stored_in = await asyncio.to_thread(

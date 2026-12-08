@@ -4,8 +4,8 @@ Claude Desktop passes every settings-form field as an environment variable,
 blank when the user left it empty. The server refuses a setting that is set but
 empty, so blank form fields are dropped here.
 
-The form has only the connection: organization, address, the agent's account
-and token, and the person accountable for the agent's work.
+The form has only the connection: organization, address, the person's account
+and token, and optionally a dedicated agent account.
 Everything else comes from the user's settings file (~/.heretto-ccms-mcp/.env),
 which the settings page edits ("open Heretto settings" in a chat). An
 extension built for a team (build.py --profile) also passes its bundled profile,
@@ -16,11 +16,15 @@ profile decides what may change.
 import os
 
 # Every variable an extension's manifest may pass (tests check they match).
+# Includes both current and deprecated names for backward compatibility.
 FORM_VARIABLES = (
     "HERETTO_ORG",
     "HERETTO_BASE_URL",
-    "HERETTO_ACCOUNT",
+    "HERETTO_USER",
+    "HERETTO_AGENT_ACCOUNT",
     "HERETTO_API_TOKEN",
+    # Deprecated names still accepted from older extension manifests.
+    "HERETTO_ACCOUNT",
     "HERETTO_ACCOUNTABLE_USER",
     # Team builds only (build.py --profile):
     "HERETTO_PROFILE",

@@ -2035,20 +2035,23 @@ async def _verify_scopes(ccms: HerettoCCMSClient) -> None:
             )
 
 
-def check_accountable_user(loaded) -> str:
-    """The person on whose behalf the agent writes: required for writing, and
-    never the agent's own account."""
-    person = loaded.heretto_accountable_user
+def _check_user_identity(loaded) -> str:
+    """The person behind the agent: always HERETTO_USER.  When a dedicated
+    agent account is set, verify it differs from the person."""
+    person = loaded.heretto_user
     if not person:
         raise PolicyError(
-            "Writing requires HERETTO_ACCOUNTABLE_USER: the Heretto username of the "
-            "person who set up the agent, recorded on every change as accountable "
-            "for its work"
+            "Writing requires HERETTO_USER: your own Heretto username, "
+            "recorded on every change as the person accountable for the "
+            "agent's work"
         )
-    if person.casefold() == (loaded.heretto_account or "").strip().casefold():
+    if (
+        loaded.heretto_agent_account
+        and person.casefold() == loaded.heretto_agent_account.strip().casefold()
+    ):
         raise PolicyError(
-            "HERETTO_ACCOUNTABLE_USER is the agent's own account: enter your own "
-            "Heretto username, the person accountable for the agent's work"
+            "HERETTO_USER is the same as HERETTO_AGENT_ACCOUNT: enter your "
+            "own Heretto username, not the agent's account"
         )
     return person
 
@@ -2060,18 +2063,18 @@ async def _start_work_manager(loaded, ccms, workflow_settings) -> WorkManager:
     if not agent_id or not AGENT_ID.fullmatch(agent_id):
         raise PolicyError(
             "Writing requires HERETTO_AGENT_ID: a short name for this agent "
-            "(letters, digits, . _ @ -), recorded on every commit. Give each agent "
-            "its own Heretto account."
+            "(letters, digits, . _ @ -), recorded on every commit."
         )
-    person = check_accountable_user(loaded)
+    person = _check_user_identity(loaded)
     state_dir = Path(loaded.heretto_state_dir).expanduser()
-    state = AgentState(state_dir, account_key(loaded.base_url, loaded.heretto_account))
+    state = AgentState(state_dir, account_key(loaded.base_url, loaded.auth_account))
     work = WorkManager(
         ccms,
         workflow_settings,
         state,
         agent_id,
-        accountable_user=person,
+        user=person,
+        is_own_account=loaded.is_own_account,
         client_info=lambda: client_name,
     )
     # Another session with this account may be running (Claude Desktop starts
@@ -2490,14 +2493,16 @@ def connection() -> dict:
         where = "nowhere (read only)"
     levels = places(client.policy)
     result = {
-        "account": settings.heretto_account,
-        "accountable_user": settings.heretto_accountable_user,
+        "account": settings.auth_account,
+        "user": settings.heretto_user,
         "instance": settings.base_url,
         "settings": settings_source(),
         "changes": where,
         "suggest_only": bool(manager and manager.settings.suggest_only),
         "profile": settings.profile.name if settings.profile else None,
     }
+    if settings.heretto_agent_account:
+        result["agent_account"] = settings.heretto_agent_account
     if levels["places"] or levels["elsewhere"]:
         # What the agent may do to other people's content where it may change
         # content, and whether it may create there. Its own drafts aren't
@@ -2639,15 +2644,20 @@ async def _settings_client(conn):
             env.get("HERETTO_BASE_URL")
             or f"https://{env.get('HERETTO_ORG', '').strip()}.heretto.com"
         ).rstrip("/")
+        env_account = (
+            env.get("HERETTO_AGENT_ACCOUNT")
+            or env.get("HERETTO_ACCOUNT")
+            or env.get("HERETTO_USER", "")
+        )
         if (
             env.get("HERETTO_API_TOKEN")
-            and env.get("HERETTO_ACCOUNT", "").casefold() == same
+            and env_account.casefold() == same
             and env_address == conn.address
         ):
             token = env["HERETTO_API_TOKEN"]
         elif (
             settings is not None
-            and settings.heretto_account.casefold() == same
+            and settings.auth_account.casefold() == same
             and settings.base_url.rstrip("/") == conn.address
         ):
             token = settings.api_token
@@ -2843,7 +2853,7 @@ def _app_available(name: str) -> bool:
 def _picks_path(loaded) -> Path:
     return picks_file(
         Path(loaded.heretto_state_dir),
-        account_key(loaded.base_url, loaded.heretto_account),
+        account_key(loaded.base_url, loaded.auth_account),
     )
 
 
@@ -3864,7 +3874,7 @@ async def _dispatch(
         held = bool(
             manager
             and resource_id in manager.state.locks
-            and lock.holder == client.settings.heretto_account
+            and lock.holder == client.settings.auth_account
             and lock.kind != LockKind.COLLABORATIVE
         )
         return _json(

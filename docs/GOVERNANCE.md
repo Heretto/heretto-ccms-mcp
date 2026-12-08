@@ -21,7 +21,7 @@ Some things can be checked automatically. Some can be controlled. The rest needs
 
 | Checked automatically | Controlled | Decided by people |
 |---|---|---|
-| The XML is well formed and has its DOCTYPE | The agent's own Heretto account and its permissions | Whether the change is correct and complete for the task |
+| The XML is well formed and has its DOCTYPE | The account's Heretto permissions | Whether the change is correct and complete for the task |
 | Heretto CCMS validates the document and its links after each change | Where the agent may read and change content, and at which [level](HOW-IT-WORKS.md#your-content-and-other-peoples) | Where new content belongs in a map |
 | Each edit stays inside the elements it declared ([granular edits](HOW-IT-WORKS.md#granular-edits)) | One branch per unit of work; locks; protected statuses | Merging a branch, and conflicts with other people's work |
 | Other people's comments and suggestions are not changed | Tracked changes where a place or a status requires them | Accepting suggestions, approving and publishing |
@@ -32,10 +32,10 @@ The agent works on its own where its work can be checked, works inside limits wh
 
 ## Who enforces what
 
-- **Heretto CCMS enforces** the agent account's permissions, locks, the history of every change, and each status's editing rule. These hold whatever the agent or its client does.
+- **Heretto CCMS enforces** the account's permissions, locks, the history of every change, and each status's editing rule. These hold whatever the agent or its client does.
 - **The MCP server enforces**, on your computer, the rules for agents: where the agent may work and at which level, units of work, declared targets, protected statuses, suggestions-only mode, and keeping other people's reviews. These are guardrails against mistakes. They hold for every request that goes through the MCP server, but an agent that can use other tools on your computer could go around them. See [Trust boundary](SECURITY.md#trust-boundary).
 
-Our goal is for Heretto CCMS to enforce all of these rules itself. Until then, the agent account's permissions are the real limit: give it only what its job needs.
+Our goal is for Heretto CCMS to enforce all of these rules itself. Until then, the account's permissions are the real limit: give it only what its job needs.
 
 ## Allow, ask or deny
 

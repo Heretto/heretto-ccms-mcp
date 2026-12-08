@@ -130,7 +130,7 @@ async def test_a_job_is_started_in_the_run_folder(sandbox, tools, live_client):
     job = result["job"]
     try:
         assert job["locales"] == ["fr-fr"]
-        assert job["manager"] == live_client.settings.heretto_account
+        assert job["manager"] == live_client.settings.auth_account
         listed = await tools.call(
             "list_localization_jobs", resource_id=map_id, status="active"
         )

@@ -20,10 +20,10 @@ def test_custom_base_url_overrides_org(settings):
 
 def test_reads_documented_env_vars(monkeypatch):
     monkeypatch.setenv("HERETTO_ORG", "acme")
-    monkeypatch.setenv("HERETTO_ACCOUNT", "me@acme.com")
+    monkeypatch.setenv("HERETTO_USER", "me@acme.com")
     monkeypatch.setenv("HERETTO_API_TOKEN", "secret")
     s = Settings(_env_file=None)
-    assert (s.heretto_org, s.heretto_account, s.api_token) == (
+    assert (s.heretto_org, s.heretto_user, s.api_token) == (
         "acme",
         "me@acme.com",
         "secret",
@@ -31,7 +31,7 @@ def test_reads_documented_env_vars(monkeypatch):
 
 
 def test_missing_credentials_raise(monkeypatch):
-    for var in ("HERETTO_ORG", "HERETTO_ACCOUNT", "HERETTO_API_TOKEN"):
+    for var in ("HERETTO_ORG", "HERETTO_USER", "HERETTO_API_TOKEN"):
         monkeypatch.delenv(var, raising=False)
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
@@ -46,7 +46,7 @@ def test_dotenv_in_working_directory_is_ignored(monkeypatch, tmp_path):
     )
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    for var, value in (("ORG", "acme"), ("ACCOUNT", "u"), ("API_TOKEN", "p")):
+    for var, value in (("ORG", "acme"), ("USER", "u"), ("API_TOKEN", "p")):
         monkeypatch.setenv(f"HERETTO_{var}", value)
     s = get_settings()
     assert s.base_url == "https://acme.heretto.com"
@@ -55,10 +55,10 @@ def test_dotenv_in_working_directory_is_ignored(monkeypatch, tmp_path):
 
 def test_env_file_is_read_only_when_named(monkeypatch, tmp_path):
     env = tmp_path / "heretto.env"
-    env.write_text("HERETTO_ORG=acme\nHERETTO_ACCOUNT=u\nHERETTO_API_TOKEN=p\n")
+    env.write_text("HERETTO_ORG=acme\nHERETTO_USER=u\nHERETTO_API_TOKEN=p\n")
     monkeypatch.setenv("HERETTO_ENV_FILE", str(env))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    for var in ("HERETTO_ORG", "HERETTO_ACCOUNT", "HERETTO_API_TOKEN"):
+    for var in ("HERETTO_ORG", "HERETTO_USER", "HERETTO_API_TOKEN"):
         monkeypatch.delenv(var, raising=False)
     assert get_settings().heretto_org == "acme"
 
@@ -73,11 +73,11 @@ def test_default_env_file_in_home_is_read(monkeypatch, tmp_path):
     home = tmp_path / "home"
     (home / ".heretto-ccms-mcp").mkdir(parents=True)
     (home / ".heretto-ccms-mcp" / ".env").write_text(
-        "HERETTO_ORG=acme\nHERETTO_ACCOUNT=u\nHERETTO_API_TOKEN=p\n"
+        "HERETTO_ORG=acme\nHERETTO_USER=u\nHERETTO_API_TOKEN=p\n"
     )
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.delenv("HERETTO_ENV_FILE", raising=False)
-    for var in ("HERETTO_ORG", "HERETTO_ACCOUNT", "HERETTO_API_TOKEN"):
+    for var in ("HERETTO_ORG", "HERETTO_USER", "HERETTO_API_TOKEN"):
         monkeypatch.delenv(var, raising=False)
     assert get_settings().heretto_org == "acme"
 
@@ -85,7 +85,7 @@ def test_default_env_file_in_home_is_read(monkeypatch, tmp_path):
 def test_unknown_keys_in_env_file_are_refused(monkeypatch, tmp_path):
     env = tmp_path / "heretto.env"
     env.write_text(
-        "HERETTO_ORG=acme\nHERETTO_ACCOUNT=u\nHERETTO_API_TOKEN=p\n"
+        "HERETTO_ORG=acme\nHERETTO_USER=u\nHERETTO_API_TOKEN=p\n"
         "HERETTO_WRITE_PATH=dev/docs/documents/sandbox\n"
     )
     monkeypatch.setenv("HERETTO_ENV_FILE", str(env))
@@ -95,7 +95,7 @@ def test_unknown_keys_in_env_file_are_refused(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("typo", ["HERETTO_WRITE_PATH", "HERETTO_READPATHS"])
 def test_unknown_heretto_variables_are_refused(monkeypatch, typo):
-    for var, value in (("ORG", "acme"), ("ACCOUNT", "u"), ("API_TOKEN", "p")):
+    for var, value in (("ORG", "acme"), ("USER", "u"), ("API_TOKEN", "p")):
         monkeypatch.setenv(f"HERETTO_{var}", value)
     monkeypatch.setenv(typo, "dev/docs/documents/sandbox")
     with pytest.raises(ConfigError, match=typo):
@@ -104,7 +104,7 @@ def test_unknown_heretto_variables_are_refused(monkeypatch, typo):
 
 def test_integration_test_variables_are_not_unknown(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
-    for var, value in (("ORG", "acme"), ("ACCOUNT", "u"), ("API_TOKEN", "p")):
+    for var, value in (("ORG", "acme"), ("USER", "u"), ("API_TOKEN", "p")):
         monkeypatch.setenv(f"HERETTO_{var}", value)
     monkeypatch.setenv("HERETTO_TEST_ORG", "x")
     get_settings()
@@ -127,7 +127,7 @@ def test_base_url_must_be_a_plain_https_origin(url):
         Settings(
             _env_file=None,
             heretto_org="acme",
-            heretto_account="u",
+            heretto_user="u",
             heretto_api_token="p",
             heretto_base_url=url,
         )
@@ -137,7 +137,7 @@ def test_base_url_trailing_slash_is_fine():
     s = Settings(
         _env_file=None,
         heretto_org="acme",
-        heretto_account="u",
+        heretto_user="u",
         heretto_api_token="p",
         heretto_base_url="https://docs.example.com/",
     )
@@ -148,7 +148,7 @@ def test_base_url_trailing_slash_is_fine():
 def test_org_must_be_a_plain_name(org):
     with pytest.raises(ValidationError):
         Settings(
-            _env_file=None, heretto_org=org, heretto_account="u", heretto_api_token="p"
+            _env_file=None, heretto_org=org, heretto_user="u", heretto_api_token="p"
         )
 
 
@@ -163,7 +163,7 @@ def test_paths_must_be_absolute(field):
         Settings(
             _env_file=None,
             heretto_org="acme",
-            heretto_account="u",
+            heretto_user="u",
             heretto_api_token="p",
             **{field: "relative/path"},
         )
@@ -173,7 +173,7 @@ def test_home_relative_paths_are_fine():
     s = Settings(
         _env_file=None,
         heretto_org="acme",
-        heretto_account="u",
+        heretto_user="u",
         heretto_api_token="p",
         heretto_state_dir="~/state",
     )
@@ -203,9 +203,9 @@ def test_set_but_empty_policy_variables_are_refused(settings, field, value):
 
 def test_config_errors_never_echo_values(monkeypatch, tmp_path):
     env = tmp_path / "heretto.env"
-    env.write_text("HERETTO_ORG=acme\nHERETTO_ACCOUNT=u\nHERETTO_PASSWROD=hunter2\n")
+    env.write_text("HERETTO_ORG=acme\nHERETTO_USER=u\nHERETTO_PASSWROD=hunter2\n")
     monkeypatch.setenv("HERETTO_ENV_FILE", str(env))
-    for var in ("HERETTO_ORG", "HERETTO_ACCOUNT", "HERETTO_API_TOKEN"):
+    for var in ("HERETTO_ORG", "HERETTO_USER", "HERETTO_API_TOKEN"):
         monkeypatch.delenv(var, raising=False)
     with pytest.raises(ConfigError) as e:
         get_settings()
@@ -245,7 +245,7 @@ def test_example_env_file_is_valid(monkeypatch, tmp_path):
 
 
 def _creds():
-    return dict(heretto_org="acme", heretto_account="a", heretto_api_token="t")
+    return dict(heretto_org="acme", heretto_user="a", heretto_api_token="t")
 
 
 def test_upload_dirs_are_off_by_default():
@@ -286,7 +286,7 @@ def test_publish_scenarios_must_be_ascii_digits(value):
         Settings(
             _env_file=None,
             heretto_org="o",
-            heretto_account="a@example.com",
+            heretto_user="a@example.com",
             heretto_api_token="t",
             heretto_publish_scenarios=value,
         )
@@ -313,7 +313,7 @@ def _env_file(monkeypatch, tmp_path, text):
     env = tmp_path / "heretto.env"
     env.write_text(text)
     monkeypatch.setenv("HERETTO_ENV_FILE", str(env))
-    for var in ("HERETTO_ORG", "HERETTO_ACCOUNT", "HERETTO_API_TOKEN"):
+    for var in ("HERETTO_ORG", "HERETTO_USER", "HERETTO_API_TOKEN"):
         monkeypatch.delenv(var, raising=False)
     return env
 
@@ -327,7 +327,7 @@ def test_an_empty_token_line_is_an_error_not_the_keychain(
     env = _env_file(
         monkeypatch,
         tmp_path,
-        f"HERETTO_ORG=acme\nHERETTO_ACCOUNT=u\nHERETTO_API_TOKEN={value}\n",
+        f"HERETTO_ORG=acme\nHERETTO_USER=u\nHERETTO_API_TOKEN={value}\n",
     )
     store_token("https://acme.heretto.com", "u", "stored")
     with pytest.raises(ConfigError) as refused:
@@ -341,17 +341,17 @@ def test_an_empty_token_line_is_an_error_not_the_keychain(
 def test_without_a_token_line_the_keychain_is_used(monkeypatch, tmp_path, keychain):
     from heretto_ccms_mcp.keychain import store_token
 
-    _env_file(monkeypatch, tmp_path, "HERETTO_ORG=acme\nHERETTO_ACCOUNT=u\n")
+    _env_file(monkeypatch, tmp_path, "HERETTO_ORG=acme\nHERETTO_USER=u\n")
     store_token("https://acme.heretto.com", "u", "stored")
     assert get_settings().api_token == "stored"
 
 
 @pytest.mark.parametrize(
-    "name", ["HERETTO_ORG", "HERETTO_ACCOUNT", "HERETTO_AGENT_ID", "HERETTO_API_TOKEN"]
+    "name", ["HERETTO_ORG", "HERETTO_USER", "HERETTO_AGENT_ID", "HERETTO_API_TOKEN"]
 )
 @pytest.mark.parametrize("value", ["", " "])
 def test_empty_values_stop_the_server(monkeypatch, tmp_path, name, value):
-    lines = {"HERETTO_ORG": "acme", "HERETTO_ACCOUNT": "u", "HERETTO_API_TOKEN": "t"}
+    lines = {"HERETTO_ORG": "acme", "HERETTO_USER": "u", "HERETTO_API_TOKEN": "t"}
     lines[name] = value
     _env_file(monkeypatch, tmp_path, "".join(f"{k}={v}\n" for k, v in lines.items()))
     with pytest.raises(ConfigError, match=f"{name} is set but empty"):
@@ -362,7 +362,7 @@ def test_empty_values_from_the_environment_stop_the_server(monkeypatch, tmp_path
     monkeypatch.setenv("HERETTO_ENV_FILE", "")
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("HERETTO_ORG", "acme")
-    monkeypatch.setenv("HERETTO_ACCOUNT", "u")
+    monkeypatch.setenv("HERETTO_USER", "u")
     monkeypatch.setenv("HERETTO_API_TOKEN", "")
     with pytest.raises(ConfigError, match="HERETTO_API_TOKEN is set but empty"):
         get_settings()
@@ -412,6 +412,6 @@ def test_style_guide_cant_be_a_hidden_file(tmp_path):
         Settings(
             _env_file=None,
             heretto_org="o",
-            heretto_account="a@b.c",
+            heretto_user="a@b.c",
             heretto_style_guide=str(secret),
         )

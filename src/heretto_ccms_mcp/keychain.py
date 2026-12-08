@@ -99,7 +99,7 @@ def _account(ask) -> tuple[str, str, bool]:
         settings = read_settings()
         return (
             settings.base_url,
-            settings.heretto_account,
+            settings.auth_account,
             bool(settings.heretto_api_token),
         )
     except ConfigError:

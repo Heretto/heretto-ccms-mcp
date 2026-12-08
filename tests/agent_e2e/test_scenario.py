@@ -121,11 +121,11 @@ class Run:
         env = {
             "HERETTO_BASE_URL": self.config.base_url,
             "HERETTO_ORG": self.config.org,
-            "HERETTO_ACCOUNT": account,
+            "HERETTO_USER": "integration-owner@example.com",
+            "HERETTO_AGENT_ACCOUNT": account,
             "HERETTO_API_TOKEN": token,
             "HERETTO_POLICY_FILE": str(policy),
             "HERETTO_AGENT_ID": f"scenario-{role}",
-            "HERETTO_ACCOUNTABLE_USER": "integration-owner@example.com",
             "HERETTO_STATE_DIR": str(self.dir / f"state-{role}"),
             "HERETTO_STYLE_GUIDE": str(STYLE_GUIDE),
             # The scenarios exercise the beta review and publishing tools.

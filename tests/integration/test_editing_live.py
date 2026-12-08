@@ -472,7 +472,7 @@ async def test_a_replacement_of_a_step_a_person_commented_on(
     doc_id = await sandbox.client.create_document(
         sandbox.folder_id, "attr-replace-commented.dita", TASK
     )
-    person = reviewer_client.settings.heretto_account
+    person = reviewer_client.settings.auth_account
     card = await reviewer_client.add_comment(doc_id, "Is this right?", "Wait")
     comment = card["id"]
     millis = int(__import__("time").time() * 1000)

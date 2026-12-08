@@ -142,11 +142,11 @@ class StoryRun:
         env = {
             "HERETTO_BASE_URL": self.config.base_url,
             "HERETTO_ORG": self.config.org,
-            "HERETTO_ACCOUNT": self.config.account,
+            "HERETTO_USER": "story-owner@example.com",
+            "HERETTO_AGENT_ACCOUNT": self.config.account,
             "HERETTO_API_TOKEN": self.config.api_token,
             "HERETTO_POLICY_FILE": str(policy),
             "HERETTO_AGENT_ID": f"story-{self.story.id}",
-            "HERETTO_ACCOUNTABLE_USER": "story-owner@example.com",
             "HERETTO_STATE_DIR": str(self.dir / "state"),
             "HERETTO_STYLE_GUIDE": str(STYLE_GUIDE),
             "HERETTO_ENABLE_TOOLS": ",".join(sorted(BETA_TOOLS)),

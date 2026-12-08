@@ -1616,7 +1616,7 @@ async def test_begin_and_current_work_name_the_connection(tools, settings, monke
     monkeypatch.setattr(server_module, "settings_source", lambda: SETTINGS_PATH)
     started = await tools("begin_work", title="t", intent="i")
     connection = started["connection"]
-    assert connection["account"] == settings.heretto_account
+    assert connection["account"] == settings.auth_account
     assert connection["instance"] == settings.base_url
     assert connection["settings"] == SETTINGS_PATH  # the full block, in full
     assert connection["changes"] == "anywhere the account can"
@@ -1631,7 +1631,7 @@ def assert_minimal_connection(message, settings):
     """Security scan 2026-11-30 B8: refusals name the account, where changes
     are allowed and the settings file's name, but not the instance or the
     file's full path (which names the user's home folder)."""
-    assert f"Connected as {settings.heretto_account}" in message
+    assert f"Connected as {settings.auth_account}" in message
     assert "settings from .env;" in message
     assert SETTINGS_PATH not in message and "/Users/someone" not in message
     assert settings.base_url not in message

@@ -162,7 +162,7 @@ def test_only_authenticated_calls_keep_the_page_open(tmp_path):
 def test_the_token_is_never_sent_back(tmp_path, keychain):
     client, env_file, _ = make(tmp_path)
     env_file.write_text(
-        "HERETTO_ORG=acme\nHERETTO_ACCOUNT=bot@acme.com\nHERETTO_API_TOKEN=tok-in-file\n"
+        "HERETTO_ORG=acme\nHERETTO_USER=bot@acme.com\nHERETTO_API_TOKEN=tok-in-file\n"
     )
     signed_in(client)
     state = client.get("/api/state", headers=HEADERS)
@@ -275,8 +275,8 @@ def test_options_become_settings():
 FORM = {
     "connection": {
         "org": "acme",
-        "account": "bot@acme.com",
-        "accountable_user": "jane@acme.com",
+        "user": "jane@acme.com",
+        "agent_account": "bot@acme.com",
         "token": "new-token",
     },
     "profile": "",
@@ -306,8 +306,8 @@ def test_save_writes_settings_and_the_token_goes_to_the_keychain(tmp_path, keych
     assert envfile.read(env_file) | {} == {
         "HERETTO_WHEN_LOCKED": "wait",
         "HERETTO_ORG": "acme",
-        "HERETTO_ACCOUNT": "bot@acme.com",
-        "HERETTO_ACCOUNTABLE_USER": "jane@acme.com",
+        "HERETTO_USER": "jane@acme.com",
+        "HERETTO_AGENT_ACCOUNT": "bot@acme.com",
         "HERETTO_ACCESS": "write",
         "HERETTO_WRITE_BRANCHES": "agent-work,staging:suggest",
         "HERETTO_AGENT_ID": "claude-docs",
@@ -347,7 +347,7 @@ def test_settings_from_the_environment_are_not_written(tmp_path, monkeypatch):
     assert state["fixed"] == ["HERETTO_ORG"]
     form = {
         **FORM,
-        "connection": {"account": "bot@acme.com", "accountable_user": "jane@acme.com"},
+        "connection": {"user": "jane@acme.com", "agent_account": "bot@acme.com"},
     }
     assert client.post("/api/save", json={"form": form}, headers=HEADERS).json()["ok"]
     assert "HERETTO_ORG" not in envfile.read(env_file)
@@ -622,7 +622,8 @@ async def test_a_bad_agent_id_is_a_problem():
     problems = await settings_app.check_settings(
         {
             "HERETTO_ORG": "acme",
-            "HERETTO_ACCOUNT": "bot@acme.com",
+            "HERETTO_USER": "jane@acme.com",
+            "HERETTO_AGENT_ACCOUNT": "bot@acme.com",
             "HERETTO_ACCESS": "write",
             "HERETTO_AGENT_ID": "Claude Bot",
         }
@@ -630,20 +631,20 @@ async def test_a_bad_agent_id_is_a_problem():
     assert problems and problems[0].field == "HERETTO_AGENT_ID"
 
 
-async def test_writing_needs_the_accountable_person_and_says_where():
+async def test_writing_needs_a_user_distinct_from_the_agent():
     values = {
         "HERETTO_ORG": "acme",
-        "HERETTO_ACCOUNT": "bot@acme.com",
+        "HERETTO_USER": "jane@acme.com",
+        "HERETTO_AGENT_ACCOUNT": "bot@acme.com",
         "HERETTO_ACCESS": "write",
         "HERETTO_AGENT_ID": "claude-docs",
     }
-    problems = await settings_app.check_settings(values)
-    assert problems and problems[0].field == "HERETTO_ACCOUNTABLE_USER"
-    same = {**values, "HERETTO_ACCOUNTABLE_USER": "Bot@acme.com"}
+    # Same user and agent account: refused.
+    same = {**values, "HERETTO_USER": "Bot@acme.com"}
     problems = await settings_app.check_settings(same)
-    assert "agent's own account" in problems[0].message
-    ok = {**values, "HERETTO_ACCOUNTABLE_USER": "jane@acme.com"}
-    assert await settings_app.check_settings(ok) == []
+    assert problems and "same as" in problems[0].message.lower()
+    # Different: fine.
+    assert await settings_app.check_settings(values) == []
 
 
 def test_a_relative_env_file_is_refused(monkeypatch):
@@ -656,8 +657,8 @@ def test_save_takes_the_connection_from_the_environment(
     tmp_path, keychain, monkeypatch
 ):
     monkeypatch.setenv("HERETTO_ORG", "acme")
-    monkeypatch.setenv("HERETTO_ACCOUNT", "bot@acme.com")
-    monkeypatch.setenv("HERETTO_ACCOUNTABLE_USER", "jane@acme.com")  # the form's
+    monkeypatch.setenv("HERETTO_USER", "jane@acme.com")
+    monkeypatch.setenv("HERETTO_AGENT_ACCOUNT", "bot@acme.com")
     client, env_file, _ = make(tmp_path)
     signed_in(client)
     form = {**FORM, "connection": {"token": "new-token"}}
@@ -861,7 +862,7 @@ def test_configure_refuses_unknown_arguments(monkeypatch):
             "Edit for other people's content in dev.",
         ),
         (
-            "HERETTO_ACCOUNTABLE_USER is required for writing",
+            "HERETTO_USER is required for writing",
             "“Your Heretto username” is required for writing",
         ),
     ],

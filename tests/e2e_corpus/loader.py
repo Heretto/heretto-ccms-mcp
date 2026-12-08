@@ -80,7 +80,7 @@ async def scoped_client(
     settings = Settings(
         _env_file=None,
         heretto_org=config.org,
-        heretto_account=account,
+        heretto_user=account,
         heretto_api_token=token,
         heretto_base_url=config.base_url,
     )

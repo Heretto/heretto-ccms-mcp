@@ -248,10 +248,10 @@ def fresh_server(monkeypatch, api, tmp_path):
     monkeypatch.setattr(server_module, "client", None)
     monkeypatch.setattr(server_module, "settings", None)
     monkeypatch.setattr(server_module, "manager", None)
-    for var in ("HERETTO_ORG", "HERETTO_ACCOUNT", "HERETTO_API_TOKEN"):
+    for var in ("HERETTO_ORG", "HERETTO_USER", "HERETTO_API_TOKEN"):
         monkeypatch.setenv(var, "test-org" if var == "HERETTO_ORG" else "x")
     monkeypatch.setenv("HERETTO_AGENT_ID", "test-agent")
-    monkeypatch.setenv("HERETTO_ACCOUNTABLE_USER", "jane@acme.com")
+    monkeypatch.setenv("HERETTO_AGENT_ACCOUNT", "agent@acme.com")
     monkeypatch.setenv("HERETTO_STATE_DIR", str(tmp_path / "state"))
 
     def settings_without_dotenv():
@@ -381,26 +381,26 @@ async def test_writes_require_an_agent_id(fresh_server, monkeypatch):
     assert fresh_server.client is None
 
 
-async def test_writes_require_the_accountable_person(fresh_server, monkeypatch):
+async def test_writes_require_the_user(fresh_server, monkeypatch):
     """The person who set up the agent is recorded on every change: writing
-    without them is refused (repair mode), and they can't be the agent's own
-    account."""
+    without them is refused, and they can't be the agent's own account."""
+    from pydantic import ValidationError
+
     monkeypatch.setenv("HERETTO_ACCESS", "write")
-    monkeypatch.delenv("HERETTO_ACCOUNTABLE_USER")
-    with pytest.raises(PolicyError, match="HERETTO_ACCOUNTABLE_USER"):
+    monkeypatch.delenv("HERETTO_USER")
+    with pytest.raises(ValidationError, match="HERETTO_USER"):
         await fresh_server.initialize()
-    monkeypatch.setenv("HERETTO_ACCOUNTABLE_USER", " X ")  # the agent's account
+    monkeypatch.setenv("HERETTO_USER", " agent@acme.com ")  # same as agent account
     with pytest.raises(PolicyError, match="your own Heretto username"):
         await fresh_server.initialize()
 
 
-def test_the_accountable_person_is_one_plain_line():
-    with pytest.raises(ValueError, match="HERETTO_ACCOUNTABLE_USER"):
+def test_the_user_is_one_plain_line():
+    with pytest.raises(ValueError, match="HERETTO_USER"):
         Settings(
             _env_file=None,
             heretto_org="acme",
-            heretto_account="bot@acme.com",
-            heretto_accountable_user="jane\nAgent: someone",
+            heretto_user="jane\nAgent: someone",
         )
 
 
@@ -421,7 +421,8 @@ async def test_startup_recovers_unfinished_commits(
 
     monkeypatch.setenv("HERETTO_ACCESS", "write")
     state = AgentState(
-        tmp_path / "state", account_key("https://test-org.heretto.com", "x")
+        tmp_path / "state",
+        account_key("https://test-org.heretto.com", "agent@acme.com"),
     )
     state.add_commit(CID)
     api.add("POST", f"/rest/commits/{CID}")
@@ -443,7 +444,8 @@ async def test_startup_succeeds_while_another_session_works(
 
     monkeypatch.setenv("HERETTO_ACCESS", "write")
     other = AgentState(
-        tmp_path / "state", account_key("https://test-org.heretto.com", "x")
+        tmp_path / "state",
+        account_key("https://test-org.heretto.com", "agent@acme.com"),
     )
     other.acquire_instance_lock()
     other.add_commit(CID)  # the other session's open commit is left alone
@@ -465,7 +467,8 @@ async def test_startup_releases_the_account_after_recovering(
     monkeypatch.setenv("HERETTO_ACCESS", "write")
     await fresh_server.initialize()
     other = AgentState(
-        tmp_path / "state", account_key("https://test-org.heretto.com", "x")
+        tmp_path / "state",
+        account_key("https://test-org.heretto.com", "agent@acme.com"),
     )
     assert other.try_acquire()
     other.release_instance_lock()

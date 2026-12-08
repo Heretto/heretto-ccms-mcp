@@ -58,7 +58,7 @@ class Colleague:
             Settings(
                 _env_file=None,
                 heretto_org=config.org,
-                heretto_account=self.account,
+                heretto_user=self.account,
                 heretto_api_token=self._token,
                 heretto_base_url=config.base_url,
             )

@@ -26,12 +26,12 @@ Read [SETUPS.md](SETUPS.md) first, to choose the setup that your team needs.
 
 ## 1. Prepare Heretto
 
-- **Agent accounts, never personal accounts.** Each agent works as a Heretto account of its own, never as an author's own login. See [Agent identity](HOW-IT-WORKS.md#agent-identity) for why. For a team:
+- **Dedicated agent accounts.** For a team rollout, each agent should work as a dedicated Heretto account (`HERETTO_AGENT_ACCOUNT`), not the author's own login. See [Own account or dedicated agent account](SECURITY.md#own-account-or-dedicated-agent-account) for why.
   - **One agent account for each author**, for example "Jane's agent" (`jane-agent@acme.com`). You can then see which author's agent did what, and give each account its own permissions. Each author has their own token, so there is no shared token to replace everywhere.
   - **Never one account for several agents or authors.** The history could not tell whose agent made a change, a token change would hit everyone at once, and every author's failed sign-ins would count toward one account lock.
-  - **Each author enters their own Heretto username** in the extension's form. Every commit records it as the person accountable for the agent's work.
+  - **Each author enters their own Heretto username** (`HERETTO_USER`) in the extension's form. Every commit records it as the person accountable for the agent's work.
 - **Permissions.** Give each agent account a role with only the permissions that the setup needs: read only for a Researcher, and edit permission only where the setup changes content. Heretto's permissions are the outer limit: the profile can only narrow them.
-- **API tokens.** Each author creates a token for their agent's account. See [Getting your API token](../README.md#getting-your-api-token).
+- **API tokens.** Each author creates a token for their agent account. See [Getting your API token](../README.md#getting-your-api-token).
 - **Stored status values.** If the profile protects statuses or allows status values, find your organization's stored values. Use a test setup with writing on, for example the [Sandbox author](SETUPS.md#3-sandbox-author) setup. Ask the agent to start a unit of work and show the statuses. The result lists each status's stored name.
 
 ## 2. Write and test the profile

@@ -85,8 +85,11 @@ SETTINGS_KEYS = (
 # Never in a profile: credentials belong to each person, and a profile carries
 # its own policy and is itself the selection.
 FORBIDDEN_KEYS = {
-    "account": "the account is each person's own",
+    "user": "the user is each person's own",
+    "agent_account": "the agent account is each person's own",
     "api_token": "the API token is each person's own",
+    # Deprecated names still forbidden so old profiles get a clear error.
+    "account": "the account is each person's own",
     "accountable_user": "the person accountable is each person's own",
     "policy_file": "put the policy in the profile's [policy] table",
     "profile": "a profile can't select another",

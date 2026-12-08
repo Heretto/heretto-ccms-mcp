@@ -56,9 +56,9 @@ If the MCP server cannot start at all, or Claude has no Heretto tools, the MCP s
 | `names unknown tool(s)` | A tool name in `HERETTO_ENABLE_TOOLS` or `HERETTO_DISABLE_TOOLS` is spelled wrong. The message lists the valid names |
 | `HERETTO_ENV_FILE must name an existing file` | The path to the settings file is wrong. Use the full path |
 | `Writing requires HERETTO_AGENT_ID` | Add `HERETTO_AGENT_ID` (in the settings page: **Name recorded on changes**) |
-| `Writing requires HERETTO_ACCOUNTABLE_USER` | Enter your own Heretto username: in Claude Desktop, in the extension's form; otherwise under **Connection** in the settings page (`HERETTO_ACCOUNTABLE_USER`) |
-| `HERETTO_ACCOUNTABLE_USER is the agent's own account` | Enter your own username, not the agent's account |
-| `No API token` | The token is not in the keychain for this account. Run `store-token` (see [Installing by hand](REFERENCE.md#installing-by-hand)). If you changed `HERETTO_ACCOUNT` or `HERETTO_BASE_URL`, store it again: the keychain keeps one token for each account and address |
+| `Writing requires HERETTO_USER` | Enter your own Heretto username: in Claude Desktop, in the extension's form; otherwise under **Connection** in the settings page (`HERETTO_USER`) |
+| `HERETTO_USER is the same as HERETTO_AGENT_ACCOUNT` | Enter your own username for `HERETTO_USER`, not the agent account's |
+| `No API token` | The token is not in the keychain for this account. Run `store-token` (see [Installing by hand](REFERENCE.md#installing-by-hand)). If you changed `HERETTO_USER`, `HERETTO_AGENT_ACCOUNT` or `HERETTO_BASE_URL`, store it again: the keychain keeps one token for each account and address |
 | `There's no system keychain available here` | On Linux without a desktop: put `HERETTO_API_TOKEN` in the settings file |
 | `HERETTO_POLICY_FILE cannot be combined with` | Use a policy file or the simple settings, not both |
 | `Scope ...: branch ... doesn't exist` or `repository ... doesn't exist` | A path in `HERETTO_WRITE_PATHS` or the policy is wrong. Find it again (see [Finding paths and IDs](REFERENCE.md#finding-paths-and-ids)) |
@@ -84,7 +84,7 @@ Settings in your environment win over the settings file. If a setting seems to h
 The MCP server started read-only. This is the default.
 
 - **Settings page:** choose a setup that allows changes, or add a place under **Where Claude works** with a level above Read only. Set **Name recorded on changes**, and save.
-- **Settings file:** add `HERETTO_ACCESS=write`, `HERETTO_AGENT_ID` and `HERETTO_ACCOUNTABLE_USER`, or a profile that allows changes. See [SETUPS.md](SETUPS.md). Then restart the client. Ask "Which Heretto tools do you have?" The list must now include `begin_work`, `edit_document` and `finish_work`.
+- **Settings file:** add `HERETTO_ACCESS=write` and `HERETTO_AGENT_ID`, or a profile that allows changes. See [SETUPS.md](SETUPS.md). Then restart the client. Ask "Which Heretto tools do you have?" The list must now include `begin_work`, `edit_document` and `finish_work`.
 
 The agent may have these tools but refuse a direct edit. Then the setup or the document's status allows only suggestions. See [A change was refused](#a-change-was-refused).
 

@@ -339,7 +339,7 @@ class HerettoCCMSClient:
         # The organization's statuses, content types and templates, loaded on
         # first need (org_config).
         self._org_config: Optional[OrgConfig] = None
-        self.auth = httpx.BasicAuth(settings.heretto_account, settings.api_token)
+        self.auth = httpx.BasicAuth(settings.auth_account, settings.api_token)
         self.headers = {
             "Accept": "application/xml",
             "User-Agent": f"Heretto-CCMS-MCP/{__version__}",
@@ -556,7 +556,7 @@ class HerettoCCMSClient:
         """This client's address, account and token, as refusals keys them."""
         return refusals.key(
             self.settings.base_url,
-            self.settings.heretto_account,
+            self.settings.auth_account,
             self.settings.api_token,
         )
 
@@ -1169,7 +1169,7 @@ class HerettoCCMSClient:
         """Lock a resource for editing."""
         decision = await self._authorize("add_lock", resource_id)
         url = self._file_url(resource_id, "lock")
-        lock = ET.Element("lock", {"locking-user": self.settings.heretto_account})
+        lock = ET.Element("lock", {"locking-user": self.settings.auth_account})
         await self._request(
             decision,
             "POST",
@@ -2117,7 +2117,7 @@ class HerettoCCMSClient:
             json_data={
                 "jobType": job_type,
                 "contextUri": f"/db/organizations/{org}/repositories/{'/'.join(path)}",
-                "manager": self.settings.heretto_account,
+                "manager": self.settings.auth_account,
                 "locales": locales,
                 "notes": notes,
                 "localeJobFilesIncluded": "all",

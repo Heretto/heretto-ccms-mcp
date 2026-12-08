@@ -22,9 +22,9 @@ def form(**values):
 
 
 def test_blank_form_fields_are_dropped():
-    env = form(HERETTO_ORG="acme", HERETTO_ACCOUNT="bot@acme.com")
+    env = form(HERETTO_ORG="acme", HERETTO_USER="me@acme.com")
     prepare_env(env)
-    assert env == {"HERETTO_ORG": "acme", "HERETTO_ACCOUNT": "bot@acme.com"}
+    assert env == {"HERETTO_ORG": "acme", "HERETTO_USER": "me@acme.com"}
 
 
 def test_unfilled_placeholders_are_dropped():
@@ -67,7 +67,7 @@ def desktop(monkeypatch, tmp_path):
             env_file += f"HERETTO_POLICY_FILE={tmp_path / 'policy.toml'}\n"
         (tmp_path / ".env").write_text(env_file)
         env = form(
-            HERETTO_ORG="acme", HERETTO_ACCOUNT="bot@acme.com", HERETTO_API_TOKEN="t"
+            HERETTO_ORG="acme", HERETTO_USER="me@acme.com", HERETTO_API_TOKEN="t"
         )
         env.update(values)
         access = prepare_env(env)
@@ -119,18 +119,18 @@ def test_the_form_only_connects():
     assert set(data["user_config"]) == {
         "org",
         "base_url",
-        "account",
+        "user",
+        "agent_account",
         "api_token",
-        "accountable_user",
     }
-    assert data["user_config"]["accountable_user"]["required"] is True
+    assert data["user_config"]["user"]["required"] is True
     env = data["server"]["mcp_config"]["env"]
     assert set(env) == {
         "HERETTO_ORG",
         "HERETTO_BASE_URL",
-        "HERETTO_ACCOUNT",
+        "HERETTO_USER",
+        "HERETTO_AGENT_ACCOUNT",
         "HERETTO_API_TOKEN",
-        "HERETTO_ACCOUNTABLE_USER",
     }
     assert set(env) <= set(FORM_VARIABLES)
 
@@ -160,7 +160,7 @@ def test_secrets_are_masked(field):
 
 def test_form_text():
     data = manifest()
-    assert "never your own" in data["user_config"]["account"]["description"]
+    assert "accountable" in data["user_config"]["user"]["description"]
     assert "open Heretto settings" in data["long_description"]
 
 

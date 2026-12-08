@@ -7,21 +7,23 @@ What the MCP server protects against, how, and where its protection ends. Read t
 The MCP server is a **guardrail against a mistaken agent**, not a security boundary against a malicious one. It runs on the agent's machine, with the Heretto API token in its environment. An agent that can read that environment, or make its own HTTP requests, can bypass every rule here.
 
 So:
-- **Heretto permissions come first.** Give each agent its own Heretto account, with only the permissions it needs.
+- **Heretto permissions come first.** The account the agent signs in with should have only the permissions it needs.
 - **Shell access matters.** Don't run agents that have shell access with a token they shouldn't hold.
 - **The hosted server will change this.** A hosted MCP server, where credentials never reach the agent's machine, is planned, and will turn these rules into a real boundary.
 
-## Requirement: the agent has its own account
+## Own account or dedicated agent account
 
-The safety model assumes that **each agent works as a Heretto account of its own, never as a person's account.** The MCP server cannot check this. If it is not true:
+The connector can sign in with the person's own Heretto account (`HERETTO_USER` only) or with a dedicated agent account (`HERETTO_AGENT_ACCOUNT`). Using a dedicated agent account is **recommended for teams** because it separates human and agent work:
 
-- **Attribution fails.** Commits, history, locks, Review panel cards and comments cannot show what a person did and what the agent did.
-- **Review protection fails for that person.** The MCP server protects other people's comments and suggestions by their account. The person's own comments and suggestions look like the agent's, so the agent can change or remove them. The agent also cannot tell comments meant for it from the person's own.
-- **Least privilege fails.** A person's account can usually do much more than the agent's task needs. Heretto's permissions are the real limit (see above).
-- **Lockout spreads.** A stale agent token counts toward the account's lock (5 failed sign-ins, 30 minutes), so it can lock the person out of Heretto.
-- **Audit trails mix.** The audit log and Heretto's history no longer separate human and agent work.
+- **Attribution is clearer.** Commits, history, locks, Review panel cards and comments show what a person did and what the agent did.
+- **Review protection is stronger.** The MCP server protects other people's comments and suggestions by their account. With a shared account, the person's own comments and suggestions look like the agent's, so the agent can change or remove them.
+- **Least privilege.** A dedicated account can have only the permissions the agent's task needs. A person's account can usually do much more.
+- **Lockout is isolated.** A stale agent token counts toward the account's lock (5 failed sign-ins, 30 minutes). With a dedicated account, that can't lock the person out of Heretto.
+- **Audit trails are separate.** The audit log and Heretto's history clearly separate human and agent work.
 
-Several authors can share one agent account, each with their own `HERETTO_AGENT_ID`. Then only the `Agent` line of each commit tells their work apart. See [Agent identity](HOW-IT-WORKS.md#agent-identity) and [DEPLOYING.md](DEPLOYING.md#1-prepare-heretto).
+Using your own account is fine for getting started, read-only use, or personal automation. When you're ready for a team rollout, see [DEPLOYING.md](DEPLOYING.md).
+
+Several authors can share one dedicated agent account, each with their own `HERETTO_AGENT_ID`. Then only the `Agent` line of each commit tells their work apart. See [Agent identity](HOW-IT-WORKS.md#agent-identity) and [DEPLOYING.md](DEPLOYING.md#1-prepare-heretto).
 
 ## What the MCP server enforces
 

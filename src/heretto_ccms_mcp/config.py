@@ -2,11 +2,12 @@
 
 import os
 import re
+import warnings
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urlsplit
 
-from pydantic import PrivateAttr, SecretStr, ValidationError, field_validator
+from pydantic import PrivateAttr, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .policy import (
@@ -37,7 +38,16 @@ class Settings(BaseSettings):
 
     # Heretto Organization Details
     heretto_org: str
-    heretto_account: str
+    # The person: always required. This is you — the human accountable for
+    # the agent's work, and the account that authenticates unless a dedicated
+    # agent account is set.
+    heretto_user: Optional[str] = None
+    # A dedicated Heretto account for the agent (optional). When set, the
+    # agent authenticates as this account instead of the person's; it's
+    # recorded separately in every commit, and locks are isolated.
+    heretto_agent_account: Optional[str] = None
+    # Deprecated aliases kept for backward compatibility.
+    heretto_account: Optional[str] = None
     # Unset: read from the system keychain (see keychain.py).
     heretto_api_token: Optional[SecretStr] = None
 
@@ -79,8 +89,7 @@ class Settings(BaseSettings):
 
     # Agent identity and local state (journal, audit log), needed for writes
     heretto_agent_id: Optional[str] = None
-    # The person who set up the agent, recorded on every change as the one
-    # accountable for its work: their own Heretto username, never the agent's.
+    # Deprecated: now HERETTO_USER.
     heretto_accountable_user: Optional[str] = None
     heretto_state_dir: str = "~/.heretto-ccms-mcp"
 
@@ -122,7 +131,12 @@ class Settings(BaseSettings):
         return value
 
     @field_validator(
-        "heretto_account", "heretto_agent_id", "heretto_accountable_user", mode="before"
+        "heretto_user",
+        "heretto_agent_account",
+        "heretto_account",
+        "heretto_agent_id",
+        "heretto_accountable_user",
+        mode="before",
     )
     @classmethod
     def _not_blank(cls, value, info):
@@ -130,19 +144,56 @@ class Settings(BaseSettings):
             raise ValueError(f"{info.field_name.upper()} is set but empty")
         return value
 
-    @field_validator("heretto_accountable_user")
+    @field_validator("heretto_accountable_user", "heretto_user")
     @classmethod
-    def _one_plain_line(cls, value: Optional[str]) -> Optional[str]:
-        # It goes into every commit message: no line breaks or control
-        # characters that could add or fake a provenance line.
+    def _one_plain_line(cls, value: Optional[str], info) -> Optional[str]:
         if value is None:
             return None
         value = value.strip()
         if len(value) > 200 or any(ord(c) < 32 or ord(c) == 127 for c in value):
             raise ValueError(
-                "HERETTO_ACCOUNTABLE_USER must be your Heretto username, on one line"
+                f"{info.field_name.upper()} must be your Heretto username, on one line"
             )
         return value
+
+    @model_validator(mode="after")
+    def _resolve_deprecated_names(self):
+        """Migrate HERETTO_ACCOUNT → HERETTO_AGENT_ACCOUNT, and
+        HERETTO_ACCOUNTABLE_USER → HERETTO_USER."""
+        if self.heretto_account is not None:
+            if self.heretto_agent_account is not None:
+                raise ValueError(
+                    "Set HERETTO_AGENT_ACCOUNT or HERETTO_ACCOUNT, not both. "
+                    "HERETTO_ACCOUNT has been renamed to HERETTO_AGENT_ACCOUNT."
+                )
+            self.heretto_agent_account = self.heretto_account
+            self.heretto_account = None
+            warnings.warn(
+                "HERETTO_ACCOUNT has been renamed to HERETTO_AGENT_ACCOUNT. "
+                "Update your settings to use the new name.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+        if self.heretto_accountable_user is not None:
+            if self.heretto_user is not None:
+                raise ValueError(
+                    "Set HERETTO_USER or HERETTO_ACCOUNTABLE_USER, not both. "
+                    "HERETTO_ACCOUNTABLE_USER has been renamed to HERETTO_USER."
+                )
+            self.heretto_user = self.heretto_accountable_user
+            self.heretto_accountable_user = None
+            warnings.warn(
+                "HERETTO_ACCOUNTABLE_USER has been renamed to HERETTO_USER. "
+                "Update your settings to use the new name.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+        if not self.heretto_user:
+            raise ValueError(
+                "HERETTO_USER is required: your own Heretto username. "
+                "If upgrading, rename HERETTO_ACCOUNTABLE_USER to HERETTO_USER."
+            )
+        return self
 
     @field_validator("heretto_ask_with")
     @classmethod
@@ -271,6 +322,18 @@ class Settings(BaseSettings):
         return self._profile
 
     @property
+    def auth_account(self) -> str:
+        """The account that authenticates HTTP calls: the dedicated agent
+        account if one is set, otherwise the person's own account."""
+        return self.heretto_agent_account or self.heretto_user
+
+    @property
+    def is_own_account(self) -> bool:
+        """True when the agent authenticates as the person's own account
+        (no dedicated agent account)."""
+        return self.heretto_agent_account is None
+
+    @property
     def api_token(self) -> str:
         return self.heretto_api_token.get_secret_value()
 
@@ -340,7 +403,7 @@ def get_settings() -> Settings:
     if settings.heretto_api_token is None:
         from .keychain import load_token
 
-        token = load_token(settings.base_url, settings.heretto_account)
+        token = load_token(settings.base_url, settings.auth_account)
         if not token:
             raise ConfigError(
                 "No API token: set HERETTO_API_TOKEN, or store the token in the "
