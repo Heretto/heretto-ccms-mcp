@@ -275,7 +275,9 @@ class ElicitationAsker:
         self.session = session
 
     async def ask(self, question: str, choices: dict[str, str]) -> Optional[str]:
-        # Deny first, and the default: an app that preselects never allows.
+        # Deny first, and nothing preselected: the form's Accept button only
+        # submits it, so a preselected answer was sent by people who pressed
+        # Accept meaning "allow". The answer is required, so they must choose.
         keys = sorted(choices, key=lambda k: k != DENY)
         schema = {
             "type": "object",
@@ -285,14 +287,14 @@ class ElicitationAsker:
                     "title": "Your answer",
                     "enum": keys,
                     "enumNames": [choices[k] for k in keys],
-                    **({"default": DENY} if DENY in choices else {}),
                 }
             },
             "required": ["answer"],
         }
+        message = f"{question}\n\nChoose an answer below, then submit."
         try:
             result = await asyncio.wait_for(
-                self.session.elicit(message=question, requestedSchema=schema),
+                self.session.elicit(message=message, requestedSchema=schema),
                 ANSWER_TIMEOUT,
             )
         except asyncio.TimeoutError:

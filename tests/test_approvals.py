@@ -799,9 +799,12 @@ async def test_without_work_allow_for_the_work_isnt_offered():
     assert approvals.ALLOW_FOR_WORK not in asker.questions[0][1]
 
 
-async def test_in_the_app_deny_comes_first_and_is_the_default():
+async def test_in_the_app_deny_comes_first_and_nothing_is_preselected():
+    # A preselected answer was sent by the form's Accept (submit) button:
+    # people pressed Accept to approve and sent Deny without seeing it.
     class Session:
         async def elicit(self, message, requestedSchema):
+            Session.message = message
             Session.schema = requestedSchema
 
             class Result:
@@ -812,7 +815,9 @@ async def test_in_the_app_deny_comes_first_and_is_the_default():
 
     await approvals.ElicitationAsker(Session()).ask("Q", approvals.ANSWERS)
     answer = Session.schema["properties"]["answer"]
-    assert answer["enum"][0] == DENY and answer["default"] == DENY
+    assert answer["enum"][0] == DENY and "default" not in answer
+    assert Session.schema["required"] == ["answer"]
+    assert "Choose an answer" in Session.message
 
 
 async def test_linux_dialogs_escape_markup(monkeypatch):
