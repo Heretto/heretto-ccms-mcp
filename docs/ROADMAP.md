@@ -12,6 +12,13 @@ This is the MCP-side plan. Many items stand in for platform capabilities on the 
 - [x] **Read back validation and link signals after every write** (`is-valid`, `validation-err-msg`, `__has_broken_links`). These are set at save time. Report *regressions* (valid → invalid, no broken links → broken links) in the write result and the work report. → [Quality](#2-protecting-content-quality)
 - [x] **Protect attribute suggestions and split markers on every write.** Writes now keep, list and validate `ezd-review-change` attribute changes and `ct-split` markers, read with an XML parser.
 - [x] **Atomic edits** (`edit_document`): read by handle (`read_document`) or query (`find_in_document`), confine to declared targets, edit with atomic operations, tracked or not, as one commit. Shipped. → [Atomic edits](#5-atomic-edits-and-collaborative-editing)
+- [ ] **`analyze_impact` misses maps that include the topic.** In the REST-API-commits trial (2026-12-10) it listed only business/CAE documents for `UpdateDocumentContentMethod`, leaving out the Files submap and the internal Reference Guide map that both include it. Reproduce, then fix. → [Impact](#3-impact-analysis)
+- [ ] **Update the findings doc for 2026.12.08.** The create POST now applies metadata in its body (`docs/internal/heretto-api-findings.md` and the comment in `client.py` say it's ignored; the follow-up metadata PUT stays, as it's harmless). Add: lock POST with an empty body → 500; content/metadata PUT without a Content-Type → 500; legacy `/repositories/` paths without a branch → 500. Source: `~/infodev-tasks/REST-API-commits/examples/RESULTS.md`.
+- [ ] **Make Review panel cards appear live.** Tested 2026-12-11: content writes appear live in an open editor, but cards from `add_comment` and tracked changes only after a refresh. A status update sent after the anchor is saved (resolved → open) made the card appear live. Find the cleanest nudge (a same-status `open` update, if it emits the event), apply it after every new comment and suggestion card, and test suggestion cards.
+- [ ] **Say who holds a collaborative lock.** When a write is skipped for a live-editing lock held by `SYSTEM`, say the document is probably open in the editor and name anyone in the session, if that can be read.
+- [ ] **Clearer edit errors:** `add_comment` says when a match stops at inline markup; `insert_element` after an inline element says where it landed; `replace_text` says how many matches it found.
+- [ ] **Read document history** (history drawer and activity feed entries, with commit messages), so agents can check what a commit recorded.
+- [ ] **Infodev task template:** name target maps by link in the ticket; test plans list error tests for every endpoint and say "repeat the same body" for idempotency tests; `api.py` documents its form-encoded default.
 - [ ] **Diff report on every content write:** what changed, what was removed, and changes to text and punctuation, compared with the checked-out copy. Returned to the agent and recorded for the reviewer.
 - [x] **Pause and resume work** (`suspend_work`, `list_work`, `resume_work`), including surviving a restart. Shipped; on whenever writing is on. → [Continuity](#1-pausing-and-resuming-work)
 - [x] **Impact analysis, step 1:** `analyze_impact`, covering the documents a change affects through reuse, links and maps, and in the `finish_work` report. Shipped; on by default. → [Impact](#3-impact-analysis)
@@ -26,6 +33,7 @@ This is the MCP-side plan. Many items stand in for platform capabilities on the 
 - [ ] **Candidate discovery** (`find_candidates`): from a description of a change (ticket, diff, feedback), rank which documents may need updating.
 
 ### Later **[needs planning]**
+- [ ] **Anthropic directory listing.** Package the DITA plugin for submission to claude.ai/directory so enterprise customers can find and install it from the catalog. The `dita-plugin/` folder has `.claude-plugin/plugin.json` already; remaining work: add `homepage`/`supportUrl`/`documentationUrl` to the manifest, add `userConfig` for credentials, decide self-contained packaging (bundle source vs. publish to PyPI for `uvx`), validate with `claude plugin validate --strict`, and submit at claude.ai/directory/manage. → [Plugin packaging notes](#6-anthropic-directory-listing)
 - [ ] **Schematron rules** configured per customer.
 - [ ] **Terminology and style rules** (deterministic subset): banned and preferred terms, punctuation conventions.
 - [ ] **Style guide and editorial guidance** as MCP resources or prompts the admin configures.
@@ -246,3 +254,24 @@ Tracking is a layer over the same operations, producing Heretto's own review mar
 - ~~Can the editor's tracked-change test cases be shared as a conformance suite?~~ Done: ported into `tests/test_tracking.py` (accept-all = untracked, reject-all = original).
 - Where should the scope reason live on the platform: the commit comment only, or a per-change audit field?
 - ~~XPath support without lxml, or add lxml?~~ Done: `lxml` is a dependency, used for `find_in_document` (and available for local DTD validation).
+
+---
+
+## 6. Anthropic directory listing
+
+**Goal.** Enterprise customers can find and install the plugin from Anthropic's catalog at claude.ai/directory, instead of receiving a `.mcpb` file manually.
+
+**Current state.** The `dita-plugin/` folder has a `.claude-plugin/plugin.json`, skills, hooks, agents and a README — structurally ready for submission. The Desktop extension (`.mcpb`) is a separate distribution path and stays as-is.
+
+**Remaining work.**
+1. Add `homepage`, `supportUrl`, `documentationUrl` to `dita-plugin/.claude-plugin/plugin.json`.
+2. Add `userConfig` with `sensitive: true` for the API token and fields for org, user and env file.
+3. Decide self-contained packaging: **Option A** (bundle source, `uv run --frozen`, like the Desktop extension build does), **Option B** (publish to PyPI, `uvx heretto-ccms-mcp==<version>`), or **Option C** (keep the current separate-install prerequisite and document it in the README).
+4. Ensure `__pycache__` and other generated files are excluded.
+5. Validate: `claude plugin validate --strict ./dita-plugin`.
+6. Submit at claude.ai/directory/manage (needs Pro, Max, Ultra, Team or Enterprise Owner account). First listing is human-reviewed; later updates auto-publish from the tracked branch.
+
+**Open questions.**
+- Option A vs B vs C: Option B (PyPI) is cleanest for one-click install but adds a release pipeline. Option A works without PyPI but duplicates source at build time. Option C is lowest effort but not one-click.
+- Should the Desktop extension and the Claude Code plugin share a build step, or stay independent?
+- Icon/branding for the directory listing.
