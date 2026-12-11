@@ -43,13 +43,13 @@ async def at_level(monkeypatch, live_settings, live_config, run_folder, tmp_path
             agent_id="integration-tests",
             client_info=lambda: "pytest",
         )
-        monkeypatch.setattr(server_module, "client", client)
-        monkeypatch.setattr(server_module, "settings", live_settings)
-        monkeypatch.setattr(server_module, "manager", manager)
-        monkeypatch.setattr(server_module, "documents", manager.documents)
-        monkeypatch.setattr(server_module, "ceiling", client.policy)
-        monkeypatch.setattr(server_module, "access_picks", None)
-        monkeypatch.setattr(server_module, "picks_seen", None)
+        monkeypatch.setattr(server_module.here, "client", client)
+        monkeypatch.setattr(server_module.here, "settings", live_settings)
+        monkeypatch.setattr(server_module.here, "manager", manager)
+        monkeypatch.setattr(server_module.here, "documents", manager.documents)
+        monkeypatch.setattr(server_module.here, "ceiling", client.policy)
+        monkeypatch.setattr(server_module.here, "access_picks", None)
+        monkeypatch.setattr(server_module.here, "picks_seen", None)
         return Tools(server_module), manager
 
     yield make

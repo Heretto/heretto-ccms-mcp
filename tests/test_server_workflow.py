@@ -39,10 +39,10 @@ async def tools(monkeypatch, settings, fake, tmp_path):
         client_info=lambda: "claude-code/2.1",
     )
     settings.heretto_enable_tools = ",".join(sorted(server_module.BETA_TOOLS))
-    monkeypatch.setattr(server_module, "client", ccms)
-    monkeypatch.setattr(server_module, "settings", settings)
-    monkeypatch.setattr(server_module, "manager", work)
-    monkeypatch.setattr(server_module, "documents", work.documents)
+    monkeypatch.setattr(server_module.here, "client", ccms)
+    monkeypatch.setattr(server_module.here, "settings", settings)
+    monkeypatch.setattr(server_module.here, "manager", work)
+    monkeypatch.setattr(server_module.here, "documents", work.documents)
 
     async def call(tool, /, **arguments):
         handler = server_module.server.request_handlers[types.CallToolRequest]
@@ -218,7 +218,7 @@ async def test_denied_calls_are_audited(tools, fake, tmp_path):
     folder = fake.add_folder()
     doc = fake.add_doc(folder, "a.txt", content=b"x", mime_type="text/plain")
     work = await tools("begin_work", title="t", intent="i")
-    server_module.client.policy = Policy(
+    server_module.here.client.policy = Policy(
         Access.WRITE,
         Access.READ,
         scopes=(Scope(("dev", "docs", "documents", "elsewhere"), Access.WRITE),),
@@ -451,7 +451,7 @@ async def test_web_uploads_follow_the_policy(tools, fake, uploads):
     )
     (uploads / "panel.png").write_bytes(PNG)
     await tools("begin_work", title="t", intent="i")
-    server_module.client.policy = Policy(
+    server_module.here.client.policy = Policy(
         Access.WRITE,
         Access.READ,
         scopes=(Scope(("dev", "docs", "documents", "elsewhere"), Access.WRITE),),
@@ -647,7 +647,7 @@ async def test_list_reviews_needs_content_read_access(tools, fake, monkeypatch):
     folder = fake.add_folder()
     doc = fake.add_doc(folder, "a.dita", content=REVIEWED)
     monkeypatch.setattr(
-        server_module.client,
+        server_module.here.client,
         "policy",
         Policy(Access.READ, Access.READ, deny=frozenset({"get_document_content"})),
     )
@@ -716,7 +716,7 @@ async def test_style_rules_are_listed_only_when_configured(tools, settings):
 async def test_style_rules_ignore_the_access_policy(tools, settings, monkeypatch):
     settings.heretto_style_guide = str(GUIDE)
     monkeypatch.setattr(
-        server_module.client, "policy", Policy(Access.NONE, Access.NONE)
+        server_module.here.client, "policy", Policy(Access.NONE, Access.NONE)
     )
     handler = server_module.server.request_handlers[types.CallToolRequest]
     request = types.CallToolRequest(
@@ -818,8 +818,8 @@ async def test_reading_works_without_write_access(tools, fake, monkeypatch):
     from heretto_ccms_mcp.documents import Documents
 
     doc = fake.add_doc(fake.add_folder(), "t.dita", content=TOPIC)
-    monkeypatch.setattr(server_module, "manager", None)
-    monkeypatch.setattr(server_module, "documents", Documents(server_module.client))
+    monkeypatch.setattr(server_module.here, "manager", None)
+    monkeypatch.setattr(server_module.here, "documents", Documents(server_module.here.client))
     read = await tools("read_document", document_id=doc, handle="e2")
     assert read["content"] == '<title mcp:h="e2">Calibrating</title>'
     assert (
@@ -874,7 +874,7 @@ async def test_handles_survive_heretto_normalizing_what_it_stores(tools, fake):
         return response
 
     fake.handler = normalizing
-    server_module.client._http._transport = httpx.MockTransport(normalizing)
+    server_module.here.client._http._transport = httpx.MockTransport(normalizing)
     await tools("begin_work", title="t", intent="i")
     scope = await scoped(tools, doc, "e4")
     first = await tools(
@@ -1474,7 +1474,7 @@ async def test_find_in_document_clips_long_values(tools, fake):
 async def test_begin_work_lists_the_configured_work_types(tools, monkeypatch):
     from dataclasses import replace as replaced
 
-    manager = server_module.manager
+    manager = server_module.here.manager
     monkeypatch.setattr(
         manager,
         "settings",
@@ -1645,7 +1645,7 @@ async def test_policy_refusals_name_the_connection(tools, fake, settings, monkey
     folder = fake.add_folder()
     doc = fake.add_doc(folder, "a.txt", content=b"x", mime_type="text/plain")
     await tools("begin_work", title="t", intent="i")
-    server_module.client.policy = Policy(
+    server_module.here.client.policy = Policy(
         Access.WRITE,
         Access.READ,
         scopes=(Scope(("dev", "docs", "documents", "elsewhere"), Access.WRITE),),
@@ -1666,12 +1666,12 @@ async def test_a_branch_refusal_names_the_connection(
     monkeypatch.setattr(server_module, "settings_source", lambda: SETTINGS_PATH)
     fake.add_folder()
     fake.extra_branches = ["other"]
-    server_module.client.policy = Policy(
+    server_module.here.client.policy = Policy(
         Access.WRITE,
         Access.READ,
         scopes=(Scope(("dev",), Access.WRITE),),
     )
-    server_module.manager.identity = server_module._identity
+    server_module.here.manager.identity = server_module._identity
     refused = await tools("begin_work", title="t", intent="i", branch="other")
     assert "can't change content in branch 'other'" in refused["error"]
     assert_minimal_connection(refused["error"], settings)

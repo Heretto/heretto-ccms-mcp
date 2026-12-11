@@ -245,9 +245,9 @@ async def test_denied_call_is_error_with_reason(server, api):
 @pytest.fixture
 def fresh_server(monkeypatch, api, tmp_path):
     """The server module with nothing initialized and HTTP routed to the mock."""
-    monkeypatch.setattr(server_module, "client", None)
-    monkeypatch.setattr(server_module, "settings", None)
-    monkeypatch.setattr(server_module, "manager", None)
+    monkeypatch.setattr(server_module.here, "client", None)
+    monkeypatch.setattr(server_module.here, "settings", None)
+    monkeypatch.setattr(server_module.here, "manager", None)
     for var in ("HERETTO_ORG", "HERETTO_USER", "HERETTO_API_TOKEN"):
         monkeypatch.setenv(var, "test-org" if var == "HERETTO_ORG" else "x")
     monkeypatch.setenv("HERETTO_AGENT_ID", "test-agent")
@@ -279,18 +279,18 @@ def fresh_server(monkeypatch, api, tmp_path):
 
 async def test_initialize_defaults_to_read_only(fresh_server):
     await fresh_server.initialize()
-    assert not fresh_server.client.policy.possible("update_metadata")
-    await fresh_server.client.aclose()
+    assert not fresh_server.here.client.policy.possible("update_metadata")
+    await fresh_server.here.client.aclose()
 
 
 async def test_initialize_with_env_write_paths(fresh_server, monkeypatch):
     monkeypatch.setenv("HERETTO_ACCESS", "write")
     monkeypatch.setenv("HERETTO_WRITE_BRANCHES", "dev")
     await fresh_server.initialize()
-    policy = fresh_server.client.policy
+    policy = fresh_server.here.client.policy
     assert policy.check("update_metadata", ("dev", "x")).allowed
     assert not policy.check("update_metadata", ("main", "x")).allowed
-    await fresh_server.client.aclose()
+    await fresh_server.here.client.aclose()
 
 
 async def test_initialize_resolves_folder_scopes(
@@ -307,11 +307,11 @@ async def test_initialize_resolves_folder_scopes(
     )
     monkeypatch.setenv("HERETTO_POLICY_FILE", str(policy_file))
     await fresh_server.initialize()
-    policy = fresh_server.client.policy
+    policy = fresh_server.here.client.policy
     assert policy.check(
         "update_metadata", ("dev", "docs", "documents", "sandbox", "a")
     ).allowed
-    await fresh_server.client.aclose()
+    await fresh_server.here.client.aclose()
 
 
 async def test_initialize_refuses_file_plus_env(fresh_server, monkeypatch, tmp_path):
@@ -321,7 +321,7 @@ async def test_initialize_refuses_file_plus_env(fresh_server, monkeypatch, tmp_p
     monkeypatch.setenv("HERETTO_ACCESS", "write")
     with pytest.raises(PolicyError, match="cannot be combined with HERETTO_ACCESS"):
         await fresh_server.initialize()
-    assert fresh_server.client is None
+    assert fresh_server.here.client is None
 
 
 async def test_initialize_refuses_unresolvable_folder(
@@ -334,7 +334,7 @@ async def test_initialize_refuses_unresolvable_folder(
     monkeypatch.setenv("HERETTO_POLICY_FILE", str(policy_file))
     with pytest.raises(PolicyError, match="Cannot resolve scope folder"):
         await fresh_server.initialize()
-    assert fresh_server.client is None
+    assert fresh_server.here.client is None
 
 
 async def test_initialize_refuses_old_platform(fresh_server, api):
@@ -343,14 +343,14 @@ async def test_initialize_refuses_old_platform(fresh_server, api):
     )
     with pytest.raises(UnsupportedVersion):
         await fresh_server.initialize()
-    assert fresh_server.client is None
+    assert fresh_server.here.client is None
 
 
 async def test_initialize_checks_version_first(fresh_server, api, monkeypatch):
     monkeypatch.setenv("HERETTO_ACCESS", "write")
     await fresh_server.initialize()
     assert api.requests[0].url.path == "/ezdnxtgen/api/version-info"
-    await fresh_server.client.aclose()
+    await fresh_server.here.client.aclose()
 
 
 @pytest.mark.parametrize("disabled, cards", [(None, True), ("add_comment", False)])
@@ -362,15 +362,15 @@ async def test_suggestion_cards_follow_the_add_comment_switch(
     if disabled:
         monkeypatch.setenv("HERETTO_DISABLE_TOOLS", disabled)
     await fresh_server.initialize()
-    assert fresh_server.manager.suggestion_cards is cards
-    await fresh_server.client.aclose()
+    assert fresh_server.here.manager.suggestion_cards is cards
+    await fresh_server.here.client.aclose()
 
 
 async def test_read_only_server_has_no_work_manager(fresh_server, tmp_path):
     await fresh_server.initialize()
-    assert fresh_server.manager is None
+    assert fresh_server.here.manager is None
     assert not (tmp_path / "state").exists()
-    await fresh_server.client.aclose()
+    await fresh_server.here.client.aclose()
 
 
 async def test_writes_require_an_agent_id(fresh_server, monkeypatch):
@@ -378,7 +378,7 @@ async def test_writes_require_an_agent_id(fresh_server, monkeypatch):
     monkeypatch.delenv("HERETTO_AGENT_ID")
     with pytest.raises(PolicyError, match="HERETTO_AGENT_ID"):
         await fresh_server.initialize()
-    assert fresh_server.client is None
+    assert fresh_server.here.client is None
 
 
 async def test_writes_require_the_user(fresh_server, monkeypatch):
@@ -428,12 +428,12 @@ async def test_startup_recovers_unfinished_commits(
     api.add("POST", f"/rest/commits/{CID}")
 
     await fresh_server.initialize()
-    assert fresh_server.manager is not None
+    assert fresh_server.here.manager is not None
     assert ("POST", f"/rest/commits/{CID}") in [
         (r.method, r.url.path) for r in api.requests
     ]
-    assert fresh_server.manager.state.open_commits == []
-    await fresh_server.client.aclose()
+    assert fresh_server.here.manager.state.open_commits == []
+    await fresh_server.here.client.aclose()
 
 
 async def test_startup_succeeds_while_another_session_works(
@@ -451,12 +451,12 @@ async def test_startup_succeeds_while_another_session_works(
     other.add_commit(CID)  # the other session's open commit is left alone
     try:
         await fresh_server.initialize()
-        assert fresh_server.manager is not None
-        assert not fresh_server.manager.state.holds_lock
+        assert fresh_server.here.manager is not None
+        assert not fresh_server.here.manager.state.holds_lock
         assert other.open_commits == [CID]
     finally:
         other.release_instance_lock()
-        await fresh_server.client.aclose()
+        await fresh_server.here.client.aclose()
 
 
 async def test_startup_releases_the_account_after_recovering(
@@ -472,7 +472,7 @@ async def test_startup_releases_the_account_after_recovering(
     )
     assert other.try_acquire()
     other.release_instance_lock()
-    await fresh_server.client.aclose()
+    await fresh_server.here.client.aclose()
 
 
 # Hardening: tool arguments are validated against the declared schemas
@@ -542,7 +542,7 @@ async def test_scope_naming_a_missing_branch_stops_startup(
     monkeypatch.setenv("HERETTO_WRITE_BRANCHES", "mian")  # typo
     with pytest.raises(PolicyError, match="mian"):
         await fresh_server.initialize()
-    assert fresh_server.client is None
+    assert fresh_server.here.client is None
 
 
 async def test_scope_naming_a_missing_repository_stops_startup(
@@ -566,7 +566,7 @@ async def test_existing_scopes_pass_startup_check(fresh_server, monkeypatch, api
     )
     monkeypatch.setenv("HERETTO_READ_PATHS", "main/docs/documents/guides")
     await fresh_server.initialize()
-    await fresh_server.client.aclose()
+    await fresh_server.here.client.aclose()
 
 
 # get_lock tells agents what they need, without the raw token
@@ -695,7 +695,7 @@ async def test_connection_errors_do_not_expose_urls(server, api, monkeypatch):
     async def unreachable(*args, **kwargs):
         raise httpx.ConnectError("failed to connect to https://test-org.heretto.com/x")
 
-    monkeypatch.setattr(server_module.client._http, "get", unreachable)
+    monkeypatch.setattr(server_module.here.client._http, "get", unreachable)
     result = await call_tool(server, "get_document", {"document_id": "doc-1"})
     assert result.isError
     assert "heretto.com" not in result.content[0].text

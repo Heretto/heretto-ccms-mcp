@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import contextlib
+import contextvars
 import copy
 import io
 import json
@@ -100,24 +101,59 @@ logger = logging.getLogger(__name__)
 
 # Initialize server
 server = Server("heretto-ccms")
-settings = None
-client = None
-manager = None  # WorkManager; None when the policy allows no writes
-documents = None  # Documents: reading with handles (the manager's, if any)
-client_name = None  # "name/version" the MCP client reported when connecting
-# The policy from the administrator's settings: the most the agent may do.
-# client.policy is this, narrowed by the user's choice in the access picker.
-ceiling = None
-access_picks = None  # the user's choice (access.Picks), or None
-# Why the server couldn't start with its settings (repair mode: only the
-# settings tools work until they're fixed), or None.
-repair_problem = None
-settings_page = None  # the running settings page (settings_app.SettingsApp)
-reload_pending = False  # settings saved during work: reload once it's done
-saved_meanwhile = None  # those settings, whose tool switches apply at once
-settings_seen = None  # the settings file's signature when last read
-last_session = None  # the client session, to tell it the tool list changed
-picks_seen = None  # the saved choice's file as last read, to notice new saves
+
+
+class Person:
+    """Everything the server runs with for one person: their settings,
+    Heretto client, work and choices. Run locally (stdio) there is one; a
+    hosted server has one per signed-in person, and sets which one a request
+    is for (see `here`)."""
+
+    def __init__(self) -> None:
+        self.settings = None
+        self.client = None
+        self.manager = None  # WorkManager; None when the policy allows no writes
+        self.documents = None  # Documents: reading with handles (the manager's, if any)
+        self.client_name = None  # "name/version" the MCP client reported
+        # The policy from the administrator's settings: the most the agent may
+        # do. client.policy is this, narrowed by the user's choice in the
+        # access picker.
+        self.ceiling = None
+        self.access_picks = None  # the user's choice (access.Picks), or None
+        # Why the server couldn't start with its settings (repair mode: only
+        # the settings tools work until they're fixed), or None.
+        self.repair_problem = None
+        self.settings_page = None  # the running settings page (SettingsApp)
+        self.reload_pending = False  # settings saved during work: reload after it
+        self.saved_meanwhile = None  # those settings; their tool switches apply now
+        self.settings_seen = None  # the settings file's signature when last read
+        self.last_session = None  # the client session, to say the tools changed
+        self.picks_seen = None  # the saved choice's file as last read
+        self._init_lock = None  # one start or reload at a time (made lazily)
+
+
+# The person the current request is for. Locally there's only this one.
+_local = Person()
+_person: contextvars.ContextVar[Person] = contextvars.ContextVar(
+    "heretto_person", default=_local
+)
+
+
+class _Here:
+    """`here.client` and so on: the current person's state."""
+
+    __slots__ = ()
+
+    def __getattr__(self, name):
+        return getattr(_person.get(), name)
+
+    def __setattr__(self, name, value):
+        if not hasattr(_local, name):
+            raise AttributeError(f"a Person has no {name!r}")
+        setattr(_person.get(), name, value)
+
+
+here = _Here()
 
 AGENT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@-]{0,63}")
 
@@ -289,7 +325,7 @@ def check_tool_switches(loaded) -> tuple[set[str], set[str]]:
 def _switched_off(name: str) -> str | None:
     """Why a tool is switched off by HERETTO_*_TOOLS, or None if it's on.
     Settings saved during work can switch a tool off at once, not on."""
-    for loaded in (settings, saved_meanwhile):
+    for loaded in (here.settings, here.saved_meanwhile):
         if loaded is None:
             continue
         enabled, disabled = check_tool_switches(loaded)
@@ -306,14 +342,10 @@ def _switched_off(name: str) -> str | None:
     return None
 
 
-_init_lock = None  # one start or reload at a time (asyncio.Lock, made lazily)
-
-
 def _start_lock() -> asyncio.Lock:
-    global _init_lock
-    if _init_lock is None:
-        _init_lock = asyncio.Lock()
-    return _init_lock
+    if here._init_lock is None:
+        here._init_lock = asyncio.Lock()
+    return here._init_lock
 
 
 async def initialize():
@@ -322,13 +354,12 @@ async def initialize():
     Any configuration or policy error is raised; the server must not start
     with a policy it could not fully load.
     """
-    global settings_seen
-    if client is not None or repair_problem is not None:
+    if here.client is not None or here.repair_problem is not None:
         return
     async with _start_lock():
-        if client is not None or repair_problem is not None:
+        if here.client is not None or here.repair_problem is not None:
             return  # another call started it meanwhile
-        settings_seen = _settings_signature()
+        here.settings_seen = _settings_signature()
         _apply(await _build())
 
 
@@ -373,19 +404,17 @@ async def _build() -> tuple:
 
 def _apply(state: tuple) -> None:
     """Make a built state the running one."""
-    global settings, client, manager, documents, ceiling, access_picks, picks_seen
-    global saved_meanwhile
     loaded, ccms, work, top, picks = state
-    settings, client, manager = loaded, ccms, work
-    saved_meanwhile = None
+    here.settings, here.client, here.manager = loaded, ccms, work
+    here.saved_meanwhile = None
     if work:
         work.identity = _identity
         # Suggestions' Review panel cards are review-store records: none when
         # the administrator turns add_comment off.
         work.suggestion_cards = "add_comment" not in check_tool_switches(loaded)[1]
-    ceiling, access_picks = top, picks
-    picks_seen = _picks_signature()
-    documents = work.documents if work else Documents(ccms)
+    here.ceiling, here.access_picks = top, picks
+    here.picks_seen = _picks_signature()
+    here.documents = work.documents if work else Documents(ccms)
     policy = ccms.policy
     logger.info(
         f"Safety policy: access={policy.access.name.lower()} "
@@ -2075,7 +2104,7 @@ async def _start_work_manager(loaded, ccms, workflow_settings) -> WorkManager:
         agent_id,
         user=person,
         is_own_account=loaded.is_own_account,
-        client_info=lambda: client_name,
+        client_info=lambda: here.client_name,
     )
     # Another session with this account may be running (Claude Desktop starts
     # one for chat and one for Cowork and Code). Writing is claimed per unit of
@@ -2285,7 +2314,7 @@ def _for_agent(error: Exception) -> Exception:
 async def handle_list_tools() -> list[types.Tool]:
     """List the tools the safety policy permits somewhere."""
     await initialize()
-    if repair_problem is not None:
+    if here.repair_problem is not None:
         # Repair mode: only the way to fix the settings.
         return [
             tool
@@ -2297,18 +2326,18 @@ async def handle_list_tools() -> list[types.Tool]:
         _with_work_types(tool)
         for tool in TOOLS
         if (
-            settings.heretto_style_guide
+            here.settings.heretto_style_guide
             if tool.name in LOCAL_TOOLS
             else (
                 tool.name in SETTINGS_TOOLS
-                or client.policy.possible(_operation(tool.name))
+                or here.client.policy.possible(_operation(tool.name))
             )
         )
-        and (tool.name not in UPLOAD_TOOLS or settings.upload_dirs)
-        and (tool.name not in PUBLISH_TOOLS or settings.publish_scenarios)
+        and (tool.name not in UPLOAD_TOOLS or here.settings.upload_dirs)
+        and (tool.name not in PUBLISH_TOOLS or here.settings.publish_scenarios)
         and not (
             tool.name == "download_publish_output"
-            and client.policy.path_sensitive("get_document_content")
+            and here.client.policy.path_sensitive("get_document_content")
         )
         and not _switched_off(tool.name)
         and (tool.name not in APP_TOOLS or _app_available(tool.name))
@@ -2318,7 +2347,7 @@ async def handle_list_tools() -> list[types.Tool]:
 def _with_work_types(tool: types.Tool) -> types.Tool:
     """begin_work, listing the work types the administrator configured, so the
     agent can choose one; other tools as they are."""
-    work_types = manager.settings.work_types if manager else {}
+    work_types = here.manager.settings.work_types if here.manager else {}
     if tool.name != "begin_work" or not work_types:
         return tool
     schema = copy.deepcopy(tool.inputSchema)
@@ -2399,16 +2428,16 @@ async def handle_call_tool(
         raise ValueError(f"Unknown tool: {name}")
     # A switched-off tool answers the same whatever its arguments.
     await initialize()
-    if _settings_signature() != settings_seen:
+    if _settings_signature() != here.settings_seen:
         # Saved by the settings page in another session (Claude Desktop runs
         # one for chat and others for Cowork and Code), or by hand.
         await _settings_saved()
-    if repair_problem is not None:
+    if here.repair_problem is not None:
         return await _repair_call(name)
     if (
-        reload_pending
-        and manager is not None
-        and not (manager._work or manager.state.locks)
+        here.reload_pending
+        and here.manager is not None
+        and not (here.manager._work or here.manager.state.locks)
     ):
         await _settings_saved()
     if off := _switched_off(name):
@@ -2424,19 +2453,19 @@ async def handle_call_tool(
     await initialize()
     _remember_client()
     _refresh_access()
-    if manager is not None:
+    if here.manager is not None:
         # How this call can ask the person (approvals.py), and no asking past
         # a narrowing made in the access picker.
-        manager.approvals.asker = _asker
-        manager.approvals.new_call()
-        client.ask_outside = access_picks is None
+        here.manager.approvals.asker = _asker
+        here.manager.approvals.new_call()
+        here.client.ask_outside = here.access_picks is None
     try:
         if (
             name not in LOCAL_TOOLS
             and name not in SETTINGS_TOOLS
-            and not client.policy.possible(_operation(name))
+            and not here.client.policy.possible(_operation(name))
         ):
-            if _operation(name) in CREATE_OPERATIONS and client.policy.possible(
+            if _operation(name) in CREATE_OPERATIONS and here.client.policy.possible(
                 "update_metadata"
             ):
                 raise PolicyDenied(
@@ -2449,7 +2478,7 @@ async def handle_call_tool(
         if name in APP_TOOLS and not _app_available(name):
             panel = "settings panel" if name in SETTINGS_TOOLS else "access picker"
             raise PolicyDenied(f"'{name}' is used only by the {panel}")
-        if name in PUBLISH_TOOLS and not settings.publish_scenarios:
+        if name in PUBLISH_TOOLS and not here.settings.publish_scenarios:
             raise PolicyDenied(
                 "Publishing isn't enabled; the administrator allows scenarios with "
                 "HERETTO_PUBLISH_SCENARIOS"
@@ -2468,7 +2497,7 @@ async def handle_call_tool(
             result = await _dispatch(name, arguments)
     except PolicyDenied as e:
         _audit_call("denied", name, arguments, reason=str(e))
-        if client is not None and settings is not None:
+        if here.client is not None and here.settings is not None:
             raise PolicyDenied(f"{e} {_identity()}") from None
         raise
     except Exception as e:
@@ -2482,7 +2511,7 @@ async def handle_call_tool(
 def connection() -> dict:
     """Who the agent is connected as and where it may change content: so a
     misconfigured session is obvious (no secrets)."""
-    change = describe(client.policy)["change"]
+    change = describe(here.client.policy)["change"]
     if change["everywhere"]:
         where = "anywhere the account can"
         if change["except"]:
@@ -2491,25 +2520,25 @@ def connection() -> dict:
         where = f"only in {', '.join(change['only'])}"
     else:
         where = "nowhere (read only)"
-    levels = places(client.policy)
+    levels = places(here.client.policy)
     result = {
-        "account": settings.auth_account,
-        "user": settings.heretto_user,
-        "instance": settings.base_url,
+        "account": here.settings.auth_account,
+        "user": here.settings.heretto_user,
+        "instance": here.settings.base_url,
         "settings": settings_source(),
         "changes": where,
-        "suggest_only": bool(manager and manager.settings.suggest_only),
-        "profile": settings.profile.name if settings.profile else None,
+        "suggest_only": bool(here.manager and here.manager.settings.suggest_only),
+        "profile": here.settings.profile.name if here.settings.profile else None,
     }
-    if settings.heretto_agent_account:
-        result["agent_account"] = settings.heretto_agent_account
+    if here.settings.heretto_agent_account:
+        result["agent_account"] = here.settings.heretto_agent_account
     if levels["places"] or levels["elsewhere"]:
         # What the agent may do to other people's content where it may change
         # content, and whether it may create there. Its own drafts aren't
         # limited by these.
         result["levels"] = levels
-        if manager:
-            result["own_statuses"] = sorted(manager.own_statuses)
+        if here.manager:
+            result["own_statuses"] = sorted(here.manager.own_statuses)
     return result
 
 
@@ -2528,12 +2557,12 @@ def _identity() -> str:
 
 def _audit_call(event: str, name: str, arguments: dict, **fields) -> None:
     """Add a tool call to the active unit of work's audit log, if any."""
-    if not (manager and manager.state.work):
+    if not (here.manager and here.manager.state.work):
         return
     ids = {k: v for k, v in arguments.items() if k.endswith("_id") or k == "query"}
     entry = {k: _clip(v) for k, v in {**ids, **fields}.items()}
-    manager.state.audit(
-        manager.state.work["id"], {"event": event, "tool": name, **entry}
+    here.manager.state.audit(
+        here.manager.state.work["id"], {"event": event, "tool": name, **entry}
     )
 
 
@@ -2555,7 +2584,7 @@ def _asker():
         capabilities = session.client_params.capabilities
     except (LookupError, AttributeError):
         session = capabilities = None
-    ways = ask_ways(settings.heretto_ask_with)
+    ways = ask_ways(here.settings.heretto_ask_with)
     askers = []
     for way in ways:
         if way == "app":
@@ -2603,8 +2632,8 @@ def _open_settings_panel():
     """open_settings: the panel, or, where the client can't show it, how to
     open the page from a terminal. Never the page's address."""
     problem = (
-        f" The current settings have a problem: {repair_problem}"
-        if repair_problem
+        f" The current settings have a problem: {here.repair_problem}"
+        if here.repair_problem
         else ""
     )
     if not _client_shows_apps():
@@ -2624,7 +2653,7 @@ def _open_settings_panel():
             "is active, what they add waits until it is finished or paused."
             + problem
         ),
-        {"problem": repair_problem},
+        {"problem": here.repair_problem},
     )
 
 
@@ -2656,11 +2685,11 @@ async def _settings_client(conn):
         ):
             token = env["HERETTO_API_TOKEN"]
         elif (
-            settings is not None
-            and settings.auth_account.casefold() == same
-            and settings.base_url.rstrip("/") == conn.address
+            here.settings is not None
+            and here.settings.auth_account.casefold() == same
+            and here.settings.base_url.rstrip("/") == conn.address
         ):
-            token = settings.api_token
+            token = here.settings.api_token
     return await default_client_factory(
         Connection(conn.org, conn.base_url, conn.account, token)
     )
@@ -2670,17 +2699,16 @@ async def _start_settings_page() -> dict:
     """settings_open: a fresh settings page (its address works once), opened
     in the person's browser by the server itself. The address never goes
     through MCP, so no client can show it to the model."""
-    global settings_page
     from . import settings_app
 
-    if settings_page is not None and not settings_page.closed:
-        await settings_page.stop()
-    settings_page = await settings_app.start(
+    if here.settings_page is not None and not here.settings_page.closed:
+        await here.settings_page.stop()
+    here.settings_page = await settings_app.start(
         client_factory=_settings_client, on_saved=_settings_saved
     )
-    opened = await asyncio.to_thread(_open_in_browser, settings_page.url)
+    opened = await asyncio.to_thread(_open_in_browser, here.settings_page.url)
     if not opened:
-        await settings_page.stop()
+        await here.settings_page.stop()
         return {
             "opened": False,
             "message": (
@@ -2713,10 +2741,10 @@ def _open_in_browser(url: str) -> bool:
 
 
 async def _tools_changed() -> None:
-    if last_session is None:
+    if here.last_session is None:
         return
     try:
-        await last_session.send_tool_list_changed()
+        await here.last_session.send_tool_list_changed()
     except Exception:  # the client went away: it lists tools when it's back
         pass
 
@@ -2736,12 +2764,11 @@ async def _settings_saved() -> str:
     """Apply saved settings. In the middle of this session's work, what they
     take away applies now and the rest once that work is finished or paused:
     a full reload would release the work's locks."""
-    global reload_pending, settings_seen
-    settings_seen = _settings_signature()
-    if manager is not None and (manager._work or manager.state.locks):
-        reload_pending = True
+    here.settings_seen = _settings_signature()
+    if here.manager is not None and (here.manager._work or here.manager.state.locks):
+        here.reload_pending = True
         return await _narrow_now()
-    reload_pending = False
+    here.reload_pending = False
     return await _reload_settings()
 
 
@@ -2750,11 +2777,11 @@ async def _saved_limits() -> tuple:
     loaded = get_settings()
     check_tool_switches(loaded)
     config = policy_config(loaded)
-    top = await build_policy(config, loaded.heretto_org, client.resolve_folder_uri)
+    top = await build_policy(config, loaded.heretto_org, here.client.resolve_folder_uri)
     narrowing = narrowing_config(loaded)
     if narrowing is not None:
         own = await build_policy(
-            narrowing, loaded.heretto_org, client.resolve_folder_uri
+            narrowing, loaded.heretto_org, here.client.resolve_folder_uri
         )
         top = intersect(top, own)
     return loaded, top, build_workflow_settings(config)
@@ -2763,7 +2790,6 @@ async def _saved_limits() -> tuple:
 async def _narrow_now() -> str:
     """During work: limit the running policy and rules to what the saved
     settings also allow. This only ever takes away."""
-    global ceiling, saved_meanwhile
     try:
         loaded, top, rules = await _saved_limits()
     except Exception as e:
@@ -2773,15 +2799,15 @@ async def _narrow_now() -> str:
             f"{_problem_text(e)}. It keeps working with the earlier settings "
             "until this is fixed."
         )
-    ceiling = intersect(ceiling, top)
-    client.policy = narrow(ceiling, access_picks) if access_picks else ceiling
+    here.ceiling = intersect(here.ceiling, top)
+    here.client.policy = narrow(here.ceiling, here.access_picks) if here.access_picks else here.ceiling
     # Claude's own statuses compared as they take effect: an empty set means
     # Heretto's first status that allows edits, the same for both.
-    manager.settings = stricter(
-        replace(manager.settings, own_statuses=manager.own_statuses),
-        replace(rules, own_statuses=rules.own_statuses or manager.own_statuses_default),
+    here.manager.settings = stricter(
+        replace(here.manager.settings, own_statuses=here.manager.own_statuses),
+        replace(rules, own_statuses=rules.own_statuses or here.manager.own_statuses_default),
     )
-    saved_meanwhile = loaded
+    here.saved_meanwhile = loaded
     logger.info("Settings saved during work: what they take away applies now")
     await _tools_changed()
     return (
@@ -2795,9 +2821,8 @@ async def _reload_settings() -> str:
     """Start again with the saved settings, keeping the old ones if the new
     ones can't be used. The new state is built aside and swapped in at once;
     calls already running finish with the old client, closed a little later."""
-    global repair_problem
     async with _start_lock():
-        old = client
+        old = here.client
         try:
             state = await _build()
         except Exception as e:
@@ -2808,10 +2833,10 @@ async def _reload_settings() -> str:
                     f"{_problem_text(e)}. It keeps working with the earlier "
                     "settings until this is fixed."
                 )
-            repair_problem = _problem_text(e)
-            return f"Saved, but Claude still can't connect: {repair_problem}"
+            here.repair_problem = _problem_text(e)
+            return f"Saved, but Claude still can't connect: {here.repair_problem}"
         _apply(state)
-        repair_problem = None
+        here.repair_problem = None
     if old is not None:
         asyncio.get_running_loop().create_task(_close_later(old))
     logger.info("Settings reloaded from the settings page")
@@ -2835,7 +2860,7 @@ async def _repair_call(name: str):
         return _json(await _start_settings_page())
     raise RuntimeError(
         f"Heretto isn't connected, because the settings can't be used: "
-        f"{repair_problem}. Call open_settings so the user can fix them."
+        f"{here.repair_problem}. Call open_settings so the user can fix them."
     )
 
 
@@ -2859,7 +2884,7 @@ def _picks_path(loaded) -> Path:
 
 def _picks_signature():
     try:
-        found = _picks_path(settings).stat()
+        found = _picks_path(here.settings).stat()
     except FileNotFoundError:
         return None
     return (found.st_mtime_ns, found.st_size)
@@ -2869,14 +2894,13 @@ def _refresh_access() -> None:
     """Apply a choice another session with this account saved since (Claude
     Desktop runs one for chat and one for Cowork and Code). A file that can't
     be read refuses every call until it's fixed, as at startup."""
-    global access_picks, picks_seen
     seen = _picks_signature()
-    if seen == picks_seen:
+    if seen == here.picks_seen:
         return
-    picks = load_picks(_picks_path(settings), settings.heretto_org)
-    client.policy = narrow(ceiling, picks) if picks else ceiling
-    access_picks, picks_seen = picks, seen
-    logger.info(f"Access changed by another session: {_access_text(client.policy)}")
+    picks = load_picks(_picks_path(here.settings), here.settings.heretto_org)
+    here.client.policy = narrow(here.ceiling, picks) if picks else here.ceiling
+    here.access_picks, here.picks_seen = picks, seen
+    logger.info(f"Access changed by another session: {_access_text(here.client.policy)}")
 
 
 def _access_text(policy) -> str:
@@ -2918,17 +2942,17 @@ def _levels_text(levels: dict) -> str:
 
 def _may_change(path: str) -> bool:
     """Whether the settings allow choosing ``path`` for changes."""
-    return ceiling.level_at(normalize_path(path, settings.heretto_org)) >= Access.WRITE
+    return here.ceiling.level_at(normalize_path(path, here.settings.heretto_org)) >= Access.WRITE
 
 
 def _limits(path: str) -> dict:
     """What the settings allow choosing at ``path``: changes, the most for
     other people's content, and creating."""
-    where = normalize_path(path, settings.heretto_org)
+    where = normalize_path(path, here.settings.heretto_org)
     return {
         "can_change": _may_change(path),
-        "max_level": ceiling.others_level_at(where),
-        "may_create": ceiling.may_create_at(where),
+        "max_level": here.ceiling.others_level_at(where),
+        "may_create": here.ceiling.may_create_at(where),
     }
 
 
@@ -2957,9 +2981,9 @@ def _branches(raw: list[dict]) -> list[dict]:
 
 
 def _picks_shown() -> dict | None:
-    if not access_picks:
+    if not here.access_picks:
         return None
-    shown = access_picks.as_json()
+    shown = here.access_picks.as_json()
     for location in shown["locations"]:
         location.update(_limits(location["path"]))
     return shown
@@ -2970,14 +2994,14 @@ async def _choose_access():
     if shown:
         text = (
             "The access picker is showing; the user chooses there. Current "
-            f"access: {_access_text(client.policy)} Their settings allow at "
-            f"most: {_access_text(ceiling)}"
+            f"access: {_access_text(here.client.policy)} Their settings allow at "
+            f"most: {_access_text(here.ceiling)}"
         )
     else:
         from .settings_app import configure_command
 
         text = (
-            f"Current access: {_access_text(client.policy)} This client can't "
+            f"Current access: {_access_text(here.client.policy)} This client can't "
             "show the access picker (Claude Desktop can). To change where you "
             "may work, ask the user to run this in a terminal: "
             f"{configure_command()}\nIt opens the settings page (Places and "
@@ -2986,24 +3010,23 @@ async def _choose_access():
     if not shown:
         return _text(text)
     data = {
-        "allowed": describe(ceiling),
-        "current": describe(client.policy),
-        "levels": places(client.policy),
-        "can_change": ceiling.possible("open_commit"),
+        "allowed": describe(here.ceiling),
+        "current": describe(here.client.policy),
+        "levels": places(here.client.policy),
+        "can_change": here.ceiling.possible("open_commit"),
         "picks": _picks_shown(),
-        "branches": _branches(await client.get_branches(ceiling)),
+        "branches": _branches(await here.client.get_branches(here.ceiling)),
     }
     return _text(text), data
 
 
 async def _find_folders(arguments: dict) -> dict:
-    paths = await client.find_folders(ceiling, arguments["within"], arguments["query"])
+    paths = await here.client.find_folders(here.ceiling, arguments["within"], arguments["query"])
     return {"folders": [{"path": p, **_limits(p)} for p in paths]}
 
 
 async def _save_access(arguments: dict) -> dict:
     """Save the user's choice from the access picker and apply it now."""
-    global access_picks, picks_seen
     picks = None
     if not arguments.get("reset"):
         picks = parse_picks(
@@ -3011,46 +3034,45 @@ async def _save_access(arguments: dict) -> dict:
                 "read_everywhere": arguments.get("read_everywhere", True),
                 "locations": arguments.get("locations", []),
             },
-            settings.heretto_org,
+            here.settings.heretto_org,
         )
-        check_within(ceiling, picks)
-    if manager:
+        check_within(here.ceiling, picks)
+    if here.manager:
         # Not while this or another session has work open: changes mid-work
         # would be confusing to review.
-        async with manager.idle(
+        async with here.manager.idle(
             "Access can't change while work is open or documents are checked "
             "out: finish or pause the work, or release the documents, first"
         ):
-            save_picks(_picks_path(settings), picks)
+            save_picks(_picks_path(here.settings), picks)
     else:
-        save_picks(_picks_path(settings), picks)
-    client.policy = narrow(ceiling, picks) if picks else ceiling
-    access_picks, picks_seen = picks, _picks_signature()
-    logger.info(f"Access chosen in the picker: {_access_text(client.policy)}")
+        save_picks(_picks_path(here.settings), picks)
+    here.client.policy = narrow(here.ceiling, picks) if picks else here.ceiling
+    here.access_picks, here.picks_seen = picks, _picks_signature()
+    logger.info(f"Access chosen in the picker: {_access_text(here.client.policy)}")
     try:
         await server.request_context.session.send_tool_list_changed()
     except (LookupError, AttributeError):
         pass
     return {
-        "current": describe(client.policy),
-        "levels": places(client.policy),
-        "summary": _access_text(client.policy),
+        "current": describe(here.client.policy),
+        "levels": places(here.client.policy),
+        "summary": _access_text(here.client.policy),
     }
 
 
 def _remember_client() -> None:
     """Record the connected MCP client's name/version for commit provenance,
     and its session, to tell it when the tool list changes."""
-    global client_name, last_session
     try:
-        last_session = server.request_context.session
+        here.last_session = server.request_context.session
     except (LookupError, AttributeError):
         pass
-    if client_name:
+    if here.client_name:
         return
     try:
         info = server.request_context.session.client_params.clientInfo
-        client_name = f"{info.name}/{info.version}"
+        here.client_name = f"{info.name}/{info.version}"
     except (LookupError, AttributeError):
         pass
 
@@ -3060,11 +3082,11 @@ async def _read_upload(path: str) -> tuple[str, bytes]:
     the person approve it, from elsewhere on this computer (never a hidden
     file or folder anywhere in its path)."""
     try:
-        return await asyncio.to_thread(read_upload, path, settings.upload_dirs)
+        return await asyncio.to_thread(read_upload, path, here.settings.upload_dirs)
     except OutsideUploadFolders:
         if (
-            manager is None
-            or manager.settings.actions.get("upload_outside", "deny") == "deny"
+            here.manager is None
+            or here.manager.settings.actions.get("upload_outside", "deny") == "deny"
         ):
             raise
         real = Path(os.path.realpath(Path(path).expanduser()))
@@ -3072,11 +3094,11 @@ async def _read_upload(path: str) -> tuple[str, bytes]:
             raise ContentError(
                 f"Hidden files and folders can't be uploaded: {path}"
             ) from None
-        await manager.ask(
+        await here.manager.ask(
             "upload_outside",
             str(real),
             f"Claude wants to upload {real}, which is outside the images folder "
-            f"({', '.join(str(d) for d in settings.upload_dirs)}).",
+            f"({', '.join(str(d) for d in here.settings.upload_dirs)}).",
         )
         # The file read is the file the person approved: the same resolved
         # path now as when they were asked.
@@ -3086,16 +3108,16 @@ async def _read_upload(path: str) -> tuple[str, bytes]:
 
 
 async def _publish(arguments: dict) -> dict:
-    if manager:
-        await manager.check_suggest_only("publish")
+    if here.manager:
+        await here.manager.check_suggest_only("publish")
     scenario_id = arguments["scenario_id"]
-    if scenario_id not in settings.publish_scenarios:
+    if scenario_id not in here.settings.publish_scenarios:
         raise PolicyDenied(
             f"Scenario {scenario_id} is not allowed; allowed: "
-            f"{', '.join(str(s) for s in settings.publish_scenarios)}"
+            f"{', '.join(str(s) for s in here.settings.publish_scenarios)}"
         )
-    if manager is None:
-        rule = build_workflow_settings(policy_config(settings)).actions["publish"]
+    if here.manager is None:
+        rule = build_workflow_settings(policy_config(here.settings)).actions["publish"]
         if rule != "allow":
             raise PolicyDenied(
                 "Publishing asks the person first (or is denied) in your settings, "
@@ -3104,14 +3126,14 @@ async def _publish(arguments: dict) -> dict:
             )
     else:
         description = arguments.get("description")
-        await manager.ask(
+        await here.manager.ask(
             "publish",
             f"{arguments['map_id']}:{scenario_id}",
             f"Claude wants to publish map {arguments['map_id']} with scenario "
             f"{scenario_id}" + (f": {description}" if description else "."),
         )
     known = {
-        p.get("name"): p for p in await client.get_scenario_parameters(scenario_id)
+        p.get("name"): p for p in await here.client.get_scenario_parameters(scenario_id)
     }
     parameters = arguments.get("parameters") or {}
     for key, value in parameters.items():
@@ -3127,13 +3149,13 @@ async def _publish(arguments: dict) -> dict:
         if spec.get("type") == "file_uuid_picker":
             check_id(value, f"{key} (a file UUID)")
             # The job reads the file, and its output and log come back.
-            await client.authorize("get_document_content", value)
-    job_id = await client.start_publish(
+            await here.client.authorize("get_document_content", value)
+    job_id = await here.client.start_publish(
         arguments["map_id"], scenario_id, parameters, arguments.get("description", "")
     )
-    if manager and manager.state.work:
-        manager.state.audit(
-            manager.state.work["id"],
+    if here.manager and here.manager.state.work:
+        here.manager.state.audit(
+            here.manager.state.work["id"],
             {
                 "event": "publish",
                 "map_id": arguments["map_id"],
@@ -3177,7 +3199,7 @@ async def _job_errors(map_id: str, job_id: str) -> dict:
     """Why a job failed, from its log. Never raises for a failed log read:
     the job's status is still the answer."""
     try:
-        log = await client.get_publish_log(map_id, job_id)
+        log = await here.client.get_publish_log(map_id, job_id)
     except CredentialsRefused:
         raise
     except TooLarge:
@@ -3233,7 +3255,7 @@ def _write_entries(archive, entries, root: Path) -> None:
 def _unpack_output(data: bytes, job_id: str) -> dict:
     """Unpack a job's output zip under the state folder: privately, all or
     nothing, and refusing any entry that would land outside it."""
-    state = _private_folder(Path(settings.heretto_state_dir).expanduser())
+    state = _private_folder(Path(here.settings.heretto_state_dir).expanduser())
     publish = _private_folder(state / "publish")
     folder = publish / job_id
     try:
@@ -3294,7 +3316,7 @@ def _save_report(text: str, resource_id: str) -> dict:
     data = text.encode("utf-8")
     if len(data) > MAX_OUTPUT_BYTES:
         raise ValueError("The report is too large to save")
-    state = _private_folder(Path(settings.heretto_state_dir).expanduser())
+    state = _private_folder(Path(here.settings.heretto_state_dir).expanduser())
     folder = _private_folder(state / "reports")
     path = folder / f"quality-{check_id(resource_id)}.csv"
     handle, staging = tempfile.mkstemp(prefix=".report-", dir=folder)  # 0600
@@ -3309,9 +3331,9 @@ def _save_report(text: str, resource_id: str) -> dict:
 
 
 def _require_manager() -> WorkManager:
-    if manager is None:
+    if here.manager is None:
         raise PolicyDenied("Policy does not allow writes")
-    return manager
+    return here.manager
 
 
 async def _find_key(map_id: str, key: str) -> dict:
@@ -3324,7 +3346,7 @@ async def _find_key(map_id: str, key: str) -> dict:
             continue
         seen.add(current)
         try:
-            session = await documents.session(current)
+            session = await here.documents.session(current)
         except (PolicyDenied, ContentError, httpx.HTTPStatusError) as e:
             skipped.append({"map_id": current, "error": str(e)})
             continue
@@ -3346,7 +3368,7 @@ async def _find_key(map_id: str, key: str) -> dict:
                         **({"text": text[:300]} if text else {}),
                     }
                 )
-        for dep in await client.get_dependencies(current):
+        for dep in await here.client.get_dependencies(current):
             uri = re.split(r"[?#]", dep.get("relative-uri") or "", maxsplit=1)[0]
             if dep.get("id") and uri.lower().endswith(".ditamap"):
                 queue.append(dep["id"])
@@ -3375,7 +3397,7 @@ async def _share_links(arguments: dict) -> list[dict]:
 
     async def one(resource_id: str) -> dict:
         try:
-            return await client.share_link(resource_id, editor)
+            return await here.client.share_link(resource_id, editor)
         except (PolicyDenied, ValueError, httpx.HTTPStatusError) as e:
             return {"id": resource_id, "error": str(e)}
 
@@ -3388,7 +3410,7 @@ async def _dispatch(
 ) -> list[types.TextContent | types.ImageContent]:
     # Document Tools
     if name == "get_document":
-        return _json(await client.get_document_info(arguments["document_id"]))
+        return _json(await here.client.get_document_info(arguments["document_id"]))
 
     elif name == "find_key":
         return _json(await _find_key(arguments["map_id"], arguments["key"]))
@@ -3398,7 +3420,7 @@ async def _dispatch(
 
     elif name == "get_document_content":
         content = _limit(
-            await client.get_document_content(arguments["document_id"]),
+            await here.client.get_document_content(arguments["document_id"]),
             "Document content",
         )
         image = image_type(content)
@@ -3412,14 +3434,14 @@ async def _dispatch(
             return _text(f"[Binary content - base64 encoded]\n{b64_content}")
 
     elif name == "get_style_rules":
-        if not settings.heretto_style_guide:
+        if not here.settings.heretto_style_guide:
             raise ValueError("No style guide is configured (HERETTO_STYLE_GUIDE)")
-        path = Path(settings.heretto_style_guide).expanduser()
+        path = Path(here.settings.heretto_style_guide).expanduser()
         return _text(style_rules(path, arguments.get("about")))
 
     elif name == "list_publishing_scenarios":
         names = {
-            s.get("id"): s.get("name") for s in await client.list_publishing_scenarios()
+            s.get("id"): s.get("name") for s in await here.client.list_publishing_scenarios()
         }
         return _json(
             [
@@ -3433,10 +3455,10 @@ async def _dispatch(
                             "default": p.get("value"),
                             "options": [o.get("value") for o in p.get("options") or []],
                         }
-                        for p in await client.get_scenario_parameters(scenario_id)
+                        for p in await here.client.get_scenario_parameters(scenario_id)
                     ],
                 }
-                for scenario_id in settings.publish_scenarios
+                for scenario_id in here.settings.publish_scenarios
             ]
         )
 
@@ -3447,7 +3469,7 @@ async def _dispatch(
         waited, wait = 0, min(arguments.get("wait_seconds", 0), MAX_PUBLISH_WAIT)
         while True:
             job = _job(
-                await client.get_publish_job(arguments["map_id"], arguments["job_id"])
+                await here.client.get_publish_job(arguments["map_id"], arguments["job_id"])
             )
             if job["done"] or waited >= wait:
                 if job["done"] and job["result"] == "FAIL":
@@ -3459,12 +3481,12 @@ async def _dispatch(
             waited += PUBLISH_POLL_SECONDS
 
     elif name == "download_publish_output":
-        data = await client.get_publish_output(arguments["map_id"], arguments["job_id"])
+        data = await here.client.get_publish_output(arguments["map_id"], arguments["job_id"])
         return _json(_unpack_output(data, arguments["job_id"]))
 
     elif name == "read_document":
         return _json(
-            await documents.read(
+            await here.documents.read(
                 arguments["document_id"],
                 arguments.get("handle"),
                 limit=arguments.get("max_characters", READ_LIMIT),
@@ -3473,7 +3495,7 @@ async def _dispatch(
 
     elif name == "find_in_document":
         return _json(
-            await documents.find(
+            await here.documents.find(
                 arguments["document_id"],
                 xpath=arguments.get("xpath"),
                 text=arguments.get("text"),
@@ -3511,7 +3533,7 @@ async def _dispatch(
 
     elif name == "list_reviews":
         content = _limit(
-            await client.get_document_content(arguments["document_id"]),
+            await here.client.get_document_content(arguments["document_id"]),
             "Document content",
         )
         return _json(
@@ -3574,7 +3596,7 @@ async def _dispatch(
         return _json(
             {
                 "document_id": arguments["document_id"],
-                "comments": await read_threads(client, arguments["document_id"]),
+                "comments": await read_threads(here.client, arguments["document_id"]),
             }
         )
 
@@ -3633,7 +3655,7 @@ async def _dispatch(
     # Reports
     elif name == "get_quality_report":
         return _json(
-            await client.quality_report(
+            await here.client.quality_report(
                 arguments["resource_id"],
                 arguments["scope"],
                 page=arguments.get("page", 0),
@@ -3642,22 +3664,22 @@ async def _dispatch(
         )
 
     elif name == "export_quality_report":
-        report = await client.quality_report_csv(
+        report = await here.client.quality_report_csv(
             arguments["resource_id"], arguments["scope"]
         )
         return _json(_save_report(report, arguments["resource_id"]))
 
     elif name == "get_content_overview":
         return _json(
-            await client.content_overview(arguments["resource_id"], arguments["scope"])
+            await here.client.content_overview(arguments["resource_id"], arguments["scope"])
         )
 
     elif name == "list_locales":
-        return _json(await client.list_locales())
+        return _json(await here.client.list_locales())
 
     elif name == "get_localization_status":
         return _json(
-            await client.localization_status(
+            await here.client.localization_status(
                 arguments["resource_id"], arguments.get("locale")
             )
         )
@@ -3665,7 +3687,7 @@ async def _dispatch(
     elif name == "list_localization_jobs":
         status = arguments.get("status")
         return _json(
-            await client.list_localization_jobs(
+            await here.client.list_localization_jobs(
                 arguments.get("resource_id"),
                 [status] if status else None,
                 arguments.get("limit", 50),
@@ -3685,7 +3707,7 @@ async def _dispatch(
 
     elif name == "get_insights_report":
         return _json(
-            await client.insights_report(
+            await here.client.insights_report(
                 arguments["report"],
                 arguments["resource_id"],
                 arguments.get("scope"),
@@ -3767,12 +3789,12 @@ async def _dispatch(
                     "content_type": t.content_type,
                     "template_id": t.id,
                 }
-                for t in await client.list_templates()
+                for t in await here.client.list_templates()
             ]
         )
 
     elif name == "get_template":
-        template, content = await client.get_template(arguments["template"])
+        template, content = await here.client.get_template(arguments["template"])
         try:
             text = _limit(content, "Template").decode("utf-8")
         except UnicodeDecodeError:
@@ -3808,7 +3830,7 @@ async def _dispatch(
 
     elif name == "replace_file":
         file_name, data = await asyncio.to_thread(
-            read_upload, arguments["path"], settings.upload_dirs
+            read_upload, arguments["path"], here.settings.upload_dirs
         )
         return _json(
             await _require_manager().update_content(
@@ -3843,7 +3865,7 @@ async def _dispatch(
         )
 
     elif name == "get_document_bundle":
-        bundle = await client.get_document_bundle(
+        bundle = await here.client.get_document_bundle(
             arguments["document_id"],
             filter_uuid=arguments.get("filter_uuid"),
             locale=arguments.get("locale"),
@@ -3853,7 +3875,7 @@ async def _dispatch(
 
     # Folder Tools
     elif name == "get_folder":
-        return _json(await client.get_folder(arguments["folder_id"]))
+        return _json(await here.client.get_folder(arguments["folder_id"]))
 
     elif name == "create_folder":
         return _json(
@@ -3868,13 +3890,13 @@ async def _dispatch(
     # Lock Tools
     elif name == "get_lock":
         resource_id = arguments["resource_id"]
-        lock = classify(await client.get_lock(resource_id))
+        lock = classify(await here.client.get_lock(resource_id))
         if lock.kind == LockKind.NONE:
             return _json({"locked": False})
         held = bool(
-            manager
-            and resource_id in manager.state.locks
-            and lock.holder == client.settings.auth_account
+            here.manager
+            and resource_id in here.manager.state.locks
+            and lock.holder == here.client.settings.auth_account
             and lock.kind != LockKind.COLLABORATIVE
         )
         return _json(
@@ -3888,25 +3910,25 @@ async def _dispatch(
 
     # Link Tools
     elif name == "get_dependencies":
-        return _json(await client.get_dependencies(arguments["resource_id"]))
+        return _json(await here.client.get_dependencies(arguments["resource_id"]))
 
     elif name == "get_inbound_links":
-        return _json(await client.get_inbound_links(arguments["resource_id"]))
+        return _json(await here.client.get_inbound_links(arguments["resource_id"]))
 
     elif name == "analyze_impact":
         return _json(
             await analyze_impact(
-                client, arguments["document_ids"], arguments.get("depth", 1)
+                here.client, arguments["document_ids"], arguments.get("depth", 1)
             )
         )
 
     # Branch and Release Tools
     elif name == "get_branches":
-        return _json(await client.get_branches())
+        return _json(await here.client.get_branches())
 
     elif name == "get_releases":
         return _json(
-            await client.get_releases(
+            await here.client.get_releases(
                 arguments["resource_id"], arguments.get("include_deprecated", False)
             )
         )
@@ -3915,7 +3937,7 @@ async def _dispatch(
     elif name == "search":
         return _json(
             _without_echo(
-                await client.search(
+                await here.client.search(
                     query=arguments["query"],
                     folder=arguments.get("folder"),
                     metadata_filters=arguments.get("metadata_filters"),
@@ -3974,7 +3996,7 @@ def _hit(hit: dict) -> dict:
     entity = hit.get("fileEntity") or {}
     data = (entity.get("metadata") or {}).get("data") or {}
     try:
-        path = "/".join(normalize_path(entity.get("URI") or "", settings.heretto_org))
+        path = "/".join(normalize_path(entity.get("URI") or "", here.settings.heretto_org))
     except PolicyError:
         path = None
     summary = {
@@ -4175,11 +4197,10 @@ async def main():
     """Run the MCP server."""
     logger.info("Starting Heretto CCMS MCP server...")
 
-    global repair_problem
     try:
         await initialize()
-        logger.info(f"Configured for organization: {settings.heretto_org}")
-        logger.info(f"API URL: {settings.api_url}")
+        logger.info(f"Configured for organization: {here.settings.heretto_org}")
+        logger.info(f"API URL: {here.settings.api_url}")
     except Exception as e:
         logger.error(f"Configuration error: {e}")
         if _is_settings_problem(e):
@@ -4187,7 +4208,7 @@ async def main():
             # there is no terminal to fix the settings from.
             from .settings_app import configure_command
 
-            repair_problem = _problem_text(e)
+            here.repair_problem = _problem_text(e)
             logger.error(
                 "Starting in repair mode: only open_settings works until the "
                 f"settings are fixed (or run: {configure_command()})"
@@ -4211,10 +4232,10 @@ async def main():
                 ),
             )
     finally:
-        if settings_page is not None:
-            await settings_page.stop()
-        if client is not None:
-            await client.aclose()
+        if here.settings_page is not None:
+            await here.settings_page.stop()
+        if here.client is not None:
+            await here.client.aclose()
 
 
 if __name__ == "__main__":

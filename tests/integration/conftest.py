@@ -232,12 +232,12 @@ def work_manager(make_work_manager) -> WorkManager:
 @pytest.fixture
 def tools(monkeypatch, live_client, live_settings, work_manager) -> Tools:
     """The MCP server's tool handlers, wired to the live client."""
-    monkeypatch.setattr(server_module, "client", live_client)
-    monkeypatch.setattr(server_module, "settings", live_settings)
-    monkeypatch.setattr(server_module, "manager", work_manager)
-    monkeypatch.setattr(server_module, "documents", work_manager.documents)
+    monkeypatch.setattr(server_module.here, "client", live_client)
+    monkeypatch.setattr(server_module.here, "settings", live_settings)
+    monkeypatch.setattr(server_module.here, "manager", work_manager)
+    monkeypatch.setattr(server_module.here, "documents", work_manager.documents)
     # As initialize() leaves them: the settings' access, no picker choice.
-    monkeypatch.setattr(server_module, "ceiling", live_client.policy)
-    monkeypatch.setattr(server_module, "access_picks", None)
-    monkeypatch.setattr(server_module, "picks_seen", None)
+    monkeypatch.setattr(server_module.here, "ceiling", live_client.policy)
+    monkeypatch.setattr(server_module.here, "access_picks", None)
+    monkeypatch.setattr(server_module.here, "picks_seen", None)
     return Tools(server_module)

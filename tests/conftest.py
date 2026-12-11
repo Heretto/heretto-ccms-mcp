@@ -106,8 +106,8 @@ async def client(settings, api, policy):
 @pytest.fixture
 def server(monkeypatch, settings, client):
     """The server module wired to the mocked client."""
-    monkeypatch.setattr(server_module, "settings", settings)
-    monkeypatch.setattr(server_module, "client", client)
+    monkeypatch.setattr(server_module.here, "settings", settings)
+    monkeypatch.setattr(server_module.here, "client", client)
     return server_module
 
 

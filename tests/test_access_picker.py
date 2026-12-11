@@ -30,9 +30,9 @@ def ceiling_policy():
 def picker(server, settings, client, monkeypatch, tmp_path, api):
     settings.heretto_state_dir = str(tmp_path / "state")
     client.policy = ceiling_policy()
-    monkeypatch.setattr(server, "ceiling", client.policy)
-    monkeypatch.setattr(server, "access_picks", None)
-    monkeypatch.setattr(server, "picks_seen", None)
+    monkeypatch.setattr(server.here, "ceiling", client.policy)
+    monkeypatch.setattr(server.here, "access_picks", None)
+    monkeypatch.setattr(server.here, "picks_seen", None)
     monkeypatch.setattr(server, "_client_shows_apps", lambda: True)
     api.add("GET", "/rest/branches/", text=BRANCHES_XML)
     return server
@@ -180,7 +180,7 @@ async def test_reset_restores_what_the_settings_allow(picker, client):
     assert not client.policy.possible("update_document_content")
     result = await save(picker, reset=True)
     assert not result.isError
-    assert client.policy is picker.ceiling
+    assert client.policy is picker.here.ceiling
 
 
 def _session(client, settings):
@@ -220,7 +220,7 @@ async def test_access_cannot_change_while_work_is_open(
         json={"templates": [], "customReplaceableTags": {"tags": []}},
     )
     here, there = _session(client, settings), _session(client, settings)
-    monkeypatch.setattr(picker, "manager", here)
+    monkeypatch.setattr(picker.here, "manager", here)
     await (here if who == "this" else there).begin_work(title="Edit", intent="x")
     result = await save(picker, reset=True)
     assert result.isError
@@ -247,12 +247,12 @@ async def test_a_choice_saved_by_the_other_session_applies_here(
     await call_tool(picker, "choose_access", {})
     assert not client.policy.can_read(("dev", "other", "x.dita"))
     assert not client.policy.possible("update_document_content")
-    assert picker.access_picks is not None
+    assert picker.here.access_picks is not None
 
     save_picks(path, None)  # the other session goes back to the settings
     await call_tool(picker, "choose_access", {})
     assert client.policy.can_read(("dev", "other", "x.dita"))
-    assert picker.access_picks is None
+    assert picker.here.access_picks is None
 
 
 async def test_an_unreadable_choice_from_the_other_session_refuses_calls(

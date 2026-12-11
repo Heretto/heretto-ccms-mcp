@@ -10,7 +10,7 @@ from tests.test_server import call_tool
 
 @pytest.fixture(autouse=True)
 def reading(server, monkeypatch):
-    monkeypatch.setattr(server, "documents", Documents(server.client))
+    monkeypatch.setattr(server.here, "documents", Documents(server.here.client))
 
 
 REST = "/rest/all-files"

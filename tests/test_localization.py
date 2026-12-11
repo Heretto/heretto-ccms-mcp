@@ -358,7 +358,7 @@ async def test_xtm_jobs_are_never_started(tools, fake, guide):
     )
     assert "Invalid arguments" in result["error"]
     with pytest.raises(PolicyDenied, match="isn't allowed"):
-        await server_module.client.create_localization_job(
+        await server_module.here.client.create_localization_job(
             guide.map, ["fr-fr"], "xtmpackage"
         )
     assert l10n_requests(fake, "POST") == []
@@ -401,7 +401,7 @@ async def test_a_job_is_confined_to_the_works_branch(tools, fake, guide):
 
 async def test_a_job_needs_write_access_where_the_map_is(tools, fake, guide):
     await tools("begin_work", title="t", intent="i")
-    server_module.client.policy = Policy(
+    server_module.here.client.policy = Policy(
         Access.WRITE,
         Access.READ,
         scopes=(Scope(("dev", "docs", "documents", "elsewhere"), Access.WRITE),),
@@ -451,7 +451,7 @@ async def test_reads_only_send_gets(tools, fake, guide):
 
 
 async def test_a_read_only_policy_hides_the_write_tool(tools, fake):
-    server_module.client.policy = Policy(Access.READ, Access.READ)
+    server_module.here.client.policy = Policy(Access.READ, Access.READ)
     names = {t.name for t in await server_module.handle_list_tools()}
     assert "create_localization_job" not in names
     assert "get_localization_status" in names

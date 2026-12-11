@@ -471,9 +471,9 @@ def test_desktop_allow_changes_off_is_read_only_under_a_profile(start, monkeypat
 
 def test_connection_names_the_profile(server, settings, start, monkeypatch):
     chosen = start(profile="reviewer", agent_id="bot")
-    monkeypatch.setattr(server_module, "settings", chosen)
+    monkeypatch.setattr(server_module.here, "settings", chosen)
     assert server_module.connection()["profile"] == "Reviewer"
-    monkeypatch.setattr(server_module, "settings", settings)
+    monkeypatch.setattr(server_module.here, "settings", settings)
     assert server_module.connection()["profile"] is None
 
 
@@ -611,12 +611,12 @@ async def test_server_starts_with_the_reviewer_profile(profile_server, monkeypat
     monkeypatch.setenv("HERETTO_PROFILE", "reviewer")
     await profile_server.initialize()
     try:
-        assert profile_server.manager.settings.suggest_only is True
-        assert profile_server.client.policy.possible("update_document_content")
+        assert profile_server.here.manager.settings.suggest_only is True
+        assert profile_server.here.client.policy.possible("update_document_content")
         assert profile_server.connection()["profile"] == "Reviewer"
         assert profile_server.connection()["suggest_only"] is True
     finally:
-        await profile_server.client.aclose()
+        await profile_server.here.client.aclose()
 
 
 async def test_server_narrows_a_profile(profile_server, monkeypatch):
@@ -624,13 +624,13 @@ async def test_server_narrows_a_profile(profile_server, monkeypatch):
     monkeypatch.setenv("HERETTO_WRITE_PATHS", "dev/docs/documents/sandbox")
     await profile_server.initialize()
     try:
-        policy = profile_server.client.policy
+        policy = profile_server.here.client.policy
         assert policy.check(
             "update_metadata", ("dev", "docs", "documents", "sandbox", "a")
         ).allowed
         assert not policy.check("update_metadata", ("main", "docs")).allowed
     finally:
-        await profile_server.client.aclose()
+        await profile_server.here.client.aclose()
 
 
 async def test_server_refuses_to_widen_a_profile(profile_server, monkeypatch, tmp_path):
@@ -643,7 +643,7 @@ async def test_server_refuses_to_widen_a_profile(profile_server, monkeypatch, tm
     monkeypatch.setenv("HERETTO_WRITE_BRANCHES", "main")
     with pytest.raises(PolicyError, match="only narrow"):
         await profile_server.initialize()
-    assert profile_server.client is None
+    assert profile_server.here.client is None
 
 
 @pytest.mark.parametrize(

@@ -47,7 +47,7 @@ async def test_disable_wins_over_enable(server, settings, monkeypatch):
 async def test_switches_do_not_bypass_the_policy(server, settings, monkeypatch):
     from heretto_ccms_mcp.policy import Policy
 
-    monkeypatch.setattr(server.client, "policy", Policy())  # read only
+    monkeypatch.setattr(server.here.client, "policy", Policy())  # read only
     settings.heretto_enable_tools = "edit_document"
     assert "edit_document" not in await listed(server)
 

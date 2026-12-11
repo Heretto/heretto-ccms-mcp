@@ -12,10 +12,10 @@ from tests.test_server import call_tool
 @pytest.fixture
 def apps(server, monkeypatch):
     monkeypatch.setattr(server, "_client_shows_apps", lambda: True)
-    monkeypatch.setattr(server, "repair_problem", None)
-    monkeypatch.setattr(server, "reload_pending", False)
-    monkeypatch.setattr(server, "saved_meanwhile", None)
-    monkeypatch.setattr(server, "settings_seen", server.settings_seen)
+    monkeypatch.setattr(server.here, "repair_problem", None)
+    monkeypatch.setattr(server.here, "reload_pending", False)
+    monkeypatch.setattr(server.here, "saved_meanwhile", None)
+    monkeypatch.setattr(server.here, "settings_seen", server.here.settings_seen)
     return server
 
 
@@ -24,7 +24,7 @@ async def names(server):
 
 
 async def test_without_apps_the_model_is_told_to_use_the_terminal(server, monkeypatch):
-    monkeypatch.setattr(server, "repair_problem", None)
+    monkeypatch.setattr(server.here, "repair_problem", None)
     result = await call_tool(server, "open_settings", {})
     text = result.content[0].text
     assert "heretto-ccms-mcp configure" in text
@@ -37,7 +37,7 @@ async def test_the_terminal_command_edits_the_servers_own_file(
 ):
     """Without the panel, the model gets the exact command: this install's
     program, and --env-file when the server reads a named settings file."""
-    monkeypatch.setattr(server, "repair_problem", None)
+    monkeypatch.setattr(server.here, "repair_problem", None)
     named = tmp_path / "my settings.env"
     monkeypatch.setenv("HERETTO_ENV_FILE", str(named))
     text = (await call_tool(server, "open_settings", {})).content[0].text
@@ -64,20 +64,20 @@ async def test_the_server_opens_the_page_and_no_one_gets_its_address(apps, monke
         assert "127.0.0.1" not in page.content[0].text
         assert '"opened": true' in page.content[0].text
         assert opened and opened[0].startswith("http://127.0.0.1:")
-        first = apps.settings_page
+        first = apps.here.settings_page
         await call_tool(apps, "settings_open", {})
         assert first.closed  # each opening is a fresh page
     finally:
-        await apps.settings_page.stop()
-        monkeypatch.setattr(apps, "settings_page", None)
+        await apps.here.settings_page.stop()
+        monkeypatch.setattr(apps.here, "settings_page", None)
 
 
 async def test_without_a_browser_the_page_is_closed_again(apps, monkeypatch):
     monkeypatch.setattr(apps, "_open_in_browser", lambda url: False)
     page = await call_tool(apps, "settings_open", {})
     assert "configure" in page.content[0].text
-    assert apps.settings_page.closed
-    monkeypatch.setattr(apps, "settings_page", None)
+    assert apps.here.settings_page.closed
+    monkeypatch.setattr(apps.here, "settings_page", None)
 
 
 async def test_settings_tools_work_whatever_the_policy(apps, client, monkeypatch):
@@ -96,7 +96,7 @@ async def test_settings_open_follows_the_open_settings_switch(apps, settings):
 
 
 async def test_repair_mode_offers_only_the_settings(apps, monkeypatch):
-    monkeypatch.setattr(apps, "repair_problem", "HERETTO_ORG is missing")
+    monkeypatch.setattr(apps.here, "repair_problem", "HERETTO_ORG is missing")
     assert await names(apps) == {"open_settings", "settings_open"}
     result = await call_tool(apps, "search", {"query": "x", "folder": "dev"})
     assert result.isError
@@ -119,13 +119,13 @@ async def test_saved_settings_apply_at_once(apps, monkeypatch):
     applied = []
     monkeypatch.setattr(apps, "_build", build)
     monkeypatch.setattr(apps, "_apply", lambda state: applied.append(state))
-    monkeypatch.setattr(apps, "manager", None)
+    monkeypatch.setattr(apps.here, "manager", None)
 
     async def close_later(old, delay=60):
         closed.append(old)
 
     monkeypatch.setattr(apps, "_close_later", close_later)
-    old = apps.client
+    old = apps.here.client
     message = await apps._settings_saved()
     assert message.startswith("Saved and applied")
     assert applied and applied[0][1] is new_client
@@ -140,25 +140,25 @@ async def test_unusable_settings_keep_the_old_ones(apps, monkeypatch):
         raise ValueError("HERETTO_WRITE_BRANCHES: Invalid place 'x:big'")
 
     monkeypatch.setattr(apps, "_build", build)
-    monkeypatch.setattr(apps, "manager", None)
-    old = apps.client
+    monkeypatch.setattr(apps.here, "manager", None)
+    old = apps.here.client
     message = await apps._settings_saved()
     assert "keeps working with the earlier settings" in message
-    assert apps.client is old and apps.repair_problem is None
+    assert apps.here.client is old and apps.here.repair_problem is None
 
 
 async def test_settings_saved_during_work_apply_after_it(apps, monkeypatch):
     _busy(monkeypatch, apps)
-    monkeypatch.setattr(apps, "access_picks", None)
-    _limits(apps, monkeypatch, apps.ceiling)
+    monkeypatch.setattr(apps.here, "access_picks", None)
+    _limits(apps, monkeypatch, apps.here.ceiling)
     message = await apps._settings_saved()
     assert "waits until that work is finished" in message
-    assert apps.reload_pending is True
+    assert apps.here.reload_pending is True
 
 
 async def test_another_sessions_work_doesnt_delay_the_settings(apps, monkeypatch):
     idle = SimpleNamespace(_work=None, state=SimpleNamespace(locks={}))
-    monkeypatch.setattr(apps, "manager", idle)
+    monkeypatch.setattr(apps.here, "manager", idle)
 
     async def build():
         raise ValueError("stop here")
@@ -208,7 +208,7 @@ async def test_a_corrupt_journal_at_startup_starts_repair_mode(apps, monkeypatch
     from heretto_ccms_mcp.state import StateError
 
     async def initialize():
-        if apps.repair_problem is None:  # as the real one: once in repair mode
+        if apps.here.repair_problem is None:  # as the real one: once in repair mode
             raise StateError("Agent journal x is corrupt (bad JSON)")
 
     @contextlib.asynccontextmanager
@@ -221,9 +221,9 @@ async def test_a_corrupt_journal_at_startup_starts_repair_mode(apps, monkeypatch
     monkeypatch.setattr(apps, "initialize", initialize)
     monkeypatch.setattr(apps.mcp.server.stdio, "stdio_server", stdio_server)
     monkeypatch.setattr(apps.server, "run", run)
-    monkeypatch.setattr(apps, "client", None)
+    monkeypatch.setattr(apps.here, "client", None)
     await apps.main()
-    assert apps.repair_problem == "Agent journal x is corrupt (bad JSON)"
+    assert apps.here.repair_problem == "Agent journal x is corrupt (bad JSON)"
     assert await names(apps) == {"open_settings", "settings_open"}
 
 
@@ -298,12 +298,12 @@ def _busy(monkeypatch, apps, rules=None):
         own_statuses=frozenset({"draft"}),
         own_statuses_default=frozenset({"draft"}),
     )
-    monkeypatch.setattr(apps, "manager", busy)
+    monkeypatch.setattr(apps.here, "manager", busy)
     from heretto_ccms_mcp.policy import Access, Policy
 
     writable = Policy(access=Access.WRITE, default_access=Access.WRITE)
-    monkeypatch.setattr(apps, "ceiling", writable)
-    monkeypatch.setattr(apps.client, "policy", writable)
+    monkeypatch.setattr(apps.here, "ceiling", writable)
+    monkeypatch.setattr(apps.here.client, "policy", writable)
     return busy
 
 
@@ -311,7 +311,7 @@ def _limits(apps, monkeypatch, policy, **rules):
     from dataclasses import replace
 
     async def saved_limits():
-        return apps.settings, policy, replace(apps.manager.settings, **rules)
+        return apps.here.settings, policy, replace(apps.here.manager.settings, **rules)
 
     monkeypatch.setattr(apps, "_saved_limits", saved_limits)
 
@@ -320,36 +320,36 @@ async def test_narrower_settings_apply_during_work(apps, monkeypatch):
     from heretto_ccms_mcp.policy import Access, Policy
 
     _busy(monkeypatch, apps)
-    monkeypatch.setattr(apps, "access_picks", None)
+    monkeypatch.setattr(apps.here, "access_picks", None)
     _limits(apps, monkeypatch, Policy(access=Access.READ, default_access=Access.READ))
-    assert apps.client.policy.possible("update_metadata")
+    assert apps.here.client.policy.possible("update_metadata")
     message = await apps._settings_saved()
     assert "take away applies now" in message
-    assert not apps.client.policy.possible("update_metadata")  # read only at once
-    assert apps.reload_pending is True  # the rest once the work ends
+    assert not apps.here.client.policy.possible("update_metadata")  # read only at once
+    assert apps.here.reload_pending is True  # the rest once the work ends
 
 
 async def test_wider_settings_wait_for_the_work(apps, monkeypatch):
     from heretto_ccms_mcp.policy import Access, Policy
 
     _busy(monkeypatch, apps)
-    monkeypatch.setattr(apps, "access_picks", None)
+    monkeypatch.setattr(apps.here, "access_picks", None)
     narrowed = Policy(access=Access.READ, default_access=Access.READ)
-    monkeypatch.setattr(apps, "ceiling", narrowed)
-    apps.client.policy = narrowed
+    monkeypatch.setattr(apps.here, "ceiling", narrowed)
+    apps.here.client.policy = narrowed
     _limits(apps, monkeypatch, Policy(access=Access.WRITE, default_access=Access.WRITE))
     await apps._settings_saved()
-    assert not apps.client.policy.possible("update_metadata")
-    assert apps.reload_pending is True
+    assert not apps.here.client.policy.possible("update_metadata")
+    assert apps.here.reload_pending is True
 
 
 async def test_suggestions_only_applies_during_work(apps, monkeypatch):
     busy = _busy(monkeypatch, apps)
-    monkeypatch.setattr(apps, "access_picks", None)
+    monkeypatch.setattr(apps.here, "access_picks", None)
     _limits(
         apps,
         monkeypatch,
-        apps.ceiling,
+        apps.here.ceiling,
         suggest_only=True,
         protected={"status": frozenset({"approved"})},
     )
@@ -360,7 +360,7 @@ async def test_suggestions_only_applies_during_work(apps, monkeypatch):
 
 async def test_settings_that_cant_be_used_during_work_change_nothing(apps, monkeypatch):
     _busy(monkeypatch, apps)
-    before = apps.client.policy
+    before = apps.here.client.policy
 
     async def saved_limits():
         raise ValueError("HERETTO_ACCESS: Invalid access level 'lots'")
@@ -368,7 +368,7 @@ async def test_settings_that_cant_be_used_during_work_change_nothing(apps, monke
     monkeypatch.setattr(apps, "_saved_limits", saved_limits)
     message = await apps._settings_saved()
     assert "can't use these settings yet" in message
-    assert apps.client.policy is before
+    assert apps.here.client.policy is before
 
 
 def test_stricter_workflow_rules():
@@ -415,11 +415,11 @@ async def test_other_sessions_pick_up_saved_settings(apps, monkeypatch):
 
     async def settings_saved():
         saved.append(True)
-        apps.settings_seen = ("new",)
+        apps.here.settings_seen = ("new",)
         return "Saved and applied"
 
     monkeypatch.setattr(apps, "_settings_saved", settings_saved)
-    monkeypatch.setattr(apps, "settings_seen", ("old",))
+    monkeypatch.setattr(apps.here, "settings_seen", ("old",))
     monkeypatch.setattr(apps, "_settings_signature", lambda: ("new",))
     await call_tool(apps, "list_work", {})
     await call_tool(apps, "list_work", {})
@@ -427,13 +427,13 @@ async def test_other_sessions_pick_up_saved_settings(apps, monkeypatch):
 
 
 async def test_a_session_in_repair_mode_picks_up_fixed_settings(apps, monkeypatch):
-    monkeypatch.setattr(apps, "repair_problem", "HERETTO_ORG is missing")
-    monkeypatch.setattr(apps, "settings_seen", ("old",))
+    monkeypatch.setattr(apps.here, "repair_problem", "HERETTO_ORG is missing")
+    monkeypatch.setattr(apps.here, "settings_seen", ("old",))
     monkeypatch.setattr(apps, "_settings_signature", lambda: ("new",))
 
     async def settings_saved():
-        apps.repair_problem = None
-        apps.settings_seen = ("new",)
+        apps.here.repair_problem = None
+        apps.here.settings_seen = ("new",)
         return "Saved and applied"
 
     monkeypatch.setattr(apps, "_settings_saved", settings_saved)
@@ -446,7 +446,7 @@ async def test_without_apps_choose_access_points_to_the_settings_page(
 ):
     """In Claude Code there's no picker: the model gets the command that
     opens the settings page instead (IDV-1168 trial)."""
-    monkeypatch.setattr(server, "repair_problem", None)
+    monkeypatch.setattr(server.here, "repair_problem", None)
     monkeypatch.setattr(server, "_client_shows_apps", lambda: False)
     text = (await call_tool(server, "choose_access", {})).content[0].text
     assert "heretto-ccms-mcp configure" in text

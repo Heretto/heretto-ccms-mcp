@@ -227,7 +227,7 @@ async def call(name, arguments):
 async def test_publishing_is_refused(server, settings, api, monkeypatch, manager):
     settings.heretto_enable_tools = ",".join(sorted(server_module.PUBLISH_TOOLS))
     settings.heretto_publish_scenarios = "500009"
-    monkeypatch.setattr(server_module, "manager", manager)
+    monkeypatch.setattr(server_module.here, "manager", manager)
     result = await call(
         "publish",
         {"map_id": "0f8e2a10-1d2c-11f1-8000-0000000000aa", "scenario_id": 500009},
@@ -237,9 +237,9 @@ async def test_publishing_is_refused(server, settings, api, monkeypatch, manager
 
 
 async def test_connection_block_shows_the_mode(server, monkeypatch, manager):
-    monkeypatch.setattr(server_module, "manager", manager)
+    monkeypatch.setattr(server_module.here, "manager", manager)
     assert server_module.connection()["suggest_only"] is True
-    monkeypatch.setattr(server_module, "manager", None)
+    monkeypatch.setattr(server_module.here, "manager", None)
     assert server_module.connection()["suggest_only"] is False
 
 
