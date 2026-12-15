@@ -4,28 +4,6 @@ A record of each security scan of this server, run by following [`SECURITY_SCAN.
 
 To report a vulnerability, see [`SECURITY.md`](SECURITY.md#reporting-a-problem).
 
-## 2026-12-14
-
-- **Scanned:** the changes for release 1.0.0-beta.3 (names next to IDs, publishing translations, per-person state) and, for the first time, hosted mode (`heretto-ccms-mcp serve`).
-- **Areas:** the seven areas plus a new one for hosted mode, where anyone who can reach the server and other signed-in people are attackers too; one independent reviewer each, plus a correctness review of the changes.
-- **Method:** as before. Hosted-mode findings were reproduced by an independent verifier; the others by a second reviewer or a failing test written before the fix. Guarantees no test protected were proven by breaking the code, and each now has a test.
-- **Found:** 1 critical, no high, 3 medium, about 15 low, and about 25 guarantees no test protected.
-- **Dependencies:** `pip-audit` found no known vulnerabilities in a fresh install. `python-multipart`, used by hosted sign-in, is now declared.
-
-### Fixed
-
-| Severity | Issue |
-|---|---|
-| Critical | Hosted mode: a sign-in someone else started could be completed by the person and then used by whoever started it |
-| Medium | Hosted mode: the sign-in page could be used to send wrong tokens to Heretto for the person's email without limit, locking their Heretto account |
-| Medium | Hosted mode: client registrations and sign-ins in progress had no limit |
-| Medium | Undefined entities in attribute values passed the XML check when a DOCTYPE was present |
-| Low | Hosted mode: its files weren't private or written atomically; it failed on a fresh machine or with a damaged file; the sign-in page showed which emails may sign in; the settings tools could open a page on the server's computer |
-| Low | Refusals named the path of places the agent can't read, and names given with IDs could confirm guesses there |
-| Low | The publishing question didn't name the language, and an answer for the source also covered a translation |
-| Low | A settings reload could replace work that started while it loaded, leaving its locks; a cancelled `resume_work` kept the account claimed |
-| Low | Documentation named a commit line the MCP server no longer writes |
-
 ## 2026-11-20
 
 - **Scanned:** the code after release 0.1.0: atomic edits and handles, review operations, uploads, publishing, style rules, backoff, tool switches, pausing and resuming work, and impact analysis.

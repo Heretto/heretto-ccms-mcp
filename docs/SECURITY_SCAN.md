@@ -42,8 +42,7 @@ In hosted mode (beta, `heretto-ccms-mcp serve`) the server is on the network, so
 1. Run one reviewer per area, in parallel, using the [reviewer prompt](#reviewer-prompt) and the [minimum models](#requirements).
 2. Verify each finding with the [verification prompt](#verification-prompt) before fixing it. Discard anything that can't be reproduced.
 3. Fix every critical and high finding before release. Fix each medium finding, or add it to the known limits with the reason. Each fix starts with a failing test; then rerun the offline and live suites.
-4. Record findings and their outcomes in `docs/internal/` (git-ignored), dated.
-5. When the fixes are merged, add an entry to [`SECURITY_LOG.md`](SECURITY_LOG.md). List only fixed issues, describe their effect rather than how to exploit them, and leave out weaknesses in the Heretto platform itself and anything identifying a tenant.
+4. Record findings and their outcomes in `docs/internal/` (git-ignored), dated, and nowhere else: not in release notes, the changelog or other files in the repository.
 
 ## Requirements
 
