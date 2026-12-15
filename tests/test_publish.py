@@ -141,6 +141,37 @@ async def test_publish_starts_a_job(publishing, api):
     }
 
 
+LOCALES = [{"localeName": "de-de", "localeDisplayName": "German"}]
+
+
+async def test_publish_in_a_language_adds_the_locale(publishing, api):
+    # Heretto publishes a translation when the parameters carry "locale" (it
+    # isn't a scenario parameter); the map stays the source map.
+    api.add("GET", f"{V2}/localization-jobs/system-locales", json=LOCALES)
+    api.add("POST", f"{V2}/files/{MAP}/publishes", json={"jobId": JOB})
+    result = await call(
+        "publish",
+        {
+            "map_id": MAP,
+            "scenario_id": 500009,
+            "parameters": {"transtype": "pdf"},
+            "locale": "DE-DE",
+        },
+    )
+    assert result["job_id"] == JOB
+    body = json.loads(api.last.content)
+    assert body["parameters"] == [{"transtype": "pdf", "locale": "de-de"}]
+
+
+async def test_publish_refuses_an_unknown_locale(publishing, api):
+    api.add("GET", f"{V2}/localization-jobs/system-locales", json=LOCALES)
+    result = await call(
+        "publish", {"map_id": MAP, "scenario_id": 500009, "locale": "xx-xx"}
+    )
+    assert "Unknown locale" in result["error"]
+    assert not [r for r in api.requests if r.method == "POST"]
+
+
 @pytest.mark.parametrize(
     "arguments,message",
     [
@@ -582,3 +613,37 @@ async def test_conflicting_entries_fail_cleanly(publishing, api, tmp_path):
     assert str(tmp_path) not in result["error"]
     assert not (tmp_path / "state" / "publish" / JOB).exists()
     assert [p.name for p in (tmp_path / "state" / "publish").iterdir()] == []
+
+
+async def test_the_publish_question_names_the_language(
+    publishing, api, monkeypatch, tmp_path
+):
+    """Approving the source mustn't approve a translation, and the person sees
+    which one (2026-12-14 review)."""
+    asked = []
+
+    from heretto_ccms_mcp.state import AgentState
+    from heretto_ccms_mcp.workflow import WorkManager
+
+    here = server_module.here
+    manager = WorkManager(
+        here.client,
+        server_module.build_workflow_settings(server_module.policy_config(here.settings)),
+        AgentState(tmp_path, "acct"),
+        agent_id="docs-bot",
+        client_info=lambda: "test",
+    )
+
+    async def ask(action, key, question):
+        asked.append((action, key, question))
+
+    monkeypatch.setattr(manager, "ask", ask)
+    monkeypatch.setattr(here, "manager", manager)
+    api.add("GET", f"{V2}/localization-jobs/system-locales", json=LOCALES)
+    api.add("POST", f"{V2}/files/{MAP}/publishes", json={"jobId": JOB})
+    for extra in ({}, {"locale": "de-de"}):
+        result = await call("publish", {"map_id": MAP, "scenario_id": 500009, **extra})
+        assert "error" not in result, result
+    (_, source_key, source_q), (_, german_key, german_q) = asked
+    assert source_key != german_key
+    assert "de-de" in german_q and "de-de" not in source_q

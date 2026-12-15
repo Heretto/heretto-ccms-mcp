@@ -464,6 +464,7 @@ async def test_the_comment_lifecycle_matches_the_editor(tools, sandbox, live_cli
         "open",
         "resolved",
         "open",
+        "open",  # made, then shown in open editors (_show_cards)
     ]
     [listed] = (await tools.call("list_comments", document_id=doc))["comments"]
     assert (listed["id"], listed["archived"]) == (cid, True)
@@ -757,6 +758,7 @@ async def test_our_cards_follow_later_edits(tools, sandbox, live_client):
     assert extra.encode() not in await live_client.get_document_content(doc)
     cards = {c["id"]: c for c in await live_client.get_comments(doc)}
     assert cards[extra]["archived"] is True and cards[extra]["status"] == "closed"
-    assert [h["status"] for h in cards[extra]["history"]] == ["closed", "open"]
+    # Closed, after being made and shown in open editors (_show_cards).
+    assert [h["status"] for h in cards[extra]["history"]] == ["closed", "open", "open"]
     assert cards[sid]["archived"] is False  # the other card is untouched
     await tools.call("finish_work", summary="Cards followed the edits")

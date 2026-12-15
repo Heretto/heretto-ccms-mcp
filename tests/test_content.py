@@ -192,6 +192,23 @@ def test_undefined_entities_are_refused_even_with_a_doctype(entity):
         check_well_formed(DITA_DOCTYPE + b"<topic><p>a" + entity + b"b</p></topic>")
 
 
+@pytest.mark.parametrize("entity", [b"&nbsp;", b"&foo;"])
+def test_undefined_entities_in_attributes_are_refused_too(entity):
+    # expat doesn't report a skipped entity in an attribute value
+    # (2026-12-14 security scan).
+    with pytest.raises(ContentError, match="&#160;"):
+        check_well_formed(
+            DITA_DOCTYPE + b'<topic><p outputclass="a' + entity + b'b">x</p></topic>'
+        )
+
+
+def test_entity_look_alikes_outside_markup_are_fine():
+    check_well_formed(
+        DITA_DOCTYPE + b"<topic><!-- &nbsp; --><?pi &nbsp; ?>"
+        b"<p a='&amp;nbsp;'><![CDATA[&nbsp;]]>&amp;nbsp;</p></topic>"
+    )
+
+
 def test_numeric_and_predefined_references_are_fine():
     check_well_formed(
         DITA_DOCTYPE + b"<topic><p>&#160;&#x2014;&lt;&amp;&quot;</p></topic>"

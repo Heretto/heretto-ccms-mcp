@@ -78,7 +78,7 @@ Do these in order. Replace the names in *italics* with your own.
 
 **What to expect:** Claude starts a unit of work (`begin_work`), reads the part of the topic it needs, makes the change (`edit_document`) with a reason, and finishes (`finish_work`). By default, the edit is direct, not a tracked change. Read the report. Its fields are explained in [The work report](HOW-IT-WORKS.md#the-work-report).
 
-Then open the topic's history in Heretto. The commit message is Claude's reason, followed by lines such as `Work-Id`, `Agent` and `Accountable-User`.
+Then open the topic's history in Heretto. The commit message is Claude's reason, followed by lines such as `Work-Id`, `Agent` and `User` (or `Account`, if Claude uses your own account).
 
 Also ask Claude to change a topic **outside** the sandbox. Claude must refuse, with a message such as `Policy does not allow '<operation>' on <path>`. Nothing changes.
 

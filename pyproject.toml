@@ -18,6 +18,7 @@ dependencies = [
     "pydantic-settings>=2.0.0",
     "starlette>=0.40",  # the settings page (also needed by mcp)
     "uvicorn>=0.30",  # serves the settings page on 127.0.0.1
+    "python-multipart>=0.0.18",  # the hosted sign-in form (request.form())
 ]
 
 [project.optional-dependencies]

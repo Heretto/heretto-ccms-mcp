@@ -64,6 +64,13 @@ class _WrongEncoding(Exception):
 _XML_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
+_NOT_REFERENCES = re.compile(
+    r"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>|<!DOCTYPE[^>]*>", re.DOTALL
+)
+_NAMED_REFERENCE = re.compile(r"&([^#;\s&<]+);")
+_PREDEFINED = {"amp", "lt", "gt", "quot", "apos"}
+
+
 def check_well_formed(content: bytes) -> None:
     """Raise ContentError unless ``content`` is a single well-formed XML document.
 
@@ -112,6 +119,13 @@ def check_well_formed(content: bytes) -> None:
     parser.SkippedEntityHandler = refuse_skipped_entity
     try:
         parser.Parse(content, True)
+        # expat reports skipped entities in text but not in attribute values.
+        # The document is well-formed, so outside comments, CDATA, PIs and the
+        # DOCTYPE every & starts a reference.
+        markup = _NOT_REFERENCES.sub("", text)
+        for name in _NAMED_REFERENCE.findall(markup):
+            if name not in _PREDEFINED:
+                raise _UndefinedEntity(name)
     except _EntityDeclared:
         raise ContentError(
             "Content declares XML entities, which aren't allowed; not sent"

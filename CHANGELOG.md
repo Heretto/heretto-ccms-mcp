@@ -105,7 +105,14 @@ and recorded.
 - New documents (from content or from the organization's templates),
   metadata, folders, and files: images, PDFs and video keep their real type.
 - Publishing with allowed scenarios (beta), with the build's error lines when
-  a job fails.
+  a job fails. `publish` can publish a map's translation (`locale`); the
+  question to the person names the language, and an answer for one language
+  doesn't cover another.
+- New Review panel cards show at once in editors that have the document
+  open (Heretto's editor otherwise shows them only after a refresh). Each
+  card's history starts with "open" twice.
+- SVG files are created as Heretto's web app creates them, so the PDF
+  generator draws them.
 
 ### Safety
 - A safety policy: read and write scopes by path and branch, operations
@@ -165,6 +172,11 @@ and recorded.
   only narrow a profile (deny, then ask, then allow), and asks never reach
   past a profile or the access picker. See
   [Asking the person](docs/REFERENCE.md#asking-the-person-approvals).
+- **Names in the app's own approvals.** Apps that ask before a tool call
+  (Claude Desktop) show only its arguments, so every document, map or folder
+  ID comes with its file name (`document_name`, `map_name`, `folder_name`
+  and so on), listed first. The server checks the name against the ID and
+  refuses one that doesn't match; a call without a name still works.
 - **Statuses**, on the settings page: one table of the organization's
   statuses, read from Heretto. For each, what Heretto's editor allows, what
   Claude may do (only stricter: ask first, suggest only, comment only or read
@@ -178,6 +190,19 @@ and recorded.
   so an empty token is never sent.
 - See [docs/SECURITY.md](docs/SECURITY.md) for the threat model and the known
   limits.
+
+### Hosted mode (beta)
+`heretto-ccms-mcp serve --public-url https://…` runs the MCP server over
+HTTPS for Claude apps that only take remote connectors, such as Claude in
+Chrome's side panel. See [Hosted mode](docs/REFERENCE.md#hosted-mode-beta).
+- **Sign-in through Claude** (OAuth with PKCE): the person signs in with
+  their own Heretto email and API token, checked with Heretto once and never
+  kept, or with Google Workspace. Only Claude's own addresses can register.
+- **One person per server:** only `HERETTO_USER` can sign in, and the server
+  works through `HERETTO_AGENT_ACCOUNT`. Approvals ask in a dialog on the
+  computer that runs the server.
+- Wrong tokens stop reaching Heretto after 3 in 40 minutes for an email, so
+  nobody can lock the person's Heretto account through the sign-in page.
 
 ### Documentation
 - [docs/GOVERNANCE.md](docs/GOVERNANCE.md): the principle behind the MCP
@@ -219,4 +244,6 @@ plugin's own server or one you connect.
 - Heretto's editor doesn't create Review panel cards for suggestions written
   through the API; the MCP server creates them itself.
 - Identical file bytes keep the type Heretto first stored them with.
+- An SVG created by an earlier version keeps its stored type when replaced,
+  and the PDF generator may not draw it: upload it again as a new file.
 - See [docs/SECURITY.md](docs/SECURITY.md#known-limits) for the full list.

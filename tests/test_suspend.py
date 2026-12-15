@@ -276,3 +276,29 @@ async def test_recovery_keeps_the_suspended_list_within_its_cap(
     ids = [w["id"] for w in state.suspended]
     assert len(ids) == MAX_SUSPENDED
     assert oldest not in ids and work["work_id"] in ids
+
+
+async def test_a_cancelled_resume_lets_the_account_go(manager, fake, folder, ccms, state):
+    """A resume cancelled while it reads the documents (a dropped request)
+    mustn't keep the account claimed with no work active (2026-12-14 scan)."""
+    import anyio
+
+    doc = fake.add_doc(
+        folder, "a.dita", content=b"<topic><p>v1</p></topic>", owner="user@example.com"
+    )
+    work = await begin(manager)
+    await manager.update_content(doc, b"<topic><p>v2</p></topic>", reason="r")
+    await manager.suspend_work("pause")
+    original = ccms.get_document_info
+    scope = anyio.CancelScope()
+
+    async def cancelling(document_id):
+        scope.cancel()
+        await anyio.sleep(0)
+        return await original(document_id)
+
+    ccms.get_document_info = cancelling
+    with scope:
+        await manager.resume_work(work["work_id"])
+    assert scope.cancelled_caught
+    assert manager._work is None and not state.holds_lock

@@ -15,6 +15,8 @@ The server is a guardrail against a **mistaken or manipulated agent**, not a mal
 
 Out of scope: an agent that reads the server's environment or makes its own HTTP requests (documented limit).
 
+In hosted mode (beta, `heretto-ccms-mcp serve`) the server is on the network, so also in scope: **anyone who can reach its address**, signed in or not, and **another signed-in person**. Area 8 covers them.
+
 ## Rules for scanners
 
 - **No live tenant.** Use the offline suite and `tests/fake_heretto.py`. Never read or print `testing.env` or any credential.
@@ -33,6 +35,7 @@ Out of scope: an agent that reads the server's environment or makes its own HTTP
 | 5 | MCP surface and agent-facing output | `server.py` | Is argument validation complete now that the SDK's own check is off? Are hidden tools truly unreachable? Do errors leak tokens, credentials, hostnames or internal paths? Are size caps enforced? Is the audit log injectable? Can content read from Heretto direct the agent in harmful ways, and is that mitigated or documented? |
 | 6 | Secrets, configuration and supply chain | everything plus git history | Do credentials appear in logs, exceptions, reprs or results? Do secrets appear anywhere in the git history? Does `.gitignore` cover everything it should? Does startup fail closed on every bad configuration? Do dependency ranges or known CVEs (`pip-audit`) pose a risk? |
 | 7 | Claims coverage | `SECURITY.md`, `README.md`, `tests/` | Is every guarantee in `SECURITY.md` and the README backed by a test that would fail if it broke? Are any claims inaccurate? |
+| 8 | Hosted mode (beta) | `hosted.py`, `signin.py`, `server.py` (`Person`) | Can anyone reach `/mcp`, or act as another person, without completing sign-in? Are OAuth steps sound: redirect URIs exactly as registered, PKCE required, codes single-use and short-lived, tokens bound to their client, revocation effective? Can client registration, pending sign-ins or tokens grow without bound? Is the sign-in page safe from CSRF, clickjacking, open redirects and HTML injection? Is the person's Heretto token never stored, logged or returned? Is a Google sign-in checked for issuer, audience, expiry, verified email and the allowed domain? Is each person's state, journal and approvals kept apart from everyone else's? Does the server trust `Host` or forwarded headers it shouldn't? |
 
 ## Running it
 

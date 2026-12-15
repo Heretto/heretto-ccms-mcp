@@ -13,11 +13,13 @@ import re
 import shutil
 import sys
 import tempfile
+import unicodedata
 import zipfile
 from dataclasses import replace
 from datetime import datetime, timezone
 from importlib import resources
 from pathlib import Path
+from urllib.parse import unquote
 from xml.etree import ElementTree as ET
 
 import httpx
@@ -99,8 +101,15 @@ from .xmltree import elements, text_content
 logging.basicConfig(level=logging.INFO, stream=sys.stderr)
 logger = logging.getLogger(__name__)
 
+
 # Initialize server
-server = Server("heretto-ccms")
+class _HerettoServer(Server):
+    def create_initialization_options(self, *args, **kwargs):
+        # The same for every transport (the HTTP session manager calls this).
+        return initialization_options()
+
+
+server = _HerettoServer("heretto-ccms")
 
 
 class Person:
@@ -130,6 +139,9 @@ class Person:
         self.last_session = None  # the client session, to say the tools changed
         self.picks_seen = None  # the saved choice's file as last read
         self._init_lock = None  # one start or reload at a time (made lazily)
+        # Where this person's settings come from when hosted (a function
+        # returning Settings); None: the environment and the settings file.
+        self.load_settings = None
 
 
 # The person the current request is for. Locally there's only this one.
@@ -154,6 +166,27 @@ class _Here:
 
 
 here = _Here()
+
+# Hosted mode sets this: the Person an HTTP request is for (the request's
+# sign-in says who), or an error if it's for no one. None when run locally.
+person_for_request = None
+
+
+async def _enter_person() -> None:
+    """Make the request's person the current one (hosted mode only). Each
+    request is handled in its own task, so this lasts for this request."""
+    if person_for_request is None:
+        return
+    request = server.request_context.request
+    if request is None:
+        raise PolicyDenied("This request didn't come over HTTP")
+    _person.set(await person_for_request(request))
+
+
+def _load_settings():
+    """The current person's settings, freshly loaded."""
+    return (here.load_settings or get_settings)()
+
 
 AGENT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@-]{0,63}")
 
@@ -331,8 +364,7 @@ def _switched_off(name: str) -> str | None:
         enabled, disabled = check_tool_switches(loaded)
         if name in disabled:
             return (
-                f"'{name}' is turned off by the administrator "
-                "(HERETTO_DISABLE_TOOLS)"
+                f"'{name}' is turned off by the administrator (HERETTO_DISABLE_TOOLS)"
             )
         if name in BETA_TOOLS and name not in enabled:
             return (
@@ -366,7 +398,7 @@ async def initialize():
 async def _build() -> tuple:
     """Everything the server runs with, built without touching the running
     state, so a reload can swap it in at once."""
-    loaded = get_settings()
+    loaded = _load_settings()
     check_tool_switches(loaded)
     config = policy_config(loaded)
     narrowing = narrowing_config(loaded)
@@ -1547,6 +1579,15 @@ TOOLS: list[types.Tool] = [
                     "maxLength": 200,
                     "description": "Optional note shown in the publishing history",
                 },
+                "locale": {
+                    "type": "string",
+                    "pattern": LOCALE_PATTERN,
+                    "maxLength": 35,
+                    "description": (
+                        "Optional: publish the map's translation into this locale "
+                        "(a code from list_locales, e.g. de-de) instead of the source"
+                    ),
+                },
             },
             "required": ["map_id", "scenario_id"],
         },
@@ -2211,6 +2252,83 @@ TOOLS += [
     ),
 ]
 
+
+def _annotate(tool: types.Tool) -> None:
+    """MCP's hints on what a tool does, so apps can treat reads as safe and
+    keep their own confirmation for changes (the server's policy and
+    approvals apply either way)."""
+    read_only = tool.name not in {"access_save"} and (
+        tool.name in READ_TOOLS
+        or _operation(tool.name) in READ_TOOLS
+        or tool.name in LOCAL_TOOLS
+        or tool.name in SETTINGS_TOOLS
+        or tool.name in {"current_work", "list_work"}  # show this agent's work
+    )
+    tool.annotations = types.ToolAnnotations(readOnlyHint=read_only)
+    # Smaller models and some clients skip the server instructions.
+    if not read_only and tool.name not in WITHOUT_WORK:
+        tool.description = (
+            tool.description.rstrip().rstrip(".")
+            + ". Needs an active unit of work: call begin_work first"
+        )
+
+
+# Changing tools that work without an active unit of work.
+WITHOUT_WORK = {
+    "begin_work",
+    "finish_work",
+    "suspend_work",
+    "resume_work",
+    "access_save",
+    "publish",
+}
+
+
+for _tool in TOOLS:
+    _annotate(_tool)
+
+# Apps asking the person to approve a call show its arguments and nothing
+# else, so a bare UUID tells them nothing. Each argument that identifies what
+# a call acts on comes with one naming it, listed first; the server checks
+# the name against the ID (_check_names), so a dialog can't show a wrong one.
+NAMED_IDS = {
+    "document_id": "document_name",
+    "resource_id": "resource_name",
+    "map_id": "map_name",
+    "folder_id": "folder_name",
+    "parent_folder_id": "parent_folder_name",
+}
+# How an agent finds a name when all it has is an ID.
+NAME_OPTIONAL = {"get_document", "get_folder"}
+
+
+def _add_names(tool: types.Tool) -> None:
+    props = tool.inputSchema.get("properties", {})
+    required = tool.inputSchema.get("required", [])
+    if not any(arg in props for arg in NAMED_IDS):
+        return
+    named = {}
+    for key, schema in props.items():
+        if key in NAMED_IDS:
+            what = key.removesuffix("_id").replace("_", " ")
+            # No example name: small models copy it.
+            named[NAMED_IDS[key]] = {
+                "type": "string",
+                "description": (
+                    f"The {what}'s name exactly as results show it, optionally "
+                    f"after its parent folders. Shown to the person approving "
+                    f"the call; checked against {key}"
+                ),
+            }
+            if key in required and tool.name not in NAME_OPTIONAL:
+                required.insert(required.index(key), NAMED_IDS[key])
+        named[key] = schema
+    tool.inputSchema["properties"] = named
+
+
+for _tool in TOOLS:
+    _add_names(_tool)
+
 # Limits for arguments whose schema doesn't set its own. Every value an agent
 # sends is bounded, so nothing it passes can grow logs or requests unchecked.
 STRING_LIMITS = {
@@ -2219,6 +2337,11 @@ STRING_LIMITS = {
     "ticket": 200,
     "name": 255,
     "path": 4096,
+    "document_name": 4096,
+    "resource_name": 4096,
+    "map_name": 4096,
+    "folder_name": 4096,
+    "parent_folder_name": 4096,
     "locale": 35,
     "filter_uuid": 128,
 }
@@ -2261,8 +2384,62 @@ _Validator = jsonschema.validators.extend(
         "integer", lambda _, v: isinstance(v, int) and not isinstance(v, bool)
     ),
 )
-_REQUIRED_ARGS = {tool.name: tool.inputSchema.get("required", []) for tool in TOOLS}
-_VALIDATORS = {tool.name: _Validator(tool.inputSchema) for tool in TOOLS}
+
+
+def _lenient(schema: dict) -> dict:
+    """The schema as the server checks it: names of IDs are asked for, but a
+    call without one still works (the app's dialog then shows only the ID)."""
+    names = set(NAMED_IDS.values())
+    return {
+        **schema,
+        "required": [a for a in schema.get("required", []) if a not in names],
+    }
+
+
+_REQUIRED_ARGS = {tool.name: _lenient(tool.inputSchema)["required"] for tool in TOOLS}
+_VALIDATORS = {tool.name: _Validator(_lenient(tool.inputSchema)) for tool in TOOLS}
+
+
+def _name_matches(given: str, path: tuple) -> bool:
+    """Whether ``given`` is the end of ``path``: its file name, optionally
+    with parent folders. Case and outer slashes or spaces don't matter."""
+    parts = [p.strip().casefold() for p in given.strip().strip("/").split("/")]
+    if not parts or not all(parts) or len(parts) > len(path):
+        return False
+    tail = [unquote(p).casefold() for p in path[-len(parts) :]]
+    return parts == tail
+
+
+async def _check_names(name: str, arguments: dict) -> None:
+    """Refuse a call whose name for an ID isn't that ID's: approval dialogs
+    show the name, so it must be true.
+
+    Only places the agent may read are checked. Elsewhere the call's own
+    refusal answers, the same whatever name was given, so names can't be
+    used to guess what's there. Nor does the check replace the call's own
+    answer when Heretto can't place the ID."""
+    for id_arg, name_arg in NAMED_IDS.items():
+        given = arguments.get(name_arg)
+        if given is None:
+            continue
+        if id_arg not in arguments:
+            raise ValueError(f"{name_arg} names {id_arg}, which is missing")
+        if any(unicodedata.category(c).startswith("C") for c in given):
+            raise ValueError(f"{name_arg} can't contain control or format characters")
+        try:
+            path = await here.client._resource_path(arguments[id_arg])
+        except (PolicyDenied, httpx.HTTPError):
+            continue
+        if not path or not here.client.policy.can_read(path):
+            continue
+        if _name_matches(given, path):
+            continue
+        where = f" (in {unquote(path[-2])})" if len(path) > 1 else ""
+        raise ValueError(
+            f"{name_arg} {given!r} doesn't match {id_arg}: that ID is "
+            f"{unquote(path[-1])!r}{where}. Give that name, or leave {name_arg} "
+            "out if you don't know it: never guess"
+        )
 
 
 def _check_arguments(name: str, arguments: dict) -> None:
@@ -2313,6 +2490,7 @@ def _for_agent(error: Exception) -> Exception:
 @server.list_tools()
 async def handle_list_tools() -> list[types.Tool]:
     """List the tools the safety policy permits somewhere."""
+    await _enter_person()
     await initialize()
     if here.repair_problem is not None:
         # Repair mode: only the way to fix the settings.
@@ -2356,9 +2534,9 @@ def _with_work_types(tool: types.Tool) -> types.Tool:
         for name, description in sorted(work_types.items())
     )
     schema["properties"]["kind"]["enum"] = sorted(work_types)
-    schema["properties"]["kind"][
-        "description"
-    ] = f"Optional work type, if the request calls for one: {listed}"
+    schema["properties"]["kind"]["description"] = (
+        f"Optional work type, if the request calls for one: {listed}"
+    )
     return tool.model_copy(update={"inputSchema": schema})
 
 
@@ -2378,6 +2556,7 @@ def _json(data) -> list[types.TextContent]:
 
 @server.list_resources()
 async def handle_list_resources() -> list[types.Resource]:
+    await _enter_person()
     return [
         types.Resource(
             uri=ACCESS_PICKER_URI,
@@ -2402,6 +2581,7 @@ UI_PAGES = {
 
 @server.read_resource()
 async def handle_read_resource(uri) -> list[ReadResourceContents]:
+    await _enter_person()
     if str(uri) not in UI_PAGES:
         raise ValueError(f"Unknown resource: {uri}")
     page = resources.files(__package__).joinpath(UI_PAGES[str(uri)]).read_text()
@@ -2423,6 +2603,7 @@ async def handle_call_tool(
     Exceptions propagate to the MCP SDK, which returns them to the client as a
     tool result with ``isError=True``.
     """
+    await _enter_person()
     arguments = arguments or {}
     if name not in _REQUIRED_ARGS:
         raise ValueError(f"Unknown tool: {name}")
@@ -2483,6 +2664,8 @@ async def handle_call_tool(
                 "Publishing isn't enabled; the administrator allows scenarios with "
                 "HERETTO_PUBLISH_SCENARIOS"
             )
+        if name not in APP_TOOLS:
+            await _check_names(name, arguments)
         if name == "open_settings":
             result = _open_settings_panel()
         elif name == "settings_open":
@@ -2525,7 +2708,7 @@ def connection() -> dict:
         "account": here.settings.auth_account,
         "user": here.settings.heretto_user,
         "instance": here.settings.base_url,
-        "settings": settings_source(),
+        "settings": "hosted" if here.load_settings else settings_source(),
         "changes": where,
         "suggest_only": bool(here.manager and here.manager.settings.suggest_only),
         "profile": here.settings.profile.name if here.settings.profile else None,
@@ -2631,6 +2814,11 @@ def _is_settings_problem(e: BaseException) -> bool:
 def _open_settings_panel():
     """open_settings: the panel, or, where the client can't show it, how to
     open the page from a terminal. Never the page's address."""
+    if here.load_settings is not None:
+        raise PolicyDenied(
+            "This is a hosted server: its settings are changed by whoever runs "
+            "it, on its own computer, not from a chat"
+        )
     problem = (
         f" The current settings have a problem: {here.repair_problem}"
         if here.repair_problem
@@ -2650,8 +2838,7 @@ def _open_settings_panel():
             "The Heretto settings panel is showing in the chat. The user opens the "
             "settings page from it and saves there; you can't see the page. When "
             "they've saved, the new settings apply at once; while a unit of work "
-            "is active, what they add waits until it is finished or paused."
-            + problem
+            "is active, what they add waits until it is finished or paused." + problem
         ),
         {"problem": here.repair_problem},
     )
@@ -2752,6 +2939,8 @@ async def _tools_changed() -> None:
 def _settings_signature():
     """When the settings file last changed, to notice a save in another
     session (None without a file)."""
+    if here.load_settings is not None:
+        return None  # hosted: there's no settings file
     try:
         path = settings_file()
         found = path.stat() if path else None
@@ -2774,7 +2963,7 @@ async def _settings_saved() -> str:
 
 async def _saved_limits() -> tuple:
     """The saved settings, and the policy and rules they give."""
-    loaded = get_settings()
+    loaded = _load_settings()
     check_tool_switches(loaded)
     config = policy_config(loaded)
     top = await build_policy(config, loaded.heretto_org, here.client.resolve_folder_uri)
@@ -2800,12 +2989,16 @@ async def _narrow_now() -> str:
             "until this is fixed."
         )
     here.ceiling = intersect(here.ceiling, top)
-    here.client.policy = narrow(here.ceiling, here.access_picks) if here.access_picks else here.ceiling
+    here.client.policy = (
+        narrow(here.ceiling, here.access_picks) if here.access_picks else here.ceiling
+    )
     # Claude's own statuses compared as they take effect: an empty set means
     # Heretto's first status that allows edits, the same for both.
     here.manager.settings = stricter(
         replace(here.manager.settings, own_statuses=here.manager.own_statuses),
-        replace(rules, own_statuses=rules.own_statuses or here.manager.own_statuses_default),
+        replace(
+            rules, own_statuses=rules.own_statuses or here.manager.own_statuses_default
+        ),
     )
     here.saved_meanwhile = loaded
     logger.info("Settings saved during work: what they take away applies now")
@@ -2835,8 +3028,20 @@ async def _reload_settings() -> str:
                 )
             here.repair_problem = _problem_text(e)
             return f"Saved, but Claude still can't connect: {here.repair_problem}"
-        _apply(state)
-        here.repair_problem = None
+        running = here.manager
+        if running is not None and (running._work or running.state.locks):
+            # Work began while the new state was built: replacing it now would
+            # strand its locks. Narrow now, and reload once it's finished.
+            here.reload_pending = True
+            unused = state[1]
+        else:
+            _apply(state)
+            here.repair_problem = None
+            unused = None
+    if unused is not None:
+        with contextlib.suppress(Exception):
+            await unused.aclose()
+        return await _narrow_now()
     if old is not None:
         asyncio.get_running_loop().create_task(_close_later(old))
     logger.info("Settings reloaded from the settings page")
@@ -2872,7 +3077,12 @@ def _picker_available() -> bool:
 def _app_available(name: str) -> bool:
     """An app-only tool: offered only to clients that show its panel, while
     the tool that opens the panel is on."""
-    return _client_shows_apps() and not _switched_off(APP_OPENERS[name])
+    # Hosted: the panel's page would open on the server's computer.
+    return (
+        here.load_settings is None
+        and _client_shows_apps()
+        and not _switched_off(APP_OPENERS[name])
+    )
 
 
 def _picks_path(loaded) -> Path:
@@ -2900,7 +3110,9 @@ def _refresh_access() -> None:
     picks = load_picks(_picks_path(here.settings), here.settings.heretto_org)
     here.client.policy = narrow(here.ceiling, picks) if picks else here.ceiling
     here.access_picks, here.picks_seen = picks, seen
-    logger.info(f"Access changed by another session: {_access_text(here.client.policy)}")
+    logger.info(
+        f"Access changed by another session: {_access_text(here.client.policy)}"
+    )
 
 
 def _access_text(policy) -> str:
@@ -2942,7 +3154,10 @@ def _levels_text(levels: dict) -> str:
 
 def _may_change(path: str) -> bool:
     """Whether the settings allow choosing ``path`` for changes."""
-    return here.ceiling.level_at(normalize_path(path, here.settings.heretto_org)) >= Access.WRITE
+    return (
+        here.ceiling.level_at(normalize_path(path, here.settings.heretto_org))
+        >= Access.WRITE
+    )
 
 
 def _limits(path: str) -> dict:
@@ -3021,7 +3236,9 @@ async def _choose_access():
 
 
 async def _find_folders(arguments: dict) -> dict:
-    paths = await here.client.find_folders(here.ceiling, arguments["within"], arguments["query"])
+    paths = await here.client.find_folders(
+        here.ceiling, arguments["within"], arguments["query"]
+    )
     return {"folders": [{"path": p, **_limits(p)} for p in paths]}
 
 
@@ -3103,7 +3320,9 @@ async def _read_upload(path: str) -> tuple[str, bytes]:
         # The file read is the file the person approved: the same resolved
         # path now as when they were asked.
         if Path(os.path.realpath(real)) != real:
-            raise ContentError(f"{real} changed while you were asked; nothing was uploaded")
+            raise ContentError(
+                f"{real} changed while you were asked; nothing was uploaded"
+            )
         return await asyncio.to_thread(read_upload, str(real), [real.parent])
 
 
@@ -3126,11 +3345,16 @@ async def _publish(arguments: dict) -> dict:
             )
     else:
         description = arguments.get("description")
+        locale = arguments.get("locale")
+        # Checked against map_id before this call (_check_names).
+        what = arguments.get("map_name") or arguments["map_id"]
+        in_language = f", in {locale}" if locale else ""
         await here.manager.ask(
             "publish",
-            f"{arguments['map_id']}:{scenario_id}",
-            f"Claude wants to publish map {arguments['map_id']} with scenario "
-            f"{scenario_id}" + (f": {description}" if description else "."),
+            # An answer for the source doesn't cover a translation.
+            f"{arguments['map_id']}:{scenario_id}:{(locale or '').casefold()}",
+            f"Claude wants to publish map {what} with scenario "
+            f"{scenario_id}{in_language}" + (f": {description}" if description else "."),
         )
     known = {
         p.get("name"): p for p in await here.client.get_scenario_parameters(scenario_id)
@@ -3151,7 +3375,11 @@ async def _publish(arguments: dict) -> dict:
             # The job reads the file, and its output and log come back.
             await here.client.authorize("get_document_content", value)
     job_id = await here.client.start_publish(
-        arguments["map_id"], scenario_id, parameters, arguments.get("description", "")
+        arguments["map_id"],
+        scenario_id,
+        parameters,
+        arguments.get("description", ""),
+        locale=arguments.get("locale"),
     )
     if here.manager and here.manager.state.work:
         here.manager.state.audit(
@@ -3160,6 +3388,7 @@ async def _publish(arguments: dict) -> dict:
                 "event": "publish",
                 "map_id": arguments["map_id"],
                 "scenario_id": scenario_id,
+                "locale": arguments.get("locale"),
                 "job_id": job_id,
             },
         )
@@ -3441,7 +3670,8 @@ async def _dispatch(
 
     elif name == "list_publishing_scenarios":
         names = {
-            s.get("id"): s.get("name") for s in await here.client.list_publishing_scenarios()
+            s.get("id"): s.get("name")
+            for s in await here.client.list_publishing_scenarios()
         }
         return _json(
             [
@@ -3469,7 +3699,9 @@ async def _dispatch(
         waited, wait = 0, min(arguments.get("wait_seconds", 0), MAX_PUBLISH_WAIT)
         while True:
             job = _job(
-                await here.client.get_publish_job(arguments["map_id"], arguments["job_id"])
+                await here.client.get_publish_job(
+                    arguments["map_id"], arguments["job_id"]
+                )
             )
             if job["done"] or waited >= wait:
                 if job["done"] and job["result"] == "FAIL":
@@ -3481,7 +3713,9 @@ async def _dispatch(
             waited += PUBLISH_POLL_SECONDS
 
     elif name == "download_publish_output":
-        data = await here.client.get_publish_output(arguments["map_id"], arguments["job_id"])
+        data = await here.client.get_publish_output(
+            arguments["map_id"], arguments["job_id"]
+        )
         return _json(_unpack_output(data, arguments["job_id"]))
 
     elif name == "read_document":
@@ -3671,7 +3905,9 @@ async def _dispatch(
 
     elif name == "get_content_overview":
         return _json(
-            await here.client.content_overview(arguments["resource_id"], arguments["scope"])
+            await here.client.content_overview(
+                arguments["resource_id"], arguments["scope"]
+            )
         )
 
     elif name == "list_locales":
@@ -3996,7 +4232,9 @@ def _hit(hit: dict) -> dict:
     entity = hit.get("fileEntity") or {}
     data = (entity.get("metadata") or {}).get("data") or {}
     try:
-        path = "/".join(normalize_path(entity.get("URI") or "", here.settings.heretto_org))
+        path = "/".join(
+            normalize_path(entity.get("URI") or "", here.settings.heretto_org)
+        )
     except PolicyError:
         path = None
     summary = {
@@ -4193,6 +4431,18 @@ open_settings: it shows them the settings page.
 """
 
 
+def initialization_options() -> mcp.server.models.InitializationOptions:
+    return mcp.server.models.InitializationOptions(
+        server_name="heretto-ccms",
+        server_version=__version__,
+        capabilities=server.get_capabilities(
+            notification_options=NotificationOptions(tools_changed=True),
+            experimental_capabilities={},
+        ),
+        instructions=INSTRUCTIONS,
+    )
+
+
 async def main():
     """Run the MCP server."""
     logger.info("Starting Heretto CCMS MCP server...")
@@ -4221,15 +4471,7 @@ async def main():
             await server.run(
                 read_stream,
                 write_stream,
-                mcp.server.models.InitializationOptions(
-                    server_name="heretto-ccms",
-                    server_version=__version__,
-                    capabilities=server.get_capabilities(
-                        notification_options=NotificationOptions(tools_changed=True),
-                        experimental_capabilities={},
-                    ),
-                    instructions=INSTRUCTIONS,
-                ),
+                initialization_options(),
             )
     finally:
         if here.settings_page is not None:

@@ -553,6 +553,23 @@ async def test_replace_file_still_replaces_when_the_correction_fails(
     assert "not image/png" in result["warning"]
 
 
+async def test_a_new_svg_is_uploaded_as_the_web_app_does(tools, fake):
+    # Seen live 2026-12-13: an SVG made by the REST create isn't drawn by
+    # Heretto's PDF generator (the figure shows its alt text); the same SVG
+    # uploaded the web app's way is.
+    folder = fake.add_folder()
+    await tools("begin_work", title="t", intent="i")
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"/>'
+    result = await tools(
+        "create_document", folder_id=folder, name="parts.svg", content=svg, reason="r"
+    )
+    assert result["status"] == "committed"
+    assert fake.web_uploads[-1]["name"] == "parts.svg"
+    doc = fake.docs[result["document_id"]]
+    assert doc.content == svg.encode()
+    assert doc.mime_type == "image/svg+xml"
+
+
 async def test_create_document_takes_its_type_from_the_name(tools, fake):
     folder = fake.add_folder()
     await tools("begin_work", title="t", intent="i")
@@ -1755,3 +1772,49 @@ async def test_uploads_go_one_at_a_time(settings, fake):
         )
     )
     assert most == 1
+
+
+async def test_work_begun_while_saved_settings_load_is_kept(
+    tools, fake, settings, tmp_path, monkeypatch
+):
+    """Settings saved while idle start a reload; if the agent begins work and
+    locks a document before the new settings are ready, the reload waits for
+    the work instead of replacing it (2026-12-14 security scan)."""
+    import asyncio
+
+    from heretto_ccms_mcp.policy import Access, Policy
+    from heretto_ccms_mcp.workflow import build_workflow_settings
+
+    from .test_workflow import with_statuses
+
+    folder = fake.add_folder()
+    doc = fake.add_doc(folder, "a.dita", content=b"<topic><p>v1</p></topic>")
+    running = server_module.here.manager
+    ready = asyncio.Event()
+
+    async def slow_build():
+        await ready.wait()
+        http = httpx.AsyncClient(transport=httpx.MockTransport(fake.handler))
+        ccms = HerettoCCMSClient(
+            settings, http_client=http, policy=Policy(Access.WRITE, Access.WRITE)
+        )
+        work = WorkManager(
+            ccms, build_workflow_settings(with_statuses()),
+            AgentState(tmp_path, "acct"), agent_id="docs-bot",
+        )
+        return settings, ccms, work, ccms.policy, None
+
+    async def narrowed():
+        return "narrowed"
+
+    monkeypatch.setattr(server_module, "_build", slow_build)
+    monkeypatch.setattr(server_module, "_narrow_now", narrowed)
+    reload = asyncio.create_task(server_module._settings_saved())
+    await asyncio.sleep(0.05)
+    await tools("begin_work", title="t", intent="i")
+    assert (await tools("checkout_document", document_id=doc))["status"] == "checked_out"
+    ready.set()
+    assert await reload == "narrowed"
+    assert server_module.here.manager is running
+    assert server_module.here.reload_pending
+    assert (await tools("current_work"))["active"]

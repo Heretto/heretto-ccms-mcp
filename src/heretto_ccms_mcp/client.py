@@ -220,6 +220,10 @@ class UploadStoredError(ContentError):
         super().__init__(f"{message} (stored: {', '.join(stored)})")
 
 
+# Types created the web app's way. SVG too: Heretto's PDF generator doesn't
+# draw an SVG made by the REST create (seen live 2026-12-13).
+WEB_UPLOAD_TYPES = {*BINARY_TYPES.values(), "image/svg+xml"}
+
 # Names Heretto's web upload keeps as they are; it rewrites any others.
 WEB_UPLOAD_NAME = re.compile(r"[0-9A-Za-z_.-]+")
 
@@ -748,7 +752,7 @@ class HerettoCCMSClient:
                 meta = ET.SubElement(meta_elem, "meta", name=key)
                 meta.text = value
 
-        if mime_type in BINARY_TYPES.values() and web_upload_name(name) and content:
+        if mime_type in WEB_UPLOAD_TYPES and web_upload_name(name) and content:
             return await self._create_by_upload(
                 decision, folder_id, name, content, mime_type, metadata, commit_params
             )
@@ -2162,9 +2166,17 @@ class HerettoCCMSClient:
         scenario_id: int,
         parameters: Dict[str, str],
         description: str = "",
+        locale: Optional[str] = None,
     ) -> str:
-        """Start a publishing job for a map; returns the job ID."""
+        """Start a publishing job for a map; returns the job ID.
+
+        With a locale, Heretto publishes the map's translation: "locale" goes in
+        the parameters, though no scenario lists it.
+        """
         decision = await self._authorize("publish", map_id)
+        if locale:
+            (locale,) = await self._check_locales(decision, [locale])
+            parameters = {**parameters, "locale": locale}
         response = await self._request(
             decision,
             "POST",

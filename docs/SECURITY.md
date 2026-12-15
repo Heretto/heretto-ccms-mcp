@@ -4,12 +4,12 @@ What the MCP server protects against, how, and where its protection ends. Read t
 
 ## Trust boundary
 
-The MCP server is a **guardrail against a mistaken agent**, not a security boundary against a malicious one. It runs on the agent's machine, with the Heretto API token in its environment. An agent that can read that environment, or make its own HTTP requests, can bypass every rule here.
+The MCP server is a **guardrail against a mistaken agent**, not a security boundary against a malicious one. Run locally, it runs on the agent's machine, with the Heretto API token in its environment. An agent that can read that environment, or make its own HTTP requests, can bypass every rule here.
 
 So:
 - **Heretto permissions come first.** The account the agent signs in with should have only the permissions it needs.
 - **Shell access matters.** Don't run agents that have shell access with a token they shouldn't hold.
-- **The hosted server will change this.** A hosted MCP server, where credentials never reach the agent's machine, is planned, and will turn these rules into a real boundary.
+- **Hosted mode changes this.** In [hosted mode](#hosted-mode-beta) (beta), the agent account's token stays on the server and never reaches Claude or the person's computer, so these rules become a real boundary against the agent. Whoever runs the server is then trusted completely.
 
 ## Own account or dedicated agent account
 
@@ -106,21 +106,41 @@ Several authors can share one dedicated agent account, each with their own `HERE
 - **One branch per unit of work:** while work is active, creating, changing, commenting, locking, publishing and starting localization jobs are allowed only on its branch (or elsewhere after the person approves it, if `cross_branch` is `ask`, its default), so an agent can't change the production copy of a document while working on another branch. The branch narrows the policy and never widens it. Releasing locks and finalizing commits stay allowed anywhere, so cleanup isn't blocked. With more than one branch it may change content in, the agent must name one.
 - **Unfinalized changes stay protected:** each lock records every commit with a write to that document that isn't finalized yet. Until all of them are finalized (by `finish_work` or recovery), the lock is kept, so nobody edits a change that has no revision yet. A write that fails without a clear refusal may have landed, so it counts too. Other locks are released normally.
   - A lock is journaled before it is requested, so an interrupted request can't leave a lock nobody releases.
-- **Provenance:** every write needs a reason, which becomes the commit message, followed by provenance lines that the MCP server adds (`Work-Id`, `Agent`, `Accountable-User`, …) that agents can't forge.
+- **Provenance:** every write needs a reason, which becomes the commit message, followed by provenance lines that the MCP server adds (`Work-Id`, `Agent`, `User` or `Account`, …) that agents can't forge.
 - **Crash recovery:** a journal lets a restarted MCP server, or the next session to start work with the account, finalize commits that were left open, then release locks. A commit Heretto reports missing, or still refuses after three starts, is abandoned and reported. Work that was active is then suspended, not closed, so it can be resumed.
 - **Audit log:** a per-work log records writes, blocked documents, refusals, validation problems, and successful reads during the work. Policy decisions on write requests are also logged to stderr.
 - **One operation at a time:** unit-of-work and write operations are serialized, so concurrent calls can't race on locks, commits or the journal. `read_document` and `find_in_document` take turns with them too, so a document's handles never change during a call. Other read tools may run alongside them.
-- **Local files are private:** the state folder, journal, audit logs, publish output and exported reports are created readable only by the user (0700/0600) on macOS and Linux. On Windows, file modes aren't applied; privacy comes from the user profile's permissions.
+- **Local files are private:** the state folder, journal, audit logs, publish output, exported reports and hosted mode's `hosted-clients.json` and `hosted-sessions.json` are created readable only by the user (0700/0600) on macOS and Linux. On Windows, file modes aren't applied; privacy comes from the user profile's permissions.
+
+## Hosted mode (beta)
+
+`heretto-ccms-mcp serve` runs the MCP server over HTTPS for Claude apps that take only remote connectors (see [REFERENCE.md](REFERENCE.md#hosted-mode-beta)). It is on the network, so it also protects against **anyone who can reach its address**, signed in or not.
+
+- **Who can reach it.** The server listens only on 127.0.0.1, behind an https reverse proxy or tunnel that `--public-url` names. It doesn't trust forwarded headers. The proxy or tunnel ends TLS, so its operator can see tokens in transit. The MCP endpoint (`/mcp`) needs a valid sign-in; registration, sign-in and the OAuth endpoints don't.
+- **Registration and sign-in.** Only clients whose redirect addresses are https on claude.ai or claude.com can register, and every sign-in uses PKCE. Codes last 5 minutes and work once; a sign-in in progress lasts 10 minutes and allows 5 tries. A finished sign-in is handed out again only to the same email and token, never to whoever started it. The sign-in page escapes everything others chose and can't be read by another site.
+- **Who can sign in.** Only `HERETTO_USER`. The agent account is refused, and other emails get the same answer as a wrong token, so the page doesn't show who may sign in.
+- **The person's Heretto token** is checked with Heretto once and never stored, logged or returned. After 3 refused tokens for an email in 40 minutes, the page stops asking Heretto, so nobody can lock the person's Heretto account through it.
+- **Google sign-in** uses PKCE, a state and a nonce. The ID token comes straight from Google over TLS; the server checks its issuer, audience, expiry, nonce, Workspace domain (`HERETTO_USER`'s) and verified email.
+- **Issued tokens** last 1 hour (refresh: 30 days, rotated on use) and can be revoked. Only their SHA-256 hashes are kept.
+- **The person's own work.** Each request runs as the signed-in person, through the agent account. The settings page and the access picker aren't offered: they would open on the server's computer.
+- **Approvals** ask in a dialog on the server's computer, not in Claude: whoever is at that computer answers. Without a display there is no one to ask, so an action that asks is refused.
+
+| Limit | Effect | Plan |
+|---|---|---|
+| One person per server | Only `HERETTO_USER` can sign in. Publish output, exported reports, the `Client:` commit line and the unit of work are shared by all of that person's sessions | Per-person state and sessions before more people can sign in |
+| Open registration | Anyone can register a client with a Claude address. At most 50 registrations and 100 sign-ins in progress are kept, so flooding can push out a real one, and Claude then connects again | Rate limits per source address |
+| Work outlives the connection | A unit of work and its locks stay after Claude disconnects, until it is finished or suspended | An idle timeout for hosted work |
+| Framing | The sign-in page may be shown in a frame by any browser extension and by Claude's own sites, so Claude in Chrome's side panel can show it | Narrow to Claude's extension once its frame origin is confirmed |
 
 ## Known limits
 
 | Limit | Effect | Plan |
 |---|---|---|
-| Client-side enforcement | See the trust boundary above | Hosted MCP |
+| Client-side enforcement | Run locally, see the trust boundary above | Hosted mode (beta) |
 | Shared accounts across machines | Two agents on one account on different machines can't be told apart | Use one account per agent; platform agent identity |
 | Path scopes below repository level aren't verified to exist | A typo in a deep path scope matches nothing | Platform path lookup API |
 | Deny lists on read operations | Hide that operation only. Search hits (metadata) and folder listings still show documents in a scope that denies `get_document_content` | Use `access = "none"` scopes to hide content entirely |
-| Not found vs. not allowed | A refused ID and a missing ID give different errors, revealing whether an ID exists (but nothing about its content) | — |
+| Not found vs. not allowed | A refused ID and a missing ID give different errors, revealing whether an ID exists. Refusals don't name a place the agent can't read, and a name given with the ID isn't checked there, so neither shows what the ID is | — |
 | Validation | The MCP server relies on Heretto's checks after the write; it doesn't validate against DTDs. The DITA plugin validates new topics and maps against the standard DITA DTDs before they're written, but not edits to existing documents | Content-model facade ([roadmap](ROADMAP.md)) |
 | Content rewrites | Largely addressed: `edit_document` changes only its targeted elements, so untargeted content stays byte-identical. A deliberate root-element replace still rewrites a whole document | Atomic edits with required declared targets; diff reports ([roadmap](ROADMAP.md)) |
 | Commits | A commit can only be finalized, not abandoned; a commit left open has live changes but no history entry | Commits are short-lived and finalized on recovery |

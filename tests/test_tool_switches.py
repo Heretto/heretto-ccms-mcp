@@ -117,3 +117,37 @@ def test_only_outward_or_experimental_tools_stay_beta(server):
         "create_localization_job",
         "publish",
     } <= server.BETA_TOOLS
+
+
+def test_every_tool_says_whether_it_only_reads():
+    """Apps (Claude's connector permissions) treat read-only tools as safe."""
+    from heretto_ccms_mcp import server
+
+    hints = {t.name: t.annotations.readOnlyHint for t in server.TOOLS}
+    assert None not in hints.values()
+    for name in ("search", "read_document", "list_comments", "current_work"):
+        assert hints[name] is True, name
+    for name in (
+        "edit_document",
+        "create_document",
+        "set_comment_status",
+        "begin_work",
+        "card_suggestions",
+        "access_save",
+        "publish",
+    ):
+        assert hints[name] is False, name
+
+
+def test_write_tools_say_they_need_a_unit_of_work():
+    """Smaller models skip the server instructions: each write tool says it."""
+    from heretto_ccms_mcp import server
+
+    own = {"begin_work", "finish_work", "suspend_work", "resume_work"}
+    for tool in server.TOOLS:
+        needs = "Needs an active unit of work: call begin_work first" in (
+            tool.description
+        )
+        writes = not tool.annotations.readOnlyHint
+        expected = writes and tool.name not in own | {"access_save", "publish"}
+        assert needs == expected, tool.name

@@ -42,7 +42,7 @@ It starts read-only, and you choose how much it may do. See [Governance](docs/GO
 - **Your own Heretto username.** Every change that the agent makes records you as the person accountable for it.
 - **Your organization name:** the first part of your Heretto address, `acme` in `acme.heretto.com`.
 - **The new Heretto platform** (2026 or later). The MCP server checks the version, and tells you if yours is older.
-- **Claude Desktop** (macOS or Windows), **Claude Code** (macOS, Windows or Linux), or another app that runs local MCP servers: Codex, Cursor, VS Code with GitHub Copilot, Gemini CLI or Windsurf. ChatGPT and Claude on the web can't use it yet (see [Other apps](docs/REFERENCE.md#other-apps)).
+- **Claude Desktop** (macOS or Windows), **Claude Code** (macOS, Windows or Linux), or another app that runs local MCP servers: Codex, Cursor, VS Code with GitHub Copilot, Gemini CLI or Windsurf. ChatGPT and Claude on the web can't use it yet (see [Other apps](docs/REFERENCE.md#other-apps)). Claude apps that take only remote connectors, such as Claude in Chrome's side panel, can use [hosted mode](docs/REFERENCE.md#hosted-mode-beta) (beta).
 
 ### Getting your API token
 
@@ -55,7 +55,7 @@ Create an API token for the agent's account in Heretto CCMS (see Heretto's docum
 You do not need Python or a terminal.
 
 1. **Download** `heretto-ccms-1.0.0.mcpb` from the [releases page](https://github.com/Heretto/heretto-ccms-mcp/releases). (Your administrator may give you a different file, made for your team. See [DEPLOYING.md](docs/DEPLOYING.md).)
-2. **Install it:** double-click the file, or open **Settings**, then **Extensions**, in Claude Desktop, and drag the file in. Click **Install**. Claude Desktop warns that an extension can access everything on your computer; it shows this for every local extension. The MCP server writes only in its own folder, `~/.heretto-ccms-mcp`. See [SECURITY.md](docs/SECURITY.md).
+2. **Install it:** double-click the file, or open **Settings**, then **Extensions**, in Claude Desktop, and drag the file in. Click **Install**. Claude Desktop warns that an extension can access everything on your computer; it shows this for every local extension. The MCP server keeps its files in its own folder, `~/.heretto-ccms-mcp`, and the API token in your system's keychain. It changes other files only when you ask the settings page to connect another app, after a backup. See [SECURITY.md](docs/SECURITY.md).
 3. **Fill in the form:** **Organization**, **Agent account**, **API token** and **Your Heretto username**. Leave **Heretto address** blank, unless your address is not `https://<organization>.heretto.com`.
 4. **Enable** the extension, then open a new chat.
 

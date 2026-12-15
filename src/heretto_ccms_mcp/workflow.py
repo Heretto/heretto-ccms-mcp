@@ -1065,19 +1065,24 @@ class WorkManager:
             self._unclaim()
             raise
         changed, unavailable = [], []
-        for document_id, before in (entry.get("checksums") or {}).items():
-            try:
-                info = await self.client.get_document_info(document_id)
-            except Exception:
-                unavailable.append({"document_id": document_id})
-                continue
-            if _flat_metadata(info).get("normalized-checksum") != before or not before:
-                changed.append(
-                    {
-                        "document_id": document_id,
-                        "path": (info.get("xmldb-uri") or {}).get("_text"),
-                    }
-                )
+        try:
+            for document_id, before in (entry.get("checksums") or {}).items():
+                try:
+                    info = await self.client.get_document_info(document_id)
+                except Exception:
+                    unavailable.append({"document_id": document_id})
+                    continue
+                checksum = _flat_metadata(info).get("normalized-checksum")
+                if checksum != before or not before:
+                    changed.append(
+                        {
+                            "document_id": document_id,
+                            "path": (info.get("xmldb-uri") or {}).get("_text"),
+                        }
+                    )
+        except BaseException:  # cancelled: don't keep the account claimed
+            self._unclaim()
+            raise
         work = {
             k: v
             for k, v in entry.items()
@@ -1817,6 +1822,8 @@ class WorkManager:
                 cards=edited["cards"],
                 reason=reason,
             )
+            if result.get("status") == "committed":
+                await self._show_cards(document_id, edited["cards"])
         return _with_notes(
             {**result, **edited.get("detail", {})},
             await self._sync_cards(document_id, edited, reason),
@@ -2317,7 +2324,24 @@ class WorkManager:
             comment_id=comment_id,
             reason=reason,
         )
+        if result.get("status") == "committed":
+            await self._show_cards(document_id, [comment_id])
         return result
+
+    async def _show_cards(self, document_id: str, card_ids: list[str]) -> None:
+        """Make new Review panel cards appear in editors that have the
+        document open. Heretto's editor shows a card made over REST only after
+        a refresh, but does show a status update to it at once (tested on
+        2026.12.08): so, once the anchor is saved, set each card's status to
+        open, which it already is. Best effort: a card that isn't shown live
+        still appears after a refresh."""
+        for card_id in card_ids:
+            try:
+                await self.client.set_comment_status(document_id, card_id, "open")
+            except CredentialsRefused:
+                raise
+            except Exception:  # noqa: BLE001 - only the live display is lost
+                logger.warning(f"Couldn't show card {card_id} live", exc_info=True)
 
     @_serialized
     async def add_topic_comment(self, document_id: str, text: str, reason: str) -> dict:

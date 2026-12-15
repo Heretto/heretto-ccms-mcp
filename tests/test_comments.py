@@ -1643,8 +1643,10 @@ async def test_removing_our_carded_insertion_archives_its_card(
     assert change_id.encode() not in fake.docs[doc].content
     assert result["cards_archived"] == [{"id": change_id, "archived": True}]
     record = _record_of(fake, doc, change_id)
-    # As the editor: closed alone, by us, after open.
+    # As the editor: closed alone, by us, after open (twice: the second is
+    # the update that shows a new card in open editors).
     assert [h if isinstance(h, str) else h[0] for h in record["history"]] == [
+        "open",
         "open",
         "closed",
     ]
@@ -1697,6 +1699,7 @@ async def test_resolving_closes_the_card_with_its_decision_not_twice(
     history = _record_of(fake, doc, made["suggestion_id"])["history"]
     assert [h if isinstance(h, str) else h[0] for h in history] == [
         "open",
+        "open",  # shown in open editors
         "rejected",
         "closed",
     ]
@@ -1757,7 +1760,8 @@ async def test_a_card_already_resolved_or_archived_is_not_archived_again(
         targets=[{"handle": "e1"}],
     )
     assert "cards_archived" not in result
-    assert len(_record_of(fake, doc, change_id)["history"]) == 2
+    # Made, shown in open editors, closed by hand: not closed again.
+    assert len(_record_of(fake, doc, change_id)["history"]) == 3
 
 
 async def test_a_card_that_cannot_be_archived_is_a_note(
@@ -2261,3 +2265,12 @@ async def test_within_must_hold_the_text(manager, fake, folder):
     with pytest.raises(ContentError, match="isn't in <title> e2's text"):
         await manager.add_comment(doc, "Press OK", "Which?", "Question", within="e2")
     assert store_writes(fake) == []
+
+
+async def test_new_cards_are_shown_in_open_editors(manager, fake, doc):
+    """Heretto's editor shows a REST-made card only after a refresh, but shows
+    a status update at once: each new card gets one, after its anchor is saved."""
+    await begin(manager)
+    change_id, _ = await _carded_insert(manager, doc)
+    history = _record_of(fake, doc, change_id)["history"]
+    assert [h if isinstance(h, str) else h[0] for h in history] == ["open", "open"]

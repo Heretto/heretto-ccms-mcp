@@ -83,9 +83,9 @@ The Claude Desktop form now has only the connection (Organization, Heretto addre
 ### M6. `heretto-history-agent-commit.png`
 
 - **Goes in:** [HOW-IT-WORKS.md](../HOW-IT-WORKS.md), "Commits and reasons", after the example commit message. Also [TESTING.md](../TESTING.md), "Task 2", after "Then open the topic's history in Heretto".
-- **Alt text:** "A topic's history in Heretto, showing the agent's commit with its reason and the Work-Id, Agent and Accountable-User lines."
+- **Alt text:** "A topic's history in Heretto, showing the agent's commit with its reason and the Work-Id, Agent and User lines."
 - **Why:** "every change has a reason" is the main promise to reviewers. The docs show the message as text, but not where a reviewer finds it, or how Heretto shows the extra lines.
-- **Must show:** the topic's history (versions) view, with the agent's commit selected or expanded: the reason as the first line, then the `Work-Id`, `Work`, `Agent`, `Client`, `Accountable-User`, `Ticket` and `Branch` lines, and "Docs Agent" as the author. One earlier human commit below it, for contrast. Crop to the history panel. **Check first** how Heretto shows a multi-line message: if it shows only the first line, capture the detail view where all lines show, and tell me, because the text in the docs then needs a sentence about it.
+- **Must show:** the topic's history (versions) view, with the agent's commit selected or expanded: the reason as the first line, then the `Work-Id`, `Work`, `Agent`, `Client`, `Agent-Account`, `User`, `Ticket` and `Branch` lines, and "Docs Agent" as the author. One earlier human commit below it, for contrast. Crop to the history panel. **Check first** how Heretto shows a multi-line message: if it shows only the first line, capture the detail view where all lines show, and tell me, because the text in the docs then needs a sentence about it.
 - **Setup:** with the server: `begin_work` with ticket `DOC-1432`, one direct `edit_document` on a sandbox copy of `t-installing.dita` with a clear reason, `finish_work`.
 - **Privacy:** agent ID `claude-docs`, test account. The `Work-Id` is harmless. Crop the editor header.
 

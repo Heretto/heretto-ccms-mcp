@@ -58,7 +58,7 @@ A unit of work is governable when seven questions can be answered. Each is a fou
 
 **1. Identity and authority: who acts, for whom, with what authority?**
 - The agent has its own Heretto account. It never uses a person's account. See [Agent identity](HOW-IT-WORKS.md#agent-identity).
-- The person who sets up the agent enters their own Heretto username. Every commit records it as the person accountable for the agent's work (`Accountable-User`), together with the agent's account and the agent's name.
+- The person who sets up the agent enters their own Heretto username. Every commit records it as the person accountable for the agent's work (`User`), together with the agent's account (`Agent-Account`) and the agent's name. Without a dedicated agent account the agent works through the person's own account, recorded as `Account`.
 - The agent's authority is the account's permissions, narrowed by the settings that you choose. The settings can only narrow; the agent cannot widen them.
 
 **2. Context and provenance: why is the agent doing this, and from what?**

@@ -20,6 +20,7 @@ This page lists every setting, the policy file format, the profile format, and e
   - [Asking the person (approvals)](#asking-the-person-approvals)
 - [Tools](#tools)
 - [Installing by hand](#installing-by-hand)
+- [Hosted mode (beta)](#hosted-mode-beta)
 
 ## Settings
 
@@ -458,7 +459,7 @@ Most rules for the agent are **allow**, **ask** or **deny**. With **ask**, the M
 3. **On a one-time page in the browser** (`browser`), on 127.0.0.1. See [Approvals](SECURITY.md#approvals) in SECURITY.md.
 4. **Not at all** (also with `HERETTO_ASK_WITH=none`). Then the action is refused, and the message names the setting that allows it without asking. A lock or branch question goes back to the agent instead (`needs_decision`, or `begin_work` asks for `branch`).
 
-The question starts with "The Heretto CCMS MCP server asks you (Claude can't see or answer this)". The rest is one paragraph of plain text, at most 900 characters: line breaks and control characters from document text or the agent's words are removed. In the app, **Deny** is listed first and is the default. Without a unit of work, **Allow for this unit of work** is not offered.
+The question starts with "The Heretto CCMS MCP server asks you (Claude can't see or answer this)". The rest is one paragraph of plain text, at most 900 characters: line breaks and control characters from document text or the agent's words are removed. In the app, **Deny** is listed first, but no answer is preselected: the person must choose one before submitting. Without a unit of work, **Allow for this unit of work** is not offered.
 
 **The answers.**
 
@@ -491,6 +492,11 @@ The MCP server has 64 tools. The agent sees only the ones that its settings allo
 - **Panel tools:** `settings_open`, `access_find_folders` and `access_save` are used only by the settings panel and the access picker. The agent does not see them.
 
 The tool names below are exact. In Claude Code, a tool's full name has a prefix, such as `mcp__heretto-ccms__search`.
+
+**Names next to IDs.** Every `document_id`, `resource_id`, `map_id`, `folder_id` and `parent_folder_id` below comes with a matching `document_name`, `resource_name`, `map_name`, `folder_name` or `parent_folder_name`, listed before it. It is the item's file name as results show it, optionally with parent folders before it: `t-hold.dita`, or `guide/t-hold.dita`. Apps that ask the person to approve a call show its arguments, so the person sees the name and not only a UUID.
+- The server checks the name against the ID, ignoring case and outer slashes. A name that doesn't match is refused, and the refusal gives the real name where the agent may read it.
+- A call without the name still works; the approval then shows only the ID.
+- `get_document` and `get_folder` don't ask for a name: they're how the agent finds one when all it has is an ID.
 
 `export_quality_report` writes a file in the state folder, also on a read-only server.
 
@@ -1158,6 +1164,9 @@ Arguments:
   (any text up to 200 characters if it has none). A parameter that picks a file must
   name a file the agent may read
 - description: Optional note for the publishing history (up to 200 characters)
+- locale: Optional. Publish the map's translation in this locale, e.g. "de-de"
+  (one of list_locales). The question to the person names it, and an answer
+  for one language doesn't cover another
 
 Returns: {"job_id", "map_id", "scenario_id"}
 ```
@@ -1454,3 +1463,32 @@ In `~/.codeium/windsurf/mcp_config.json`, under `mcpServers`, the same entry as 
 #### ChatGPT and Claude on the web
 
 These connect only to MCP servers on the internet (HTTPS), not to servers on your computer, so they can't use this MCP server. A hosted MCP server is planned after 1.0. Until then, use one of the apps above (Codex is OpenAI's).
+
+## Hosted mode (beta)
+
+Some Claude apps take only remote connectors, for example the side panel of Claude in Chrome. For them, the MCP server can run over HTTPS:
+
+```bash
+heretto-ccms-mcp serve --public-url https://heretto-mcp.example.com
+```
+
+| Option | Meaning |
+|---|---|
+| `--public-url` | The `https://` address where Claude reaches the server. The server listens only on `127.0.0.1`, so a reverse proxy or tunnel must forward that address to it. Required |
+| `--port` | The local port, default `8765` |
+| `--google-client-file` | Optional: offer sign-in with Google Workspace. The OAuth client file ("Web application") from Google Cloud, readable only by its owner. Its redirect URI must be `PUBLIC_URL/sign-in/google/callback`. Only accounts in `HERETTO_USER`'s domain can sign in |
+
+It uses the usual settings, and needs both `HERETTO_USER` and `HERETTO_AGENT_ACCOUNT`. Add the connector in Claude with the address `PUBLIC_URL/mcp`.
+
+**Signing in.** Claude registers itself with the server and sends the person to its sign-in page (OAuth with PKCE).
+- The person signs in with **their own** Heretto email and API token. The server checks them with Heretto once and doesn't keep the token. With `--google-client-file`, they can sign in with Google instead.
+- The server then works as that person, through the agent account (`HERETTO_AGENT_ACCOUNT`), never through the person's own account. A sign-in lasts up to 30 days.
+- Only Claude's own addresses (claude.ai and claude.com) can register.
+- After 3 wrong tokens in 40 minutes for one email, the page stops checking tokens with Heretto for that email, so nobody can lock the person's Heretto account through it. The person can sign in again after that time, or with Google.
+
+**Limits of the beta.**
+- **One person per server:** only `HERETTO_USER` can sign in. All of that person's Claude sessions share one unit of work, as with one local server.
+- **Approvals ask in a dialog on the computer that runs the server** (`HERETTO_ASK_WITH` is `dialog`). Run it on the person's own computer, or set the actions that ask (`HERETTO_ASK`) to allow or deny.
+- Publishing output and exported reports are saved on the computer that runs the server, as for a local server.
+
+The server keeps its registrations and sign-ins (as hashes of the tokens it issued, never the tokens) in `hosted-clients.json` and `hosted-sessions.json` in the state folder, readable only by its account. Delete them to sign everyone out.

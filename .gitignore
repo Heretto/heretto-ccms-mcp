@@ -194,6 +194,8 @@ Thumbs.db
 # Local credentials for live testing
 *.env
 !.env.example
+# Google OAuth client files for hosted sign-in (hold a secret)
+client_secret*.json
 
 # Internal notes about the Heretto platform (may include security findings)
 /docs/internal/

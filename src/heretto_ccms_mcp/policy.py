@@ -363,7 +363,12 @@ class Policy:
             if path is None and self.path_sensitive(op):
                 raise ValueError(f"{op} needs a target path under this policy")
             if not self._permits_at(op, path):
-                where = "/".join(path) if path else "this location"
+                # Don't name a place the agent can't read: refusals would
+                # otherwise show what's there (2026-12-14 security scan).
+                if path and self.can_read_under(path):
+                    where = "/".join(path)
+                else:
+                    where = "a place these settings don't let you read"
                 if (
                     op in CREATE_OPERATIONS
                     and self._level_at(path) >= Access.WRITE
